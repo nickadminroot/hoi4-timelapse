@@ -1,7 +1,13 @@
 #include "binary.hpp"
+#include "export.hpp"
 #include "hoi4.hpp"
+#include "keys.hpp"
 #include <cmath>
+#include <fstream>
 #include <iostream>
+#include <memory>
+#include <random>
+#include <sqlite3.h>
 
 using namespace hoi4;
 namespace {
@@ -44,6 +50,272 @@ void tokens() {
             game_date(jan - 24) == "1936-12-31 00:00" &&
             game_date(jan - (365 - 59) * 24) == "1936-03-01 00:00",
         "365-day calendar");
+}
+// Small HOI4bin fixture. Repeated fields, positional maps and object IDs
+// exercise the same Reader path as real saves without bundling game data.
+namespace sample {
+template <class T> string bytes(T x) {
+  return string(reinterpret_cast<const char *>(&x), sizeof x);
+}
+string code(uint16_t k) { return bytes(k); }
+string num(int32_t x) { return code(12) + bytes(x); }
+string fp(int64_t raw) { return code(13) + bytes(raw); }
+string xp(int64_t raw) { return code(359) + bytes(raw); }
+string str(const string &s) { return code(15) + code(s.size()) + s; }
+string block(const string &s) { return code(3) + s + code(4); }
+string field(const string &key, const string &value) {
+  return key + code(1) + value;
+}
+string field(uint16_t key, const string &value) {
+  return field(code(key), value);
+}
+string obj(uint16_t key, const string &value) {
+  return field(key, block(value));
+}
+string entry(const string &id, const string &value) {
+  return field(str(id), block(value));
+}
+string save(int day, bool complete) {
+  namespace k = key;
+  auto eq = [](int64_t amount) {
+    return obj(k::equipment, obj(k::id, field(k::id, num(77))) +
+                                 field(k::amount, fp(amount)));
+  };
+  auto supply = [](int x) { return field(str("coal"), fp(x * scale)); };
+  string country =
+      obj(k::production,
+          obj(k::equipments, eq(150000) + eq(-20000)) +
+              obj(k::energy_production_cost, field(k::resource, str("coal")) +
+                                                 field(k::amount, fp(300000)) +
+                                                 field(k::need, fp(50000))));
+  country += obj(k::equipment_market,
+                 obj(k::market_stockpile, obj(k::equipments, eq(700000))));
+  country +=
+      obj(k::resources,
+          obj(k::produced, supply(6)) + obj(k::to_export, supply(3)) +
+              obj(k::exported, supply(1)) +
+              obj(k::to_use, block(supply(3)) + block("") + block(supply(-4))));
+  country += obj(k::manpower,
+                 field(k::current, num(9)) + field(k::exile_manpower, num(4)));
+  country += obj(k::experience_status, field(k::air_experience, xp(49152)));
+  country += field(k::stability, fp(50000)) + field(k::war_support, fp(70000));
+  string history;
+  for (int i = -1; i < 24; ++i)
+    history += obj(k::history, field(k::index, num(i)) +
+                                   field(k::fuel_gain, fp(2 * scale)) +
+                                   field(k::consumed, xp(16384)));
+  country += obj(k::fuel_status, field(k::fuel, xp(3276800000LL)) + history);
+  auto leader = block(field(k::ideology, str("group")) +
+                      obj(k::character, field(k::id, num(2))));
+  country +=
+      obj(k::politics,
+          field(k::ruling_party, str("party")) +
+              field(k::political_power, fp(-25000)) +
+              obj(k::parties,
+                  entry("party", field(k::popularity, fp((100 - day) * scale)) +
+                                     obj(k::country_leader, leader))) +
+              obj(k::ideas, str("law") + str("temporary")) +
+              obj(k::timed_idea, field(k::idea, str("temporary")) +
+                                     field(k::days, num(10 - day))));
+  country +=
+      obj(k::characters, obj(k::appointed_advisors,
+                             block(field(k::slot, str("minister")) +
+                                   obj(k::character, field(k::id, num(2))))));
+  country += obj(k::dynamic_modifier,
+                 obj(k::modifier, field(k::modifier, str("effect")) +
+                                      field(k::enabled, num(1))));
+  country +=
+      obj(k::focus, field(k::completed, str("before")) +
+                        (complete ? field(k::completed, str("now"))
+                                  : field(k::current, str("now")) +
+                                        field(k::progress, fp(day * scale))));
+  country +=
+      field(k::research_slot, num(2)) +
+      obj(k::technology,
+          obj(k::technologies,
+              entry("basic", field(k::level, num(1))) +
+                  entry("study", field(k::research_points, fp(320000))) +
+                  entry("suspended", field(k::research_points, fp(910000)))) +
+              obj(k::slots,
+                  entry("study", field(k::points_factor, fp(120000))) +
+                      obj(k::empty, "")));
+  auto prototype = obj(k::prototype_state, field(k::project_progress, num(85)) +
+                                               field(k::iterations, num(4)));
+  auto pool =
+      obj(k::project_pool,
+          obj(k::project, entry("special", obj(k::progress, prototype)) +
+                              entry("inactive", obj(k::progress, prototype))));
+  country +=
+      obj(k::program_status,
+          pool + obj(k::program, field(k::project, str("special")) +
+                                     field(k::province, num(1)) +
+                                     field(k::building, str("laboratory"))));
+  auto state = field(k::owner, str("B")) + field(k::controller, str("A")) +
+               obj(k::manpower_pool, field(k::available, num(123)));
+  // A takes the state before taking its last province from B.
+  auto occupied = field(k::controller, str("A"));
+  auto provinces =
+      field(num(1), block(occupied)) + entry("2", complete ? occupied : "");
+  return "HOI4bin" + field(k::date, num(60759360 + day * 24)) +
+         field(k::checksum, str("sample")) + obj(k::provinces, provinces) +
+         obj(k::states, field(num(1), block(state))) +
+         obj(k::equipments,
+             entry("sample_equipment",
+                   field(k::id, num(77)) + field(k::creator, str("B")))) +
+         obj(k::countries, entry("A", country) + entry("B", "") +
+                               entry("inactive", field(k::capital, num(1)))) +
+         obj(k::character_manager,
+             obj(k::historical,
+                 obj(k::character,
+                     field(k::id, num(2)) + field(k::token, str("person")) +
+                         field(k::name, str(complete ? "after" : "before")))));
+}
+} // namespace sample
+void national_data() {
+  auto no_pool = sample::save(1, false);
+  auto pool = no_pool.find(sample::code(key::manpower_pool));
+  check(pool != string::npos, "manpower pool in fixture");
+  no_pool.replace(pool, 2, sample::code(0x7fff));
+  check(!parse_save(no_pool, {}).nations.at("A").manpower(),
+        "unavailable state pool makes the reserve unknown");
+  auto f = parse_save(sample::save(1, false), {});
+  const auto &n = f.nations.at("A");
+  check(f.countries.size() == 3 && f.nations.size() == 2,
+        "independent active country filtering");
+  check(n.manpower() == 132 && n.exile_manpower == 4 &&
+            f.nations.at("B").manpower() == 0,
+        "controlled pools, national and exile manpower");
+  check(n.stability == 0.5 && n.war_support == 0.7 && n.air_experience == 1.5 &&
+            n.political_power == -0.25,
+        "decimal and binary fixed point");
+  check(n.fuel == 100000 && n.fuel_gain_24h == 48 && n.fuel_consumed_24h == 12,
+        "fuel ring and 64 bit stock");
+  auto &r = n.resources.at("coal");
+  check(r.exported == scale && r.to_export == 3 * scale &&
+            r.energy_need == scale / 2 && r.balance() == -scale,
+        "resource demand, positional empty map and energy");
+  check(n.research.size() == 2 && n.research.at(1).technology.empty() &&
+            n.research.at(0).points == 3.2 && n.research.at(0).factor == 1.2 &&
+            n.technologies.size() == 1,
+        "active, idle, suspended and completed technologies");
+  Map m;
+  m.states.insert(1);
+  m.provinces[1].state = m.provinces[2].state = 1;
+  m.provinces[1].land = m.provinces[2].land = true;
+  m.width = 100;
+  m.borders = {{1, 2, {{30, 0, 0, 10}}}};
+  check(f.states.at(1).control() == "A" && f.controller(1, m) == "A" &&
+            f.controller(2, m) == "B",
+        "omitted province controller defaults to owner before assignment");
+  f.wars = {{"A", "B"}};
+  assign_fronts(m, f);
+  check(f.fronts.size() == 1 && f.fronts.at(0).edges == vector<Pair>{{0, 1}} &&
+            f.overrides == map<int, string>{{2, "B"}},
+        "front inside partially occupied state, no units required");
+  f.countries["C"] = {};
+  f.province_controllers[2] = "C";
+  assign_fronts(m, f);
+  check(f.fronts.empty() && f.overrides == map<int, string>{{2, "C"}},
+        "third-party controller replaces previous owner override");
+  f.province_controllers[2] = "A";
+  assign_fronts(m, f);
+  check(f.overrides.empty() && f.controller(2, m) == "A",
+        "full occupation needs no override");
+  auto &rules = m.national_rules;
+  read_national_script(rules, {"ideas", "=", "{", "economy", "=", "{", "law",
+                               "=", "{", "}", "}", "}"});
+  read_national_script(rules, {"technologies", "=", "{", "study", "=", "{",
+                               "research_cost", "=", "1.5", "}", "}"});
+  read_national_script(rules,
+                       {"@v", "=",    "5",    "focus", "=",  "{",      "id",
+                        "=",  "now",  "cost", "=",     "@v", "reward", "=",
+                        "{",  "cost", "=",    "15",    "}",  "}"});
+  read_national_script(rules, {"shared_focus", "=",    "{", "id", "=",
+                               "conflict",     "cost", "=", "10", "}",
+                               "focus",        "=",    "{", "id", "=",
+                               "conflict",     "cost", "=", "5",  "}"});
+  check(rules.focus_costs.at("conflict") == 0, "ambiguous script hints");
+  namespace fs = std::filesystem;
+  auto dir = fs::temp_directory_path() /
+             ("hoi4-country-test-" + std::to_string(std::random_device{}()));
+  check(fs::create_directory(dir), "fixture temp dir");
+  struct Cleanup {
+    Path path;
+    ~Cleanup() {
+      std::error_code ec;
+      fs::remove_all(path, ec);
+    }
+  } cleanup{dir};
+  for (int i = 1; i <= 3; ++i)
+    std::ofstream(dir / (std::to_string(i) + ".hoi4"), std::ios::binary)
+        << sample::save(i, i == 3);
+  auto output = dir / "sample.sqlite";
+  export_sqlite(dir, output, {}, m, {});
+  sqlite3 *raw = nullptr;
+  int rc = sqlite3_open_v2(output.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
+  std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+  check(rc == SQLITE_OK, "test database");
+  auto expect = [&](const char *q, int expected) {
+    sqlite3_stmt *s = nullptr;
+    check(sqlite3_prepare_v2(db.get(), q, -1, &s, nullptr) == SQLITE_OK, q);
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt(
+        s, sqlite3_finalize);
+    check(sqlite3_step(s) == SQLITE_ROW && sqlite3_column_int(s, 0) == expected,
+          q);
+  };
+  expect("PRAGMA user_version", 4);
+  expect("SELECT count(*) FROM states WHERE owner='B' AND controller='A'", 3);
+  expect("SELECT count(*) FROM overrides", 2);
+  expect("SELECT count(*) FROM overrides WHERE province=2 AND controller='B' "
+         "AND frame<3",
+         2);
+  expect("SELECT count(*) FROM control WHERE controller=CASE WHEN province=2 "
+         "AND frame<3 THEN 'B' ELSE 'A' END",
+         6);
+  expect("SELECT count(*) FROM nations WHERE economy_law='law' AND "
+         "ruling_party='party' AND ideology='group' AND fuel_gain_24h=48",
+         3);
+  expect("SELECT count(*) FROM stockpile_equipment WHERE whole_units=1 AND "
+         "amount=1.3 AND market_amount=7 AND creator='B'",
+         3);
+  expect("SELECT count(*) FROM national_resources WHERE balance=-1 AND "
+         "energy_amount=3 AND energy_need=0.5",
+         3);
+  expect("SELECT count(*) FROM parties WHERE leader_token='person' AND "
+         "popularity=100-frame AND leader_name=CASE WHEN frame=3 THEN 'after' "
+         "ELSE 'before' END",
+         3);
+  expect("SELECT count(*) FROM party_profiles", 2);
+  expect("SELECT count(*) FROM advisor_sets", 2);
+  expect("SELECT count(*) FROM advisors WHERE token='person' AND "
+         "slot='minister' AND "
+         "name=CASE WHEN frame=3 THEN 'after' ELSE 'before' END",
+         3);
+  expect("SELECT count(*) FROM nations WHERE tag='B' AND fuel_gain_24h IS NULL",
+         3);
+  expect("SELECT count(*) FROM nations WHERE current_focus='now' AND "
+         "focus_cost=5 AND focus_progress=frame",
+         2);
+  expect("SELECT count(*) FROM completed_focuses WHERE focus='now' AND frame=3",
+         1);
+  expect("SELECT count(*) FROM research WHERE technology='study' AND "
+         "research_cost=1.5",
+         3);
+  expect("SELECT count(*) FROM special_projects", 3);
+  expect("SELECT count(*) FROM special_projects WHERE project='special' AND "
+         "province=1 AND building='laboratory' AND project_progress=85 AND "
+         "iterations=4",
+         3);
+  expect("SELECT count(*) FROM research WHERE slot=2 AND technology IS NULL",
+         3);
+  expect("SELECT count(*) FROM technologies WHERE technology='basic'", 3);
+  expect("SELECT count(*) FROM tech_sets", 1);
+  expect("SELECT count(*) FROM idea_sets", 2);
+  expect("SELECT count(*) FROM ideas WHERE idea='temporary' AND days=10-frame",
+         3);
+  expect("SELECT count(*) FROM dynamic_modifiers WHERE modifier='effect' AND "
+         "enabled",
+         3);
 }
 void geography() {
   Map m;
@@ -109,9 +381,11 @@ void geography() {
         "actual personnel and planes");
   assign_fronts(m, f, Land::Continent);
   check(f.units[1].front == 1, "configurable land filter");
-  f.overrides[2] = "A";
+  f.province_controllers[2] = "A";
   assign_fronts(m, f);
-  check(f.fronts.size() == 1 && f.controller(2, m) == "A", "province override");
+  check(f.fronts.size() == 1 && f.controller(2, m) == "A" &&
+            f.overrides == map<int, string>{{2, "A"}},
+        "province override before control of the state changes");
   m.states.erase(1);
   rejects([&] { assign_fronts(m, f); });
 }
@@ -184,6 +458,7 @@ void history() {
 } // namespace
 int main() try {
   tokens();
+  national_data();
   geography();
   economics();
   history();

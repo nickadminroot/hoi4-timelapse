@@ -60,7 +60,7 @@ void analyze(const Path &input, const Names &dict, const Map &m,
                                     hashes[k - 1] != Tags(name, src.sha256)))
               throw std::runtime_error("Manifest mismatch");
             auto f = parse_save(bytes, dict);
-            assign_fronts(m, f, o.mode);
+            assign_fronts(m, f, o.mode, o.geography);
             return {std::move(src), std::move(f)};
           } catch (std::exception &e) {
             throw std::runtime_error(name + ": " + e.what());

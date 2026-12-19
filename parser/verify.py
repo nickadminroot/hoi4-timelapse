@@ -64,6 +64,12 @@ def verify(db):
         having n<>(select count(*) from provinces where state is not null)""",
     )
     reject(
+        "province overrides relative to state controllers",
+        """select o.* from overrides o left join provinces p using(province)
+        left join states s using(frame,state)
+        where s.controller is null or o.controller is null or o.controller=s.controller""",
+    )
+    reject(
         "war pairs",
         """select frame,min(a,b),max(a,b),count(*) n from wars
         group by frame,min(a,b),max(a,b) having n>1""",

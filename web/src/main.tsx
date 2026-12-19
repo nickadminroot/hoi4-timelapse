@@ -1,0 +1,321 @@
+import { createRoot } from 'react-dom/client'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import {
+  BookMarked,
+  ChevronDown,
+  ChartNoAxesCombined,
+  CircleHelp,
+  LibraryBig,
+  ListTree,
+  Map as MapIcon,
+  Search,
+  Settings2,
+  Share2,
+  X,
+} from 'lucide-react'
+import { getLibrary, Replay, saveParams, urlParams, type Campaign } from './data'
+import { Player, PlayerContext, usePlayer, speeds, type Page } from './player'
+import { Button } from './common'
+import { World } from './World'
+import { Board } from './Board'
+import { Timeline } from './Timeline'
+import './base.css'
+import './world.css'
+
+const Analysis = lazy(() => import('./Analysis').then((m) => ({ default: m.Analysis })))
+const Reports = lazy(() => import('./Reports').then((m) => ({ default: m.Reports })))
+const Journal = lazy(() => import('./Journal').then((m) => ({ default: m.Journal })))
+const Library = lazy(() => import('./Library').then((m) => ({ default: m.Library })))
+const Dialogs = lazy(() => import('./Dialogs').then((m) => ({ default: m.Dialogs })))
+function Pending() {
+  return <div role="status" className="loadingline" aria-label="Открываем раздел" />
+}
+const links = [
+  ['map', 'Карта', MapIcon],
+  ['analysis', 'Графики', ChartNoAxesCombined],
+  ['events', 'События', ListTree],
+  ['reports', 'Досье', BookMarked],
+] as const
+function switchPage(p: Player, k: Page) {
+  if (k === p.page) {
+    if (k === 'map') p.boardTo('detail')
+    return
+  }
+  if (k === 'reports') p.report(p.sel.kind === 'country' ? p.tab : 'units')
+  else if (k === 'analysis') {
+    const root = p.subject(),
+      key = root.kind === 'world' ? (p.metric in p.repo.fields ? p.metric : 'soldiers') : p.mini
+    p.plot(key, root)
+  } else p.open(k)
+}
+function Top() {
+  const p = usePlayer(),
+    c = p.repo.c
+  return (
+    <header className="top">
+      <div className="brand">
+        <img src="/mark.svg" alt="" />
+        <span>ХРОНОС</span>
+      </div>
+      <div className="campaign">
+        <Button className="current" tip="Библиотека и импорт" onClick={() => p.popup('library')}>
+          <LibraryBig size={16} />
+          <span>{c.title}</span>
+          <ChevronDown size={14} />
+        </Button>
+      </div>
+      <nav>
+        {links.map(([key, text, Icon], i) => (
+          <button
+            aria-label={text}
+            title={`${text} (${i + 1})`}
+            aria-current={p.page === key ? 'page' : undefined}
+            key={key}
+            onClick={() => switchPage(p, key)}
+          >
+            <Icon size={17} />
+            <span>{text}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="head-actions">
+        <Button
+          className="topsearch"
+          tip="Найти страну, город или фронт (/)"
+          onClick={() => p.popup('search')}
+        >
+          <Search size={17} />
+          <span>Поиск</span>
+          <kbd>/</kbd>
+        </Button>
+        <Button
+          tip="Скопировать ссылку на этот сейв"
+          className="share"
+          icon={Share2}
+          onClick={() => p.share()}
+        />
+        <Button
+          tip="Управление и справка (?)"
+          className="help"
+          icon={CircleHelp}
+          onClick={() => p.popup('help')}
+        />
+        <Button tip="Настройки плеера" icon={Settings2} onClick={() => p.popup('settings')} />
+      </div>
+    </header>
+  )
+}
+function keys(p: Player) {
+  function onKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+    const key = e.code
+    if (key === 'Escape') {
+      if (p.modal) p.popup('')
+      else if (p.immersive) {
+        p.immersive = false
+        p.emit()
+      } else if (p.page !== 'map') p.open('map')
+      else if (p.path) {
+        p.path = undefined
+        p.follow = false
+        p.emit()
+      } else if (p.board !== 'detail') p.boardTo('detail')
+      else {
+        p.panel = false
+        p.emit()
+      }
+      return
+    }
+    if (
+      p.modal ||
+      (e.target instanceof HTMLElement && e.target.closest('input,select,textarea,[contenteditable=true]'))
+    )
+      return
+    if (e.shiftKey && key !== 'Slash') return
+    if (key === 'Space') p.toggle()
+    else if (key === 'ArrowRight' || key === 'ArrowLeft') p.step(key === 'ArrowRight' ? 1 : -1)
+    else if (key === 'Home' || key === 'End') p.jump(key === 'Home' ? 1 : p.repo.c.count)
+    else if (key === 'KeyB') p.popup('bookmark')
+    else if (key === 'KeyG') p.popup('calendar')
+    else if (key === 'Slash') p.popup(e.shiftKey ? 'help' : 'search')
+    else if (key === 'KeyF') {
+      p.immersive = !p.immersive
+      p.page = 'map'
+      p.emit()
+    } else if (key === 'KeyI') {
+      p.panel = !p.panel
+      p.page = 'map'
+      p.immersive = false
+      p.emit()
+    } else if (key === 'KeyT') p.theme(p.options.theme === 'paper' ? 'neon' : 'paper')
+    else if (key === 'BracketLeft' || key === 'BracketRight') {
+      const i = speeds.indexOf(p.speed) + (key === 'BracketLeft' ? -1 : 1)
+      if (speeds[i]) p.speedTo(speeds[i])
+    } else if (key.match(/^Digit[1234]$/)) switchPage(p, links[Number(key.at(-1)) - 1][0])
+    else if (key === 'KeyH' || key === 'Digit0' || key === 'Equal' || key === 'Minus') {
+      p.follow = false
+      p.fly?.({ kind: key === 'KeyH' ? 'home' : key === 'Digit0' ? 'world' : key === 'Equal' ? 'in' : 'out' })
+    } else return
+    e.preventDefault()
+  }
+  window.addEventListener('keydown', onKey)
+  return () => window.removeEventListener('keydown', onKey)
+}
+function Studio({ choose }: { choose: (c: Campaign) => void }) {
+  const p = usePlayer(),
+    map = p.page === 'map',
+    journal = p.page === 'events',
+    detail = map && p.panel && !p.immersive
+  useEffect(() => keys(p), [p])
+  useEffect(() => {
+    const stay = () => {
+      if (document.hidden) p.pause()
+    }
+    document.addEventListener('visibilitychange', stay)
+    return () => document.removeEventListener('visibilitychange', stay)
+  }, [p])
+  return (
+    <div
+      className={`studio ${p.immersive ? 'movie' : ''} page-${p.page} ${detail ? 'showboard' : ''} ${p.split ? 'pair' : ''}`}
+    >
+      {!p.immersive && <Top />}
+      <main className="stage">
+        <World />
+        {detail && <Board />}
+        <Suspense fallback={<Pending />}>
+          {journal && (
+            <div className="journal">
+              <Journal />
+            </div>
+          )}
+          {p.page === 'analysis' && <Analysis />}
+          {p.page === 'reports' && <Reports />}
+        </Suspense>
+      </main>
+      {!p.immersive && <Timeline />}
+      {p.note && (
+        <div role="status" className="toast">
+          {p.note}
+        </div>
+      )}
+      {p.error && (
+        <div role="alert" className="toast oops">
+          {p.error}
+          <Button tip="Повторить" onClick={() => p.seek(p.requested ?? p.m.clock)}>
+            Повторить
+          </Button>
+          <Button tip="Закрыть" icon={X} onClick={() => p.seek(p.m.clock)} />
+        </div>
+      )}
+      {p.waiting && <div className="loadingline" />}
+      <Suspense fallback={<Pending />}>
+        {p.modal &&
+          (p.modal === 'library' ? (
+            <div
+              className="cover"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) p.popup('')
+              }}
+            >
+              <Library active={p.repo.c} choose={choose} close={() => p.popup('')} />
+            </div>
+          ) : (
+            <Dialogs key={p.modal} />
+          ))}
+      </Suspense>
+    </div>
+  )
+}
+function App() {
+  const [player, set] = useState<Player | null>(null),
+    [title, show] = useState('Читаем библиотеку'),
+    [error, fail] = useState(''),
+    [library, browse] = useState(false),
+    [version, change] = useState(0)
+  function choose(c: Campaign) {
+    if (player && player.repo.c.id === c.id) {
+      player.popup('')
+      return
+    }
+    location.hash = ''
+    saveParams({ id: c.id, frame: c.featured })
+    set(null)
+    browse(false)
+    fail('')
+    change((i) => i + 1)
+  }
+  useEffect(() => {
+    let live = true,
+      p: Player | undefined
+    const a = new AbortController()
+    getLibrary(a.signal)
+      .then(async ({ campaigns }) => {
+        if (!live) return
+        if (!campaigns.length) {
+          browse(true)
+          return
+        }
+        const id = urlParams().get('id'),
+          c = campaigns.find((c) => c.id === id) || campaigns[0]
+        show(c.title + ' · загружаем карту и показатели')
+        const repo = await Replay.load(c, a.signal)
+        if (live) {
+          p = new Player(repo)
+          set(p)
+        }
+      })
+      .catch((e) => {
+        if (live) fail(String(e))
+      })
+    return () => {
+      live = false
+      a.abort()
+      p?.destroy()
+    }
+  }, [version])
+  if (library)
+    return (
+      <div className="cover">
+        <Suspense fallback={<Pending />}>
+          <Library choose={choose} />
+        </Suspense>
+      </div>
+    )
+  if (player)
+    return (
+      <PlayerContext.Provider value={player}>
+        <Studio choose={choose} />
+      </PlayerContext.Provider>
+    )
+  return (
+    <div className="splash">
+      <div className="brand">
+        <img src="/mark.svg" alt="" />
+        ХРОНОС
+      </div>
+      {error ? (
+        <>
+          <p>{error}</p>
+          <button
+            className="action"
+            onClick={() => {
+              fail('')
+              change((v) => v + 1)
+            }}
+          >
+            Повторить
+          </button>
+          <button className="action" onClick={() => browse(true)}>
+            В библиотеку
+          </button>
+        </>
+      ) : (
+        <>
+          <p>{title}</p>
+          <div className="loadingline" />
+        </>
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

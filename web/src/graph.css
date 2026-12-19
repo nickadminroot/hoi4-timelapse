@@ -1,0 +1,69 @@
+.graph {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.graph svg {
+  display: block;
+  overflow: visible;
+}
+.graph text {
+  font: 500 11px var(--mono);
+  fill: #98adc2;
+}
+.graph.small {
+  min-height: 83px;
+}
+.graph.small text {
+  font: 630 10.5px var(--font);
+}
+.graph-hint {
+  position: absolute;
+  top: 4px;
+  width: max-content;
+  max-width: min(100%, 240px);
+  display: grid;
+  gap: 5px;
+  pointer-events: none;
+  border-radius: 8px;
+  padding: 10px 12px;
+  border: 1px solid #3e5268;
+  background: #0a1522f7;
+  box-shadow: var(--shadow);
+  z-index: 2;
+  font-size: 12px;
+}
+.graph-hint .num {
+  margin-left: auto;
+  color: var(--ink);
+  font-size: 15px;
+  white-space: nowrap;
+}
+.graph-hint small {
+  color: #a2b5c8;
+  white-space: nowrap;
+}
+.graph.small .graph-hint {
+  font-size: 10.5px;
+  max-width: 178px;
+  padding: 7px 9px;
+  gap: 2px;
+}
+.graph.small .graph-hint .num {
+  font-size: 13px;
+}
+.graph-empty {
+  position: absolute;
+  inset: 0 0 0 11%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}

@@ -1,0 +1,917 @@
+import { useEffect, useRef, useState } from 'react'
+import type { LucideIcon } from 'lucide-react'
+import {
+  Aperture,
+  ChevronDown,
+  ChevronsLeft,
+  Check,
+  Factory,
+  Filter,
+  Flag,
+  Globe2,
+  House,
+  Locate,
+  MapPin,
+  Maximize,
+  Minimize,
+  Minus,
+  Mountain,
+  Plane,
+  Plus,
+  RadioTower,
+  Route,
+  ScrollText,
+  Shield,
+  Ship,
+  SlidersHorizontal,
+  Swords,
+  Truck,
+  Users,
+  Waypoints,
+  X,
+} from 'lucide-react'
+import { abbreviated, clamp, dateLabel, faction, fmt, lerp, nearest, urlParams } from './data'
+import type { Camera, Lens, Point, Selection, Options } from './data'
+import { label as metricName } from './metrics'
+import {
+  airCounters,
+  counterKey,
+  landCounters,
+  usePlayer,
+  type Player,
+  type Target,
+  layerKeys,
+} from './player'
+import { Ground, hit, worldX } from './renderer'
+import { atProvince, frontCenter, Overlay, pathPos, regionName, type Mark } from './overlay'
+import { color, landscapes, lenses, maxima, heatStops, hex, pigment } from './style'
+import { loadFonts } from './fonts'
+import { Actor, ActorList, Button, Unit, short, usePopup } from './common'
+import type { Sign } from './symbols'
+
+// World coordinates are map pixels, CSS pixels are used for camera controls.
+// The backing canvases alone have a device-pixel scale.
+function viewport(
+  p: Player,
+  box: HTMLDivElement,
+  canvas: HTMLCanvasElement,
+  above: HTMLCanvasElement,
+  update: (value: number) => void,
+  tooltip: (v?: Mark) => void,
+) {
+  const r = p.repo,
+    { w: W, h: H, ids } = r.raster,
+    base = new Ground(canvas, r),
+    layer = new Overlay(above, r)
+  let w = box.clientWidth || 1,
+    h = box.clientHeight || 1,
+    alive = true,
+    raf = 0,
+    zoom = -1,
+    hover = -1,
+    timer = 0,
+    tween = 0
+  const home = () => ({
+    x: (3045 / 5632) * W,
+    y: (510 / 2048) * H,
+    scale: Math.max(0.22, Math.min(w / ((900 * W) / 5632), h / ((555 * H) / 2048))),
+  })
+  const world = () => ({ x: W * 0.52, y: H * 0.49, scale: Math.min(w / W, h / H) })
+  function fix(c: Camera) {
+    const scale = clamp(c.scale, Math.min(w / W, h / H), 38),
+      k = Math.min((h * 0.27) / scale, H / 2)
+    return { x: worldX(c.x, W), y: clamp(c.y, k, H - k), scale }
+  }
+  const q = urlParams(),
+    link = ['x', 'y', 'z'].map((v) => Number(q.get(v)))
+  // Preserve the wide European framing when it already covers the chosen
+  // front. An Asian, African or American opening should start over that front.
+  function initialCamera() {
+    if (p.camera) return p.camera
+    if (link.every(Number.isFinite) && link[2] > 0) return { x: link[0], y: link[1], scale: link[2] }
+    const view = home()
+    if (p.front) {
+      const g = frontCenter(r, p.front)
+      const dx = g.x - view.x - W * Math.round((g.x - view.x) / W)
+      if (Math.abs(dx) * view.scale > w * 0.33 || Math.abs(g.y - view.y) * view.scale > h * 0.32) {
+        const scale = clamp((0.52 * Math.min(w, h)) / Math.max(1, g.span), view.scale * 0.65, view.scale * 2)
+        return { x: g.x, y: g.y, scale }
+      }
+    }
+    if (p.sel.kind === 'province' && r.prov[p.sel.id]) {
+      const [, x, y] = r.prov[p.sel.id]
+      return { x, y, scale: 10 }
+    }
+    return view
+  }
+  let cam = (p.camera = fix(initialCamera()))
+  let hidden = false,
+    dirty = true,
+    prev = '',
+    lastM = p.m,
+    lastO = p.options,
+    lastSel = p.sel,
+    lastPath = p.path
+  function draw() {
+    raf = 0
+    if (!alive || !box.clientWidth || !box.clientHeight) {
+      hidden = true
+      return
+    }
+    if (p.follow && p.path) {
+      const a = pathPos(r, p.m, p.path)
+      if (a) cam = p.camera = fix({ ...a, scale: cam.scale })
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2),
+      pads: Mark[] = []
+    const key = [cam.x, cam.y, cam.scale, w, h, dpr, p.immersive].join('/')
+    if (
+      !hidden &&
+      !dirty &&
+      prev === key &&
+      lastM === p.m &&
+      lastSel === p.sel &&
+      lastO === p.options &&
+      lastPath === p.path
+    )
+      return
+    hidden = false
+    dirty = false
+    prev = key
+    lastM = p.m
+    lastSel = p.sel
+    lastO = p.options
+    lastPath = p.path
+    if (!p.immersive) {
+      pads.push(
+        { x: 174, y: 27, w: 348, h: 58 },
+        { x: w - 98, y: 27, w: 196, h: 58 },
+        { x: w - 29, y: h / 2, w: 55, h: 195 },
+        { x: w / 2, y: h - 20, w, h: 40 },
+      )
+    }
+    if (!p.immersive && p.options.filter)
+      pads.push({ x: 93, y: p.options.theme === 'paper' ? 157 : 81, w: 194, h: 40 })
+    if (p.immersive || p.options.theme === 'paper')
+      pads.push({ x: 86, y: p.immersive ? 35 : 88, w: 176, h: 67 })
+    base.paint(p.m, cam, w, h, p.options, p.sel, hover, dpr)
+    layer.paint(p.m, cam, w, h, p.options, p.sel, dpr, pads, p.path)
+    if (zoom !== cam.scale) {
+      zoom = cam.scale
+      update(zoom)
+    }
+  }
+  function paint() {
+    if (!raf && alive) raf = requestAnimationFrame(draw)
+  }
+  function hide() {
+    clearTimeout(timer)
+    tooltip()
+    if (hover !== -1) {
+      hover = -1
+      dirty = true
+      paint()
+    }
+  }
+  function move(next: Camera) {
+    cam = p.camera = fix(next)
+    paint()
+    p.persist()
+  }
+  function stop() {
+    if (tween) cancelAnimationFrame(tween)
+    tween = 0
+  }
+  function fly(dest: Camera) {
+    stop()
+    hide()
+    const a = cam,
+      b = fix(dest),
+      dx = b.x - a.x - W * Math.round((b.x - a.x) / W)
+    const start = performance.now(),
+      dt = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 420,
+      dist = Math.hypot(dx, b.y - a.y)
+    function go(now: number) {
+      const t = clamp((now - start) / dt, 0, 1),
+        u = t * t * (3 - 2 * t)
+      const scale =
+        Math.exp(lerp(Math.log(a.scale), Math.log(b.scale), u)) /
+        (1 + Math.sin(Math.PI * t) * Math.min(4, ((dist * a.scale) / w) * 0.65))
+      move({ x: a.x + u * dx, y: lerp(a.y, b.y, u), scale })
+      if (t < 1) tween = requestAnimationFrame(go)
+      else tween = 0
+    }
+    tween = requestAnimationFrame(go)
+  }
+  function zoomTo(pos: Point, factor: number) {
+    const z = fix({ ...cam, scale: cam.scale * factor }).scale,
+      k = 1 / cam.scale - 1 / z
+    return { scale: z, x: cam.x + (pos.x - w / 2) * k, y: cam.y + (pos.y - h / 2) * k }
+  }
+  function place(id: number, scale: number) {
+    const pr = r.prov[id]
+    if (pr) fly({ x: pr[1], y: pr[2], scale })
+  }
+  function target(v: Target) {
+    if ('cam' in v) {
+      fly(v.cam)
+      return
+    }
+    if (v.kind === 'home') fly(home())
+    if (v.kind === 'world') fly(world())
+    if (v.kind === 'in' || v.kind === 'out')
+      fly(zoomTo({ x: w / 2, y: h / 2 }, v.kind === 'in' ? 1.55 : 1 / 1.55))
+    if (v.kind === 'province') place(v.id, Math.max(cam.scale, 9))
+    if (v.kind === 'front') {
+      const f = p.s.tracks.get(v.track)
+      if (f) {
+        const g = frontCenter(r, f)
+        fly({ x: g.x, y: g.y, scale: clamp((0.43 * Math.min(w, h)) / Math.max(1, g.span), 0.44, 4.7) })
+      } else {
+        const track = r.series.fronts[v.track]
+        if (track) {
+          const first = track.points[0][0],
+            last = track.points.at(-1)![0],
+            at = p.i + 1 < first ? first : last
+          p.jump(at)
+          void r
+            .fetch(at - 1)
+            .then(() => {
+              if (alive && p.s.tracks.has(v.track)) target(v)
+            })
+            .catch(() => {})
+        }
+      }
+    }
+    if (v.kind === 'country') {
+      const list = faction(v.code)
+        ? Object.keys(p.s.data.nations)
+            .filter((k) => p.s.data.nations[k][0] === v.code)
+            .sort((a, b) => (r.value(p.m, b, 'soldiers') || 0) - (r.value(p.m, a, 'soldiers') || 0))
+        : [v.code]
+      for (const k of list) {
+        const id =
+          [...p.s.capitals].find((z) => z[1] === k)?.[0] ||
+          r.stateCities[p.s.data.nations[k]?.[3]]?.[0] ||
+          r.cities.find((id) => p.s.controller[id] === r.index[k]) ||
+          p.s.data.stacks.find((u) => u[1] === k)?.[0]
+        if (id) {
+          place(id, Math.max(1, Math.min(w / 560, h / 375)))
+          return
+        }
+      }
+      p.message('Нет позиции на этой дате')
+    }
+    if (v.kind === 'garrison') {
+      const g = p.s.garrisons.get(`${v.code}/${v.district}`)
+      if (g && r.prov[g.center]) place(g.center, 3.6)
+      else p.message('Для этого гарнизона нет позиции')
+    }
+    if (v.kind === 'route' && p.path) {
+      const pt = pathPos(r, p.m, p.path)
+      if (pt) fly({ ...pt, scale: clamp(cam.scale, 2, 8) })
+    }
+  }
+  p.fly = target
+  const local = (e: MouseEvent) => {
+    const b = box.getBoundingClientRect()
+    return { x: e.clientX - b.left, y: e.clientY - b.top }
+  }
+  function onWheel(e: WheelEvent) {
+    e.preventDefault()
+    stop()
+    hide()
+    p.follow = false
+    move(zoomTo(local(e), Math.exp(clamp(-e.deltaY * (e.deltaMode === 1 ? 0.041 : 0.0019), -0.6, 0.6))))
+  }
+  const fingers = new Map<number, Point>()
+  let dragged = false,
+    start = { x: 0, y: 0 }
+  function down(e: PointerEvent) {
+    if (e.button > 2) return
+    stop()
+    hide()
+    above.setPointerCapture(e.pointerId)
+    fingers.set(e.pointerId, local(e))
+    dragged = fingers.size > 1
+    start = local(e)
+    above.classList.add('grabbing')
+  }
+  function choose(at: Point, force = false): Mark | undefined {
+    const { x, y } = at,
+      m = force ? undefined : layer.find(x, y)
+    if (m) return m
+    const track = !force && p.options.contacts && layer.frontAt(p.m, x, y)
+    if (track) return { ...at, w: 0, h: 0, sel: { kind: 'front', track } }
+    const id = ids[hit(r, cam, w, h, x, y)]
+    if (r.prov[id]) return { ...at, w: 0, h: 0, sel: { kind: 'province', id } }
+  }
+  function pointer(e: PointerEvent) {
+    const pt = local(e),
+      old = fingers.get(e.pointerId)
+    if (old) {
+      if (!dragged && Math.hypot(pt.x - start.x, pt.y - start.y) < 4) return
+      dragged = true
+      fingers.set(e.pointerId, pt)
+      p.follow = false
+      const second = [...fingers].find(([k]) => k !== e.pointerId)?.[1]
+      const [a, b] = second
+        ? [old, pt].map((v) => ({ x: (v.x + second.x) / 2, y: (v.y + second.y) / 2 }))
+        : [old, pt]
+      const z = second
+        ? zoomTo(
+            a,
+            Math.max(2, Math.hypot(pt.x - second.x, pt.y - second.y)) /
+              Math.max(2, Math.hypot(old.x - second.x, old.y - second.y)),
+          )
+        : cam
+      move({ x: z.x + (a.x - b.x) / z.scale, y: z.y + (a.y - b.y) / z.scale, scale: z.scale })
+      return
+    }
+    if (e.pointerType === 'touch' || fingers.size) return
+    const item = choose(pt, e.altKey),
+      sel = item?.sel,
+      idx = sel?.kind === 'province' ? sel.id : -1
+    above.style.cursor = sel?.kind === 'province' && !item?.w ? 'grab' : 'pointer'
+    if (hover !== idx) {
+      hover = idx
+      dirty = true
+      paint()
+    }
+    clearTimeout(timer)
+    tooltip()
+    if (item) timer = window.setTimeout(() => tooltip({ ...item, ...pt }), 230)
+  }
+  function up(e: PointerEvent) {
+    if (!fingers.has(e.pointerId)) return
+    fingers.delete(e.pointerId)
+    if (fingers.size) return
+    above.classList.remove('grabbing')
+    if (dragged || e.type === 'pointercancel') return
+    const at = local(e),
+      m = choose(at, e.altKey || e.button === 2),
+      k = m?.sel
+    if (!k) return
+    if (k.kind === 'province' && !e.altKey) {
+      const tag = r.codes[p.s.controller[k.id]]
+      if (tag && (e.button === 2 || e.shiftKey)) {
+        p.show(e.shiftKey ? p.s.data.nations[tag]?.[0] || tag : tag)
+        return
+      }
+    }
+    p.select(k)
+    if (m.tag) p.side = m.tag
+  }
+  function leave() {
+    if (!fingers.size) hide()
+  }
+  function dbl(e: MouseEvent) {
+    e.preventDefault()
+    p.follow = false
+    const pt = local(e),
+      dest = zoomTo(pt, 2.3)
+    fly({ ...dest, x: cam.x + (pt.x - w / 2) / cam.scale, y: cam.y + (pt.y - h / 2) / cam.scale })
+  }
+  const ac = new AbortController(),
+    signal = ac.signal
+  above.addEventListener('wheel', onWheel, { passive: false, signal })
+  above.addEventListener('pointerdown', down, { signal })
+  above.addEventListener('pointermove', pointer, { signal })
+  above.addEventListener('pointerup', up, { signal })
+  above.addEventListener('pointercancel', up, { signal })
+  above.addEventListener('pointerleave', leave, { signal })
+  above.addEventListener('dblclick', dbl, { signal })
+  above.addEventListener('contextmenu', (e) => e.preventDefault(), { signal })
+  const size = new ResizeObserver(() => {
+    if (!box.clientWidth || !box.clientHeight) return
+    w = box.clientWidth
+    h = box.clientHeight
+    cam = p.camera = fix(cam)
+    dirty = true
+    paint()
+  })
+  size.observe(box)
+  const unsub = p.subscribe(() => {
+    if (p.modal || p.playing || p.page !== 'map') hide()
+    if (!tween && p.m !== lastM && !raf) draw()
+    else paint()
+  })
+  draw()
+  void loadFonts().then(() => {
+    dirty = true
+    paint()
+  })
+  return () => {
+    alive = false
+    stop()
+    clearTimeout(timer)
+    ac.abort()
+    cancelAnimationFrame(raf)
+    size.disconnect()
+    unsub()
+    p.fly = undefined
+    base.dispose()
+  }
+}
+const lensIcon: Record<Lens, LucideIcon> = {
+  fronts: Swords,
+  political: Flag,
+  alliances: Shield,
+  ownership: MapPin,
+  occupation: Waypoints,
+  density: Users,
+  armor: Truck,
+  air: Plane,
+  navy: Ship,
+  industry: Factory,
+  victory: Aperture,
+  terrain: Mountain,
+}
+const checks = [
+  'Дивизии',
+  'Авиация',
+  'Флот',
+  'Гарнизоны',
+  'Линии и силы на фронте',
+  'Страны',
+  'Города и столицы',
+  'Высоты и реки',
+  'Координатная сетка',
+  'Границы провинций',
+]
+const symbols: Sign[] = ['soldier', 'plane', 'ship', 'shield']
+export function Layers({ p }: { p: Player }) {
+  const o = p.options
+  const choose = (counter: string) =>
+    p.adjust({
+      counter,
+      contacts: true,
+      ...(counter ? (airCounters.includes(counter) ? { air: true } : { army: true }) : {}),
+    })
+  return (
+    <>
+      <label className="counter-field">
+        Число на фронте
+        <select aria-label="Число на фронте" value={o.counter} onChange={(e) => choose(e.target.value)}>
+          <option value="">Автоматически</option>
+          {[landCounters, airCounters].map((rows, i) => (
+            <optgroup key={i} label={i ? 'Авиация' : 'Армия'}>
+              {rows.map((k) => (
+                <option key={k} value={k}>
+                  {metricName(k)}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <div className="checkgrid">
+        {layerKeys.map((k, i) => (
+          <label key={k}>
+            <input type="checkbox" checked={o[k]} onChange={(e) => p.adjust({ [k]: e.target.checked })} />
+            {checks[i]}
+          </label>
+        ))}
+      </div>
+    </>
+  )
+}
+export function Theme({ p }: { p: Player }) {
+  return (
+    <div className="theme switcher">
+      {(['neon', 'paper'] as Options['theme'][]).map((k, i) => (
+        <button
+          key={k}
+          aria-pressed={p.options.theme === k}
+          onClick={() => p.theme(k)}
+          title={i ? 'Карта в стиле видео' : 'Цифровая карта'}
+        >
+          {i ? <ScrollText size={15} /> : <RadioTower size={15} />}
+          <span>{i ? 'Хроника' : 'Неон'}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+export function LocateButton({ p, here = p.sel }: { p: Player; here?: Selection }) {
+  return (
+    <Button
+      tip="Показать на карте"
+      icon={Locate}
+      onClick={() => {
+        p.open('map')
+        p.follow = false
+        p.fly?.(here)
+      }}
+    />
+  )
+}
+function Toolbar({ p }: { p: Player }) {
+  const a = usePopup(),
+    o = p.options,
+    paper = o.theme === 'paper'
+  const open = (k: string) => {
+    a.toggle(k)
+  }
+  const filter = (k: string) => {
+    p.adjust({ filter: k })
+    a.close()
+  }
+  return (
+    <>
+      <div ref={a.ref} className="toolhost">
+        <div className="maptools floatbar">
+          <Button
+            tip="Линза карты"
+            icon={lensIcon[o.lens]}
+            lit={a.panel === 'lens'}
+            onClick={() => open('lens')}
+          >
+            <b>{lenses[o.lens][0]}</b>
+            <ChevronDown size={14} />
+          </Button>
+          <hr />
+          {layerKeys.slice(0, 4).map((k, i) => (
+            <Button
+              key={k}
+              tip={checks[i]}
+              aria-pressed={o[k]}
+              className={'layer ' + (o[k] ? 'enabled' : '')}
+              onClick={() => p.adjust({ [k]: !o[k] })}
+            >
+              <Unit type={symbols[i]} />
+            </Button>
+          ))}
+          <hr />
+          <Button
+            tip="Настроить слои"
+            icon={SlidersHorizontal}
+            onClick={() => open('layers')}
+            lit={a.panel === 'layers'}
+          />
+          <Button
+            tip="Фильтр сил"
+            icon={Filter}
+            onClick={() => open('filter')}
+            lit={!!o.filter || a.panel === 'filter'}
+          />
+        </div>
+        {o.filter && !a.panel && (
+          <button
+            className={'filter-chip floatbar ' + (paper ? 'onpaper' : '')}
+            onClick={() => filter('')}
+            title="Сбросить фильтр карты"
+          >
+            <Actor p={p} code={o.filter} />
+            <X size={15} />
+          </button>
+        )}
+        {a.panel && (
+          <div className="flyout layerlist">
+            {a.panel === 'filter' ? (
+              <ActorList onSelect={filter}>
+                <button onClick={() => filter('')}>
+                  <Globe2 size={16} />
+                  Все силы
+                </button>
+              </ActorList>
+            ) : a.panel === 'layers' ? (
+              <>
+                <div className="eyebrow">Слои карты</div>
+                <Layers p={p} />
+                <button className="action" onClick={() => p.popup('settings')}>
+                  Условия привязки к фронту
+                </button>
+              </>
+            ) : (
+              <div className="lensgrid">
+                {(Object.keys(lenses) as Lens[]).map((k) => {
+                  const [title, hint] = lenses[k],
+                    Icon = lensIcon[k]
+                  return (
+                    <button
+                      key={k}
+                      title={hint}
+                      aria-pressed={o.lens === k}
+                      onClick={() => {
+                        p.adjust({
+                          lens: k,
+                          ...(k === 'air'
+                            ? { air: true }
+                            : k === 'navy'
+                              ? { fleet: true }
+                              : k === 'armor' || k === 'density'
+                                ? { army: true }
+                                : {}),
+                        })
+                        a.close()
+                      }}
+                    >
+                      <Icon size={19} />
+                      <div>
+                        <b>{title}</b>
+                        <small>{hint}</small>
+                      </div>
+                      {o.lens === k && <Check size={15} />}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <Theme p={p} />
+      <div className="mapzoom floatbar">
+        {(
+          [
+            ['in', 'Приблизить (+)', Plus],
+            ['out', 'Отдалить (−)', Minus],
+            ['home', 'Европа (H)', House],
+            ['world', 'Весь мир (0)', Globe2],
+          ] as const
+        ).map(([kind, tip, icon]) => (
+          <Button
+            tip={tip}
+            key={kind}
+            icon={icon}
+            onClick={() => {
+              p.follow = false
+              p.fly?.({ kind })
+            }}
+          />
+        ))}
+        <hr />
+        <Button
+          tip="Скрыть интерфейс (F)"
+          icon={Maximize}
+          onClick={() => {
+            p.immersive = true
+            p.emit()
+          }}
+        />
+      </div>
+      {!p.panel && (
+        <Button
+          className="floatbar reveal"
+          tip="Показать сводку (I)"
+          icon={ChevronsLeft}
+          onClick={() => {
+            p.panel = true
+            p.emit()
+          }}
+        >
+          Сводка
+        </Button>
+      )}
+    </>
+  )
+}
+function Legend({ p, scale }: { p: Player; scale: number }) {
+  const r = p.repo,
+    o = p.options,
+    lens = o.lens,
+    v = (92 / scale) * r.c.scale,
+    k = Math.pow(10, Math.floor(Math.log10(v))),
+    value = k * (v / k >= 5 ? 5 : v / k >= 2 ? 2 : 1),
+    heat = maxima[lens],
+    paper = o.theme === 'paper'
+  const sides = Object.keys(p.s.data.coalitions)
+    .filter(
+      (k) =>
+        p.s.data.coalitions[k] &&
+        Object.values(p.s.data.nations).some((n) => n[0] === k && (n[1] || lens === 'alliances')),
+    )
+    .sort((a, b) => a.localeCompare(b))
+    .slice(0, 3)
+  return (
+    <div className="mapfoot">
+      <div className="legend">
+        {heat ? (
+          <>
+            <span>{lenses[lens][0]}</span>
+            <span>0</span>
+            <i
+              className="gradient"
+              style={{ background: `linear-gradient(to right,${heatStops.map(hex).join(',')})` }}
+            />
+            <span>{fmt(heat)}+</span>
+          </>
+        ) : lens === 'terrain' ? (
+          Object.values(landscapes)
+            .slice(2)
+            .map(([name, ink]) => (
+              <span key={name}>
+                <i className="square" style={{ background: ink }} />
+                {name}
+              </span>
+            ))
+        ) : lens === 'fronts' || lens === 'alliances' ? (
+          <>
+            {sides.map((k) => (
+              <button key={k} onClick={() => p.show(k)}>
+                <i className="square" style={{ background: paper ? hex(pigment(r, k)) : color(r, k) }} />
+                {short(r.name(k, p.s))}
+              </button>
+            ))}
+            {lens === 'fronts' && (
+              <span>
+                <i className="square" style={{ background: paper ? '#eeeece' : '#828f9f' }} />
+                Нейтральные
+              </span>
+            )}
+          </>
+        ) : (
+          <span>{lenses[lens][1]}</span>
+        )}
+        {o.contacts && (
+          <span className="contact-key">
+            <Swords size={13} />
+            {o.counter ? metricName(counterKey(o)) : 'Фронт'}
+          </span>
+        )}
+      </div>
+      <span className="ruler" style={{ minWidth: Math.max(44, (value * scale) / r.c.scale) }}>
+        {fmt(value)} км
+      </span>
+    </div>
+  )
+}
+function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElement }) {
+  const { repo: r, s } = p,
+    k = m.sel!,
+    tag = k.kind === 'province' ? r.codes[s.controller[k.id]] : '',
+    n = k.kind === 'province' ? atProvince(p.m, k.id, p.options.filter) : undefined
+  const title = k.kind === 'province' ? r.city(k.id) : p.title(k),
+    a = k.kind === 'province' ? r.prov[k.id] : undefined
+  const info = a
+    ? [landscapes[a[8]]?.[0] || r.term(a[8]), regionName(r, a[0]) || r.state(a[3])].join(' · ')
+    : k.kind === 'front'
+      ? p
+          .codes(k)
+          .map((v) => short(r.name(v, s)))
+          .join(' × ')
+      : k.kind === 'garrison'
+        ? 'Гарнизон · ' + r.name(k.code, s)
+        : 'Нажмите для разбора'
+  return (
+    <div
+      className="map-hint"
+      style={{
+        left: clamp(m.x + 18, 6, size.clientWidth - 243),
+        top: m.y > size.clientHeight - 178 ? Math.max(m.y - 154, 4) : m.y + 22,
+      }}
+    >
+      <div className="row">
+        <b>{title}</b>
+        {a && <small className="num">#{a[0]}</small>}
+      </div>
+      <small>{info}</small>
+      {tag && <Actor p={p} code={tag} />}
+      {n && !!(n.divisions + n.planes + n.ships) && (
+        <div className="hintcounts">
+          {(
+            [
+              ['division', n.divisions],
+              ['soldier', n.soldiers],
+              ['tank', n.tanks],
+              ['gun', n.field_artillery],
+              ['plane', n.planes],
+              ['ship', n.ships],
+            ] as const
+          )
+            .filter(([, v]) => v)
+            .map(([k, v]) => (
+              <span key={k}>
+                <Unit type={k} size={14} />
+                {abbreviated(v)}
+              </span>
+            ))}
+        </div>
+      )}
+    </div>
+  )
+}
+function Track({ p }: { p: Player }) {
+  const path = p.path!,
+    idx = p.i + 1 - path.first,
+    point = path.points[idx],
+    v = path.points
+      .map((v, i) => ({ v, i }))
+      .filter(({ v, i }) => v && v.province !== path.points[i - 1]?.province)
+  const current = nearest(
+    v.map((x) => x.i),
+    idx,
+  )
+  return (
+    <div className="route-panel floatbar">
+      <Route size={18} />
+      <div>
+        <b>{path.name}</b>
+        <small>
+          {point ? p.repo.city(point.province) : 'Вне интервала'} · {v.length} поз.
+        </small>
+      </div>
+      <Button tip="В начало пути" size={14} onClick={() => p.jump(path.first)}>
+        #{path.first}
+      </Button>
+      <Button
+        tip="Следующая смена позиции"
+        onClick={() => p.jump(v.find((x) => x.i > idx)?.v.frame ?? v[current].v.frame)}
+      >
+        Далее
+      </Button>
+      <Button tip="В конец пути" onClick={() => p.jump(path.last)}>
+        #{path.last}
+      </Button>
+      <Button
+        tip="Следовать за частью"
+        icon={Locate}
+        lit={p.follow}
+        onClick={() => {
+          p.follow = !p.follow
+          p.emit()
+        }}
+      />
+      <Button
+        tip="Скрыть маршрут"
+        icon={X}
+        onClick={() => {
+          p.path = undefined
+          p.follow = false
+          p.emit()
+        }}
+      />
+    </div>
+  )
+}
+export function World() {
+  const p = usePlayer(),
+    box = useRef<HTMLDivElement>(null),
+    base = useRef<HTMLCanvasElement>(null),
+    over = useRef<HTMLCanvasElement>(null)
+  const [scale, set] = useState(1),
+    [hint, show] = useState<Mark>(),
+    [error, fail] = useState(''),
+    [epoch, retry] = useState(0)
+  useEffect(() => {
+    try {
+      return viewport(p, box.current!, base.current!, over.current!, set, show)
+    } catch (error) {
+      fail(String(error))
+    }
+  }, [p, epoch])
+  const paper = p.options.theme === 'paper'
+  return (
+    <div ref={box} className={'world' + (paper ? ' ispaper' : '')}>
+      <canvas ref={base} />
+      <canvas ref={over} aria-label="Интерактивная карта мира" />
+      {error ? (
+        <div className="gpu-error">
+          {error}
+          <Button
+            tip="Повторить"
+            onClick={() => {
+              fail('')
+              retry((x) => x + 1)
+            }}
+          >
+            Повторить
+          </Button>
+        </div>
+      ) : (
+        <>
+          {!p.immersive ? (
+            <>
+              <Toolbar p={p} />
+              <Legend p={p} scale={scale} />
+            </>
+          ) : (
+            <Button
+              tip="Вернуть интерфейс (F)"
+              className="floatbar restore"
+              icon={Minimize}
+              onClick={() => {
+                p.immersive = false
+                p.emit()
+              }}
+            />
+          )}
+          {(paper || p.immersive) && (
+            <div className="atlas-date">
+              {dateLabel(p.date)}
+              <small>
+                {p.date.slice(11)} {p.approximate ? '≈' : ''}
+              </small>
+              {p.options.contacts &&
+                (p.options.army || p.options.air) &&
+                (p.options.counter || !p.options.army) && <span>{metricName(counterKey(p.options))}</span>}
+            </div>
+          )}
+          {p.path && <Track p={p} />}
+          {hint && box.current && !p.playing && !p.modal && <Hint p={p} mark={hint} size={box.current} />}
+        </>
+      )}
+    </div>
+  )
+}

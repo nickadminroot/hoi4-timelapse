@@ -1,0 +1,340 @@
+"""Local library. Every published campaign is immutable, including its map and rules."""
+
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .atlas import build_atlas
+from .core import ROOT, packed, snapshot, store
+from .identity import identity
+from .localize import localize
+from .postings import districts, pixel_scale
+from .rules import rules
+from .saves import Saves
+from .timeline import build_timeline
+
+PARSER = (
+    ROOT / "parser" / "build" / ("hoi4-parse.exe" if os.name == "nt" else "hoi4-parse")
+)
+DIST = ROOT / "web" / "dist"
+DEFAULT = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "hoi4-replay"
+
+
+def _folder(value, label, folder=True):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Укажите путь. Поле «{label}»")
+    path = Path(value.strip().strip('"')).expanduser().resolve()
+    if not path.is_dir() and (folder or not path.is_file()):
+        raise ValueError(f"Путь не найден. Поле «{label}» • {path}")
+    return path
+
+
+def profile_paths(params):
+    game = _folder(params.get("game"), "Игра")
+    mods = params.get("mods", [])
+    if not isinstance(mods, list) or len(mods) > 128:
+        raise ValueError("Укажите список папок модов в порядке загрузки")
+    mods = [_folder(path, "Мод") for path in mods]
+    if len({game, *mods}) != 1 + len(mods):
+        raise ValueError("В профиле повторяется одна и та же папка")
+    if not (game / "map").is_dir() or not (game / "common").is_dir():
+        raise ValueError("Выберите корневой каталог игры с папками map и common")
+    return game, mods
+
+
+def _source(params):
+    src = _folder(params.get("source"), "Архив", False)
+    manifest = None
+    if src.is_dir() and (src / "saves.tar.zst").is_file():
+        src /= "saves.tar.zst"
+    if not src.is_dir() and not src.name.endswith(
+        (".tar.zst", ".tar.xz", ".zip", ".hoi4")
+    ):
+        raise ValueError(
+            "Поддерживаются tar.zst, tar.xz, ZIP, .hoi4 и каталоги записей"
+        )
+    if src.name == "saves.tar.zst" and src.with_name("SHA256SUMS").is_file():
+        manifest = src.with_name("SHA256SUMS")
+    title = params.get("title", "")
+    if not isinstance(title, str):
+        raise ValueError("Задайте название текстом")  # noqa: TRY004 - User input, like other import fields.
+    name = title.strip()[:96] or (
+        src.parent.name if src.name == "saves.tar.zst" else src.name
+    )
+    land = params.get("land", "both")
+    if land not in ("both", "landmass", "continent"):
+        raise ValueError("Неизвестное правило привязки")
+    return src, manifest, name, land
+
+
+def ensure_built(web=True, parser=True, force=False):
+    if parser and (force or not PARSER.exists()):
+        folder = PARSER.parent
+        subprocess.run(
+            [
+                "cmake",
+                "-S",
+                ROOT / "parser",
+                "-B",
+                folder,
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DHOI4_PYTHON=OFF",
+            ],
+            check=True,
+        )
+        subprocess.run(
+            ["cmake", "--build", folder, "--target", "hoi4-parse", "-j", "4"],
+            check=True,
+        )
+    if web and (force or not (DIST / "index.html").is_file()):
+        tool = shutil.which("pnpm")
+        if not tool:
+            raise RuntimeError("Для первой сборки интерфейса нужен pnpm")
+        for command in (["install", "--frozen-lockfile"], ["build"]):
+            subprocess.run([tool, *command], cwd=ROOT / "web", check=True)
+
+
+def geometry(params):
+    area = params.get("pocketArea", 40000)
+    gap = params.get("pocketDistance", 1000)
+    if type(area) not in (int, float) or not 0 <= area <= 1e8:
+        raise ValueError("Укажите площадь от 0 до 100 000 000 км²")
+    if type(gap) not in (int, float) or not 0 <= gap <= 50000:
+        raise ValueError("Укажите расстояние от 0 до 50 000 км")
+    return {"pocketArea": area, "pocketDistance": gap}
+
+
+def _parse(
+    dest, src, manifest, game, mods, land, report, scale, pocketArea, pocketDistance
+):
+    total = 0
+    if manifest:
+        with open(manifest, "rb") as stream:
+            total = sum(1 for line in stream if line.strip())
+    cmd = [
+        PARSER,
+        src,
+        "--game",
+        game,
+        "--output",
+        dest,
+        "--land",
+        land,
+        "--km-per-pixel",
+        str(scale),
+        "--pocket-area",
+        str(pocketArea),
+        "--pocket-distance",
+        str(pocketDistance),
+    ]
+    if manifest:
+        cmd.extend(["--manifest", manifest])
+    for mod in mods:
+        cmd.extend(["--mod", mod])
+    report("Чтение сейвов", 0, total)
+    with subprocess.Popen(
+        cmd, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace"
+    ) as p:
+        message = ""
+        for line in p.stderr:
+            message = line.strip()[:900]
+            match = re.match(r"^(\d+)\s+(\d{4}-\d{2}-\d{2})", line)
+            if match:
+                report("Чтение сейвов · " + match[2], int(match[1]), total)
+        if p.wait():
+            raise ValueError(
+                f"Не удалось прочитать партию. Проверьте версию игры, моды и архив. {message}"
+            )
+
+
+def record(
+    dest, ident, info, source, game, mods, title, land, profile, db=None, featured=0
+):
+    item = dict(
+        id=ident,
+        title=title,
+        source=str(source),
+        game=str(game),
+        mods=list(map(str, mods)),
+        land=land,
+        fingerprint=profile["fingerprint"],
+        layers=profile["layers"],
+        created=datetime.now(UTC).isoformat(),
+        featured=featured or info["count"],
+        **info,
+    )
+    item.setdefault("pocketArea", 40000)
+    item.setdefault("pocketDistance", 1000)
+    if db:
+        item["external_database"] = str(db)
+    (dest / "campaign.json").write_bytes(packed(item))
+    return item
+
+
+def _build(dest, ident, params, report):
+    game, mods = profile_paths(params)
+    src, manifest, title, land = _source(params)
+    report("Чтение профиля игры")
+    profile = rules(game, mods)
+    if params.get("fingerprint") and params["fingerprint"] != profile["fingerprint"]:
+        raise ValueError("Игровые файлы изменились после проверки. Обновите профиль.")
+    database = dest / "campaign.sqlite"
+    ensure_built(web=False)
+    _parse(
+        database,
+        src,
+        manifest,
+        game,
+        mods,
+        land,
+        report,
+        pixel_scale(profile),
+        **geometry(params),
+    )
+    saves = Saves(src, database, dest)
+    with snapshot(database) as db, ThreadPoolExecutor(1) as pool:
+        packing = pool.submit(saves.prepare)
+        report("Геометрия мира и рельеф")
+        build_atlas(db, game, mods, dest, profile["warnings"])
+        report("Города, техника, названия стран")
+        labels = localize(db, game, mods)
+        store(dest / "labels.gz", labels)
+        report("Флаги и исторические имена частей")
+        catalog = identity(db, game, mods)
+        profile["warnings"].extend(catalog.pop("warnings", []))
+        store(dest / "flags.gz", catalog)
+        report("Сопоставление фронтов")
+        info = build_timeline(
+            db,
+            dest,
+            lambda n, total: report("Подготовка карты и графиков", n, total),
+            scale=pixel_scale(profile),
+            labels=labels,
+        )
+        report("Проверка индекса сейвов")
+        packing.result()
+    if rules(game, mods)["fingerprint"] != profile["fingerprint"]:
+        raise ValueError(
+            "Во время импорта игровые файлы изменились. Повторите с неизменным набором модов."
+        )
+    version = profile["layers"][0].get("version")
+    if version and version not in info["version"]:
+        profile["warnings"].insert(
+            0,
+            f"Установлена игра {version}. Версия записи отличается • {info['version']}",
+        )
+    store(dest / "rules.gz", profile)
+    info.update(geometry(params))
+    return record(dest, ident, info, src, game, mods, title, land, profile)
+
+
+class Campaign:
+    def __init__(self, folder, item):
+        self.folder, self.item = folder, item
+        self.database = Path(item.get("external_database", folder / "campaign.sqlite"))
+        self.saves = Saves(Path(item["source"]), self.database, folder)
+        self.zones = None
+
+    def districts(self, db):
+        if self.zones is None:
+            import gzip
+
+            with gzip.open(self.folder / "labels.gz") as stream:
+                self.zones = districts(db, json.load(stream))
+        return self.zones
+
+
+class Library:
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.lock = threading.Lock()
+        self.job = None
+        self.items = {}
+        for path in self.root.glob("*/campaign.json"):
+            try:
+                item = json.loads(path.read_bytes())
+                if item["id"] == path.parent.name and re.fullmatch(
+                    r"[a-z0-9-]+", item["id"]
+                ):
+                    self.items[item["id"]] = Campaign(path.parent, item)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                print(f"{path} • {exc}", file=sys.stderr)
+
+    def get(self, ident):
+        with self.lock:
+            return self.items.get(ident)
+
+    def listing(self):
+        with self.lock:
+            items = sorted(
+                (c.item for c in self.items.values()),
+                key=lambda x: x["created"],
+                reverse=True,
+            )
+            return {"campaigns": items, "job": self.job}
+
+    def start(self, params, background=True):
+        _source(params)
+        geometry(params)
+        profile_paths(params)
+        ident = secrets.token_hex(8)
+        with self.lock:
+            if self.job and self.job["status"] == "running":
+                raise ValueError("Сейчас идёт импорт другой партии")
+            self.job = {
+                "id": ident,
+                "stage": "Открытие архива",
+                "status": "running",
+                "done": 0,
+                "total": 0,
+                "started": time.time(),
+                "title": params.get("title"),
+            }
+        if background:
+            threading.Thread(
+                target=self._import, args=(ident, params, False), daemon=False
+            ).start()
+        else:
+            self._import(ident, params, True)
+        return ident
+
+    def _import(self, ident, params, verbose):
+        def report(stage, done=0, total=0):
+            if verbose:
+                print(stage, f"{done}/{total or '…'}" if done else "", flush=True)
+            with self.lock:
+                self.job = dict(self.job, stage=stage, done=done, total=total)
+
+        try:
+            # The working folder and final folder share a filesystem. Rename is
+            # the only publication step. Failed imports leave older ones intact.
+            with TemporaryDirectory(dir=self.root, prefix=".import-") as temp:
+                dest = Path(temp)
+                item = _build(dest, ident, params, report)
+                final = self.root / ident
+                dest.rename(final)
+            with self.lock:
+                self.items[ident] = Campaign(final, item)
+                self.job = dict(
+                    self.job,
+                    status="done",
+                    stage="Готово",
+                    done=item["count"],
+                    total=item["count"],
+                )
+        except Exception as exc:
+            with self.lock:
+                self.job = dict(self.job, status="error", stage=str(exc))
+            if verbose:
+                raise

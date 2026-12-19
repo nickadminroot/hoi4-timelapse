@@ -1,0 +1,398 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Bookmark,
+  ChartNoAxesCombined,
+  ChevronRight,
+  Crown,
+  Flag,
+  Handshake,
+  ListFilter,
+  LocateFixed,
+  Map,
+  MapPin,
+  Search,
+  Star,
+  Swords,
+  Users,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+import { usePlayer, type Player, type Bookmark as Note } from './player'
+import { dateLabel, fmt, matches, type Occurrence, type Selection } from './data'
+import { Button, Field, short, vars } from './common'
+import { eventTypes } from './event'
+import { DownloadLink } from './Timeline'
+import './journal.css'
+
+const kinds = {
+  war: ['Войны', Swords, '#ff858a'],
+  front: ['Фронты', Flag, '#ffbf78'],
+  capital: ['Столицы', Crown, '#dfabff'],
+  territory: ['Территории', Map, '#68c2ff'],
+  faction: ['Альянсы', Handshake, '#57e4c8'],
+  mark: ['Закладки', Bookmark, '#ffe17a'],
+} as const satisfies Record<string, readonly [string, LucideIcon, string]>
+type Group = keyof typeof kinds
+type Story = {
+  key: string
+  frame: number
+  group: Group
+  important: boolean
+  title: string
+  topic: string
+  detail: string
+  where: string
+  haystack: string
+  sel: Selection
+  mark?: Note
+  extra?: string[]
+}
+function stories(p: Player) {
+  const r = p.repo,
+    name = (code: string) => short(r.name(code)),
+    stamp = (i: number) => r.meta.frames[i - 1],
+    where = (n: number | null) => (n ? r.city(n) : '')
+  function entry(e: Occurrence, i: number): Story {
+    const type = e.kind,
+      group = type.split('_')[0] as Group,
+      frame = e.frame,
+      topic = eventTypes[type],
+      v = fmt(e.value)
+    const place = e.state ? r.state(e.state) : where(e.province),
+      a = name(e.a),
+      b = name(e.b),
+      tags = Array.from(new Set([e.a, e.b, ...(e.members || []), ...(e.pairs?.flat() || [])].filter(Boolean)))
+    const side = (k: number) =>
+      Array.from(new Set(e.pairs?.map((pair) => pair[k])))
+        .map(name)
+        .join(', ')
+    const track = e.track
+    let title = `${a} × ${b}`,
+      detail = '',
+      extra: string[] | undefined
+    if (group === 'faction') {
+      title = b
+      detail = e.members?.map(name).join(', ') || a
+    } else if (group === 'front') {
+      detail = `Фронт №${track} · ${v} чел. с обеих сторон${type === 'front_close' ? ' накануне' : ''}`
+    } else if (group === 'war') {
+      detail = type === 'war_start' ? 'В сейве появились воюющие пары' : 'Воюющие пары исчезли из сейва'
+      if (e.pairs?.length && e.pairs.length > 1) {
+        detail += ' · ' + v
+        extra = [side(0), side(1)]
+      }
+    } else if (group === 'territory') {
+      title = `${b} → ${a}`
+      detail =
+        `Перешло под контроль провинций · ${v}` +
+        (type === 'territory_gain' && e.returned ? ` · из них возвращено ${fmt(e.returned)}` : '')
+    } else {
+      title = place
+      detail =
+        type === 'capital_move'
+          ? `${a} · ${r.state(e.previous!)} → ${title}`
+          : type === 'capital_lost'
+            ? `${a} → ${b}`
+            : `${b} → ${a}` + (e.capital_of ? ` · столица ${name(e.capital_of)}` : '')
+    }
+    const sel: Selection =
+      track && type !== 'front_close'
+        ? { kind: 'front', track }
+        : e.province
+          ? { kind: 'province', id: e.province }
+          : { kind: 'country', code: e.a }
+    const haystack = [
+      title,
+      topic,
+      detail,
+      place,
+      stamp(frame).date,
+      frame,
+      ...tags,
+      ...tags.map(name),
+      ...(extra || []),
+    ].join(' ')
+    return {
+      key: 'e' + i,
+      frame,
+      group,
+      important: e.importance === 3,
+      title,
+      topic,
+      detail,
+      where: place === title ? '' : place,
+      haystack,
+      sel,
+      extra,
+    }
+  }
+  const marks: Story[] = p.bookmarks.map((mark) => ({
+    key: 'b' + mark.frame,
+    frame: mark.frame,
+    group: 'mark',
+    important: true,
+    title: mark.note,
+    topic: 'Моя закладка',
+    detail: `Сейв №${mark.frame}`,
+    where: '',
+    haystack: mark.note + ' ' + mark.frame + ' ' + stamp(mark.frame).date,
+    sel: mark.sel,
+    mark,
+  }))
+  return [...marks, ...r.meta.events.map(entry)].sort((a, b) => a.frame - b.frame)
+}
+function go(p: Player, e: Story, open = false) {
+  const r = p.repo
+  p.follow = false
+  p.path = undefined
+  p.jump(e.frame)
+  p.sel = e.sel
+  if (open) p.select(e.sel)
+  else {
+    p.persist()
+    p.emit()
+  }
+  const position = () => {
+    if (p.i + 1 !== e.frame || p.sel !== e.sel) return
+    if (e.mark?.camera) p.fly?.({ cam: e.mark.camera })
+    else if (e.sel.kind === 'province') {
+      const pr = r.prov[e.sel.id]
+      if (pr) p.fly?.({ cam: { x: pr[1], y: pr[2], scale: e.group === 'territory' ? 2.9 : 2 } })
+    } else p.fly?.(e.sel)
+  }
+  // A front's local id and geometry are specific to the destination save.
+  if (!p.waiting) requestAnimationFrame(position)
+  else {
+    const off = p.subscribe(() => {
+      if (!p.waiting || p.sel !== e.sel) {
+        off()
+        requestAnimationFrame(position)
+      }
+    })
+  }
+}
+function StoryRow({ e, chosen, p, jump }: { e: Story; chosen: boolean; p: Player; jump: () => void }) {
+  const [group, Icon, col] = kinds[e.group],
+    s = p.repo.meta.frames[e.frame - 1],
+    track = e.sel.kind === 'front' ? e.sel.track : 0
+  return (
+    <article
+      className={'chronicle-entry ' + (chosen ? 'on' : '')}
+      id={'story-' + e.key}
+      style={vars({ '--e': col })}
+    >
+      <button className="j-line" onClick={jump} title={`Перейти к сейву №${e.frame}`}>
+        <time>
+          <b>{dateLabel(s.date, 'mini')}</b>
+          <span>{s.date.slice(0, 4)}</span>
+        </time>
+        <span className="j-point">
+          <i aria-label={group}>
+            <Icon size={16} />
+          </i>
+        </span>
+        <span className="j-content">
+          <span className="row j-category">
+            <span>{e.topic}</span>
+            {e.important && e.group !== 'mark' && <Star size={11} fill="currentColor" />}
+          </span>
+          <b>{e.title}</b>
+          <span>{e.detail}</span>
+        </span>
+        <ChevronRight size={17} />
+      </button>
+      {chosen && (
+        <div className="j-expanded">
+          {e.extra && (
+            <div className="j-wars">
+              {e.extra.map((a, i) => (
+                <p key={i}>
+                  <Users size={14} />
+                  {a}
+                </p>
+              ))}
+            </div>
+          )}
+          <div className="row">
+            <span className="row ellipsis">
+              {e.where && (
+                <>
+                  <MapPin size={13} />
+                  <span className="ellipsis">{e.where}</span>·
+                </>
+              )}{' '}
+              №{e.frame} · {s.date.slice(11)}
+            </span>
+            <div className="row">
+              <DownloadLink p={p} frame={e.frame} compact />
+              {!!track && (
+                <Button
+                  tip="Численность за весь период"
+                  icon={ChartNoAxesCombined}
+                  onClick={() => {
+                    p.jump(e.frame)
+                    p.plot('soldiers', { kind: 'front', track })
+                  }}
+                />
+              )}
+              <Button
+                tip="На карту"
+                className="box"
+                size={14}
+                icon={LocateFixed}
+                onClick={() => go(p, e, true)}
+              >
+                На карту
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </article>
+  )
+}
+export function Journal() {
+  const p = usePlayer(),
+    [filter, type] = useState(''),
+    [major, toggle] = useState(false),
+    [q, search] = useState(''),
+    [pin, point] = useState(''),
+    [query, show] = useState(false)
+  const all = useMemo(() => stories(p), [p, p.bookmarks]),
+    list = useMemo(
+      () =>
+        all.filter(
+          (e) => (!filter || e.group === filter) && (!major || e.important) && matches(e.haystack, q),
+        ),
+      [all, q, filter, major],
+    )
+  const chosen =
+    list.find((e) => e.key === pin && e.frame === p.i + 1) || list.find((e) => e.frame === p.i + 1)
+  const before = list.findLast((e) => e.frame < p.i + 1),
+    after = list.find((e) => e.frame > p.i + 1),
+    active = chosen || before || after
+  const log = useRef<HTMLDivElement>(null),
+    [sync, track] = useState(true)
+  function jump(e: Story) {
+    point(e.key)
+    go(p, e)
+    track(true)
+  }
+  function scroll() {
+    if (active) {
+      const row = document.getElementById('story-' + active.key),
+        el = log.current
+      if (row && el) el.scrollTop = row.offsetTop - el.clientHeight * 0.18
+    }
+  }
+  useLayoutEffect(() => {
+    if (sync) scroll()
+  }, [sync, active, chosen, list])
+  return (
+    <section className="chronicle">
+      <header>
+        <div className="row between">
+          <h2 className="row">
+            Хроника <span>{list.length}</span>
+          </h2>
+          <div className="row">
+            <Button
+              tip="Искать события"
+              icon={Search}
+              lit={query}
+              onClick={() => {
+                show(!query)
+                if (query) search('')
+              }}
+            />
+            <Button tip="Только ключевые события" lit={major} icon={Star} onClick={() => toggle(!major)} />
+            <Button tip="Добавить закладку" icon={Bookmark} onClick={() => p.popup('bookmark')} />
+            <Button tip="Вернуться на карту" icon={X} onClick={() => p.open('map')} />
+          </div>
+        </div>
+        <div className="j-types">
+          {(['', ...Object.keys(kinds)] as (Group | '')[]).map((k) => (
+            <button
+              key={k}
+              aria-pressed={k === filter}
+              onClick={() => {
+                type(k)
+                track(true)
+              }}
+            >
+              {k ? kinds[k][0] : 'Все'}
+            </button>
+          ))}
+        </div>
+        {query && (
+          <Field
+            q={q}
+            set={(v) => {
+              search(v)
+              track(true)
+            }}
+            auto
+            hint="Название, страна, тег, место или год"
+          />
+        )}
+      </header>
+      <div className="j-skip row between">
+        <div className="row">
+          <Button tip="Предыдущее событие" icon={ArrowUp} disabled={!before} onClick={() => jump(before!)} />
+          <Button tip="Следующее событие" icon={ArrowDown} disabled={!after} onClick={() => jump(after!)} />
+          <b>{dateLabel(p.date, 'short')}</b>
+        </div>
+        <Button
+          tip="Прокручивать журнал вслед за плеером"
+          size={14}
+          lit={sync}
+          icon={LocateFixed}
+          onClick={() => {
+            if (!sync) scroll()
+            track(!sync)
+          }}
+        >
+          Следить за датой
+        </Button>
+      </div>
+      <div className="j-log" ref={log} onWheel={() => track(false)} onTouchMove={() => track(false)}>
+        {!list.length ? (
+          <div className="j-empty">
+            <ListFilter size={30} />
+            <h3>{filter === 'mark' ? 'Нет закладок' : 'Событий не найдено'}</h3>
+            <button
+              className="action"
+              onClick={() => {
+                if (filter === 'mark') p.popup('bookmark')
+                else {
+                  type('')
+                  search('')
+                  toggle(false)
+                }
+              }}
+            >
+              {filter === 'mark' ? 'Запомнить эту дату' : 'Сбросить фильтры'}
+            </button>
+          </div>
+        ) : (
+          list.map((e, i) => (
+            <div key={e.key}>
+              {i > 0 && e.frame > p.i + 1 && list[i - 1].frame < p.i + 1 && (
+                <div className="j-cursor">
+                  <span>{dateLabel(p.date, 'short')}</span>
+                </div>
+              )}
+              <StoryRow p={p} e={e} chosen={chosen === e} jump={() => jump(e)} />
+            </div>
+          ))
+        )}
+      </div>
+      <footer>
+        Дата первого наблюдения в сейве. Исчезновение воюющих пар может быть связано с изменением состава
+        войны.
+      </footer>
+    </section>
+  )
+}

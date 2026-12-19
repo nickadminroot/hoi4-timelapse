@@ -1,4 +1,5 @@
 #include "geo.hpp"
+#include "pockets.hpp"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -13,6 +14,7 @@ void build_fronts(const Map &m, Frame &f) {
   for (auto &w : f.wars)
     hostile.insert(sorted(w.a, w.b));
   vector<string> controller(m.provinces.rbegin()->first + 1);
+  f.overrides.clear();
   for (auto &[id, p] : m.provinces)
     if (p.state) {
       auto &tag = f.controller(id, m);
@@ -20,6 +22,8 @@ void build_fronts(const Map &m, Frame &f) {
         throw std::runtime_error("Unknown controller " + tag + " at province " +
                                  std::to_string(id));
       controller[id] = tag;
+      if (tag != f.states.at(p.state).control())
+        f.overrides.emplace_hint(f.overrides.end(), id, tag);
     }
   map<Tags, vector<Pair>> by_pair;
   for (size_t i = 0; i < m.borders.size(); ++i) {
@@ -121,11 +125,12 @@ Match nearest(const Map &m, const Frame &f, const Unit &u, Land mode) {
 }
 } // namespace
 const string &Frame::controller(int province, const Map &world) const {
-  auto it = overrides.find(province);
-  if (it != overrides.end())
+  auto it = province_controllers.find(province);
+  if (it != province_controllers.end())
     return it->second;
-  auto &s = states.at(world.provinces.at(province).state);
-  return s.controller.empty() ? s.owner : s.controller;
+  // An occupier can control a state while its owner still holds provinces.
+  // Their province records have no controller, even across an active front.
+  return states.at(world.provinces.at(province).state).owner;
 }
 map<string, int> Frame::palette(const Map &world) const {
   map<int, int> faction_colors;
@@ -148,7 +153,7 @@ map<string, int> Frame::palette(const Map &world) const {
   }
   return colors;
 }
-void assign_fronts(const Map &m, Frame &f, Land mode) {
+void assign_fronts(const Map &m, Frame &f, Land mode, Geography limits) {
   if (f.states.size() != m.states.size() ||
       f.province_ids.size() != m.provinces.size())
     throw std::runtime_error(
@@ -164,11 +169,13 @@ void assign_fronts(const Map &m, Frame &f, Land mode) {
   for (auto id : m.states)
     if (!f.states.contains(id))
       throw std::runtime_error("Map state not in save: " + std::to_string(id));
-  for (auto &[id, tag] : f.overrides)
+  for (auto &[id, tag] : f.province_controllers)
     if (!m.provinces.contains(id))
       throw std::runtime_error("Missing province " + std::to_string(id));
   f.fronts.clear();
   build_fronts(m, f);
+  f.pockets = group_pockets(m, f.fronts, limits.km_per_px, limits.max_area,
+                            limits.max_gap, &f);
   f.front_totals.clear();
   for (auto &front : f.fronts) {
     f.front_totals[{front.id, front.a}] = {};

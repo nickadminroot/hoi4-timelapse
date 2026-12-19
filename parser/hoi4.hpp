@@ -1,6 +1,8 @@
 #pragma once
+#include "air.hpp"
 #include "industry.hpp"
 #include "losses.hpp"
+#include "nations.hpp"
 #include "navy.hpp"
 #include "statistics.hpp"
 #include <array>
@@ -25,6 +27,7 @@ string game_date(int hours);
 struct State {
   string owner, controller;
   vector<Building> buildings;
+  std::optional<int> available_manpower;
   string control() const { return controller.empty() ? owner : controller; }
 };
 struct Country {
@@ -96,11 +99,14 @@ struct Point {
 };
 struct Segment {
   int x, y, dx, dy;
+  int positive = 0;
 }; // start and vector in BMP pixels (top left origin)
 struct Province {
   int id = 0, state = 0, continent = 0, landmass = 0, rgb = 0;
   bool land = false, blocked = false;
   Point center;
+  int pixels = 0;
+  bool lake = false;
 };
 struct Border {
   int a, b;
@@ -113,13 +119,27 @@ struct Map {
   map<int, int> airport_province;
   map<string, int> colors;
   vector<Border> borders;
+  // Sea provinces and representative lake IDs at land border endpoints.
+  map<int, vector<int>> shores;
   std::set<int> states;
+  NationalRules national_rules;
 };
 struct Front {
   int id = 0;
   string a, b;
   vector<std::pair<int, int>> edges;
 }; // border index, index of province on side A
+struct Pocket {
+  int front;
+  string side;
+  double area_km2, gap_km;
+  bool joined;
+  vector<int> borders;
+  string kind = "ring";
+};
+struct Geography {
+  double km_per_px = 7.114, max_area = 40000, max_gap = 1000;
+};
 struct FrontTotals {
   int64_t divisions = 0, people = 0, required = 0, wings = 0;
   double tanks = 0, planes = 0;
@@ -128,6 +148,10 @@ struct Frame {
   string version, player, game_id, checksum;
   int date = 0, save_version = 0;
   map<int, State> states;
+  // HOI4bin provinces/<id>/controller. Omitted when the state owner holds it.
+  map<int, string> province_controllers;
+  // Derived by assign_fronts with the campaign map. Only differences from
+  // State::control() are exposed in Python and in the SQLite overrides table.
   map<int, string> overrides;
   vector<int> province_ids;
   map<string, Country> countries;
@@ -138,23 +162,27 @@ struct Frame {
   map<int, Base> bases;
   vector<Unit> units;
   vector<Front> fronts;
+  vector<Pocket> pockets;
   map<std::pair<int, string>, FrontTotals> front_totals;
   map<string, int> palette(const Map &world) const;
   const string &controller(int province, const Map &world) const;
   Navy navy;
   Losses losses;
+  AirHistory air_history;
   map<string, Stats> stats, sides;
   vector<Purchase> purchases;
   vector<Change> loss_changes;
   vector<ShipChange> ship_changes;
   int delta_hours = 0, run = 1;
+  map<string, Nation> nations;
 };
 string category(const string &type);
 void summarize(Frame &f);
 Frame parse_save(std::string_view bytes, const Names &names);
 Map load_map(const Path &game, const vector<Path> &mods = {});
 enum class Land { Both, Continent, Landmass };
-void assign_fronts(const Map &world, Frame &frame, Land mode = Land::Both);
+void assign_fronts(const Map &world, Frame &frame, Land mode = Land::Both,
+                   Geography limits = {});
 using SaveCallback = std::function<bool(string name, string bytes)>;
 void read_saves(const Path &input, const SaveCallback &consume);
 } // namespace hoi4

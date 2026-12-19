@@ -1,4 +1,4 @@
-PRAGMA user_version = 2;
+PRAGMA user_version = 4;
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE frames(frame INTEGER PRIMARY KEY, source TEXT, sha256 TEXT, bytes INTEGER, game_id TEXT, player TEXT,
  version TEXT, save_version INTEGER, checksum TEXT, hours INTEGER, date TEXT, delta_hours INTEGER, run INTEGER);
@@ -10,6 +10,8 @@ CREATE TABLE borders(border INTEGER PRIMARY KEY, a INTEGER, b INTEGER, length_px
 CREATE TABLE segments(border INTEGER, seq INTEGER, x INTEGER, y INTEGER, dx INTEGER, dy INTEGER,
  PRIMARY KEY(border,seq)) WITHOUT ROWID;
 CREATE TABLE states(frame INTEGER, state INTEGER, owner TEXT, controller TEXT, PRIMARY KEY(frame,state)) WITHOUT ROWID;
+-- Actual province controllers only where they differ from states.controller.
+-- HOI4bin uses the state owner as its default, so these can include the owner.
 CREATE TABLE overrides(frame INTEGER, province INTEGER, controller TEXT, PRIMARY KEY(frame,province)) WITHOUT ROWID;
 CREATE TABLE factions(frame INTEGER, faction INTEGER, name TEXT, icon TEXT, rgb INTEGER, PRIMARY KEY(frame,faction)) WITHOUT ROWID;
 CREATE TABLE countries(frame INTEGER, tag TEXT, original TEXT, cosmetic TEXT, capital INTEGER, faction INTEGER,
@@ -23,6 +25,9 @@ CREATE TABLE models(frame INTEGER, model INTEGER, revision INTEGER, PRIMARY KEY(
 CREATE TABLE templates(revision INTEGER PRIMARY KEY, template INTEGER, name TEXT, country TEXT, name_group TEXT);
 CREATE TABLE battalions(revision INTEGER, kind TEXT, type TEXT);
 CREATE TABLE division_templates(frame INTEGER, template INTEGER, revision INTEGER, PRIMARY KEY(frame,template)) WITHOUT ROWID;
+CREATE TABLE pockets(frame INTEGER, pocket INTEGER, front INTEGER, kind TEXT, side TEXT,
+ area_km2 REAL, gap_km REAL, joined INTEGER, PRIMARY KEY(frame,pocket)) WITHOUT ROWID;
+CREATE TABLE pocket_edges(frame INTEGER, pocket INTEGER, border INTEGER, PRIMARY KEY(frame,pocket,border)) WITHOUT ROWID;
 CREATE TABLE fronts(frame INTEGER, front INTEGER, a TEXT, b TEXT, length_px INTEGER, PRIMARY KEY(frame,front)) WITHOUT ROWID;
 CREATE TABLE front_edges(frame INTEGER, front INTEGER, border INTEGER, province_a INTEGER, province_b INTEGER,
  PRIMARY KEY(frame,front,border)) WITHOUT ROWID;
@@ -132,3 +137,145 @@ CREATE TABLE supply_log(frame INTEGER,tag TEXT,resource TEXT,last_index INTEGER,
 CREATE TABLE licenses(frame INTEGER,buyer TEXT,seller TEXT,model INTEGER,start_hours INTEGER,required_cic INTEGER,lent_cic INTEGER);
 CREATE TABLE market(frame INTEGER,contract INTEGER,buyer TEXT,seller TEXT,speed INTEGER,cic REAL,days INTEGER,completed INTEGER,
  progress REAL,transfer REAL,collected REAL,PRIMARY KEY(frame,contract)) WITHOUT ROWID;
+
+-- 1.20 national snapshots. Join to countries USING(frame,tag). Only territory
+-- owners/controllers, countries with forces or at war, exiles and player.
+-- stability, war_support: base fractions before modifiers. PP, XP and command
+-- power are in points. Party popularity below uses percentage points (0..100).
+-- *_hours are game clock timestamps like frames.hours. Election frequency is
+-- in months. Party keys, focus, law, idea and tech names are localization IDs.
+-- manpower = sum of manpower_pool.available in controlled states + national
+-- manpower.current (absent = 0). This is a reconstruction in persons. The
+-- separate exile pool and personnel already in units are NOT added. A missing
+-- state pool makes the total NULL. Fuel is in game units. The 24h columns sum
+-- hourly history records 0..23. They do not include every stock adjustment.
+-- focus_progress is saved days (may include banked time with no active focus).
+-- focus_cost is script points, normally 7 days/point. NULL if unavailable or
+-- ambiguous. No progress ratio for continuous focuses. Script categories and
+-- costs reflect the installed data and selected mods, not a saved ruleset.
+CREATE TABLE nations(
+ frame INTEGER, tag TEXT, major INTEGER, capitulated INTEGER, capitulated_hours INTEGER, exile_host TEXT, autonomy TEXT,
+ ruling_party TEXT, ideology TEXT, political_power REAL, stability REAL, war_support REAL,
+ elections_allowed INTEGER, last_election_hours INTEGER, election_frequency INTEGER,
+ command_power REAL, army_experience REAL, navy_experience REAL, air_experience REAL,
+ manpower INTEGER, manpower_states INTEGER, manpower_current INTEGER, exile_manpower INTEGER, max_exile_manpower INTEGER,
+ fuel REAL, max_fuel REAL, fuel_gain_24h REAL, fuel_consumed_24h REAL,
+ economy_law TEXT, trade_law TEXT, conscription_law TEXT,
+ focus_tree TEXT, current_focus TEXT, focus_progress REAL, focus_cost REAL, focus_paused INTEGER, continuous_focus INTEGER,
+ completed_focus_count INTEGER, research_slots INTEGER, technology_count INTEGER,
+ idea_revision INTEGER, focus_revision INTEGER, tech_revision INTEGER, modifier_revision INTEGER, advisor_revision INTEGER,
+ PRIMARY KEY(frame,tag)) WITHOUT ROWID;
+CREATE INDEX nations_timeline ON nations(tag,frame);
+-- Signed save values, units of 1/100000. production.equipments is the store,
+-- excluding units, the separate convoy fleet (metrics.convoys) and the market.
+-- Negative values occur in real saves. whole_units truncates positive amounts
+-- and clips negative amounts to zero for inventory display.
+-- Missing model row within an active nation's snapshot means zero of both.
+CREATE TABLE stockpiles(frame INTEGER, tag TEXT, model INTEGER, amount_raw INTEGER, market_raw INTEGER,
+ PRIMARY KEY(frame,tag,model)) WITHOUT ROWID;
+CREATE VIEW stockpile_equipment AS
+ SELECT s.*,s.amount_raw/100000.0 AS amount,s.market_raw/100000.0 AS market_amount,
+ max(0,s.amount_raw/100000) AS whole_units,d.type,d.category,d.name,d.creator,d.parent,m.revision
+ FROM stockpiles s LEFT JOIN models m USING(frame,model) LEFT JOIN designs d USING(revision);
+-- Current resource flows, NOT stockpiles. All-zero rows omitted. to_export
+-- is supply reserved for export, exported is actual exports. subject_transfer
+-- is signed. Use the game's available value (to_use[0]) after trade, not
+-- produced + imported - exported. The next two maps give demand, including
+-- unmet demand. balance = available - projects - production. The energy input
+-- (vanilla coal) is already in production. energy_amount/energy_need are the
+-- supplied/missing quantities of that resource, NOT electrical output.
+-- Coal demand in production can be rounded up. For an energy shortage use
+-- energy_need, which can differ from max(0, -balance) by less than one coal.
+-- Oil availability is a flow for fuel production, not additional fuel stock.
+CREATE TABLE national_resources(frame INTEGER, tag TEXT, resource TEXT,
+ produced REAL, imported REAL, exported REAL, to_export REAL, base_export REAL, subject_transfer REAL,
+ available REAL, projects REAL, production REAL, balance REAL, energy_amount REAL, energy_need REAL,
+ PRIMARY KEY(frame,tag,resource)) WITHOUT ROWID;
+-- First serialized candidate in each politics.parties.*.country_leader list.
+-- nations.ideology is the sub-ideology of that entry for ruling_party. Custom
+-- party names can be empty. Character names can be literal text or loc keys.
+CREATE TABLE party_profiles(profile INTEGER PRIMARY KEY, name TEXT, long_name TEXT,
+ ideology TEXT, leader INTEGER, leader_token TEXT, leader_name TEXT);
+CREATE TABLE party_popularity(frame INTEGER, tag TEXT, party TEXT, popularity REAL, profile INTEGER,
+ PRIMARY KEY(frame,tag,party)) WITHOUT ROWID;
+CREATE VIEW parties AS
+ SELECT p.frame,p.tag,p.party,p.popularity,d.name,d.long_name,d.ideology,d.leader,d.leader_token,d.leader_name
+ FROM party_popularity p JOIN party_profiles d USING(profile);
+CREATE TABLE advisor_sets(revision INTEGER, seq INTEGER, slot TEXT, character INTEGER, token TEXT, name TEXT,
+ PRIMARY KEY(revision,seq)) WITHOUT ROWID;
+CREATE VIEW advisors AS
+ SELECT n.frame,n.tag,s.seq,s.slot,s.character,s.token,s.name FROM nations n JOIN advisor_sets s ON s.revision=n.advisor_revision;
+-- Full lists use revisions, including across gaps, tree changes and rewinds.
+-- seq follows serialization order. Only timed ideas have days remaining.
+CREATE TABLE idea_sets(revision INTEGER, seq INTEGER, idea TEXT, category TEXT, PRIMARY KEY(revision,seq)) WITHOUT ROWID;
+CREATE TABLE timed_ideas(frame INTEGER, tag TEXT, idea TEXT, days INTEGER, PRIMARY KEY(frame,tag,idea)) WITHOUT ROWID;
+CREATE VIEW ideas AS
+ SELECT n.frame,n.tag,s.seq,s.idea,s.category,t.days FROM nations n JOIN idea_sets s ON s.revision=n.idea_revision
+ LEFT JOIN timed_ideas t ON t.frame=n.frame AND t.tag=n.tag AND t.idea=s.idea;
+-- Dynamic national modifiers include additional national spirits and can
+-- also include hidden effects. target is an optional tag, enabled is saved.
+CREATE TABLE modifier_sets(revision INTEGER, seq INTEGER, modifier TEXT, target TEXT, enabled INTEGER,
+ PRIMARY KEY(revision,seq)) WITHOUT ROWID;
+CREATE VIEW dynamic_modifiers AS
+ SELECT n.frame,n.tag,s.seq,s.modifier,s.target,s.enabled FROM nations n JOIN modifier_sets s ON s.revision=n.modifier_revision;
+CREATE TABLE focus_sets(revision INTEGER, seq INTEGER, focus TEXT, PRIMARY KEY(revision,seq)) WITHOUT ROWID;
+CREATE VIEW completed_focuses AS
+ SELECT n.frame,n.tag,s.seq,s.focus FROM nations n JOIN focus_sets s ON s.revision=n.focus_revision;
+-- Includes starting techs and grants. hours is the saved technology.date,
+-- not necessarily when research was performed. No implied chronological order.
+CREATE TABLE tech_sets(revision INTEGER, technology TEXT, level INTEGER, hours INTEGER,
+ PRIMARY KEY(revision,technology)) WITHOUT ROWID;
+CREATE VIEW technologies AS
+ SELECT n.frame,n.tag,s.technology,s.level,s.hours FROM nations n JOIN tech_sets s ON s.revision=n.tech_revision;
+-- Slot is 1-based, NULL technology = idle. research_points are accumulated
+-- points, never a percentage. Nominal base cost in points is research_cost *
+-- BASE_TECH_COST (110 in vanilla 1.20). Slot factor, boosts, ahead penalties
+-- and mods affect timing. Avoid presenting this as an exact remaining time.
+CREATE TABLE research(frame INTEGER, tag TEXT, slot INTEGER, technology TEXT, research_points REAL,
+ research_cost REAL, points_factor REAL, bonus REAL, ahead_reduction REAL, design_team TEXT,
+ PRIMARY KEY(frame,tag,slot)) WITHOUT ROWID;
+-- Only projects currently assigned to a facility. Raw prototype_state values.
+CREATE TABLE special_projects(frame INTEGER, tag TEXT, project TEXT, building TEXT, province INTEGER,
+ project_progress INTEGER, iterations INTEGER, PRIMARY KEY(frame,tag,project)) WITHOUT ROWID;
+
+-- strategic_air/<tag>/history. Positive changes since the preceding frame
+-- of the same run. The first frame is a baseline. A gap is unknown, not zero.
+-- side='own' counts losses of tag, side='enemy' counts losses credited to tag.
+-- Never add both sides. No attribution to a particular opposing country.
+CREATE TABLE air_losses(
+ frame INTEGER, tag TEXT, region INTEGER, side TEXT, aircraft TEXT,
+ total INTEGER, air_combat INTEGER, aa INTEGER, accident INTEGER,
+ bombed INTEGER, armored_train INTEGER, kamikaze INTEGER,
+ PRIMARY KEY(frame,tag,region,side,aircraft)) WITHOUT ROWID;
+CREATE INDEX air_losses_tag ON air_losses(tag,side,frame);
+CREATE INDEX air_losses_region ON air_losses(region,side,frame);
+-- Game graph units (AIRVIEW_DETAILS_CHANNEL_*). Buildings, divisions and
+-- ships are bombing statistics, not counts of buildings/units destroyed.
+-- Logistics losses may overlap with the independent supply log.
+CREATE TABLE air_damage(
+ frame INTEGER, tag TEXT, region INTEGER, side TEXT,
+ buildings REAL, divisions REAL, ships REAL, trains REAL, trucks REAL, railway_guns REAL,
+ PRIMARY KEY(frame,tag,region,side)) WITHOUT ROWID;
+CREATE INDEX air_damage_tag ON air_damage(tag,side,frame);
+-- Current wing state, join air_wings USING(frame,tag,unit). mission is the
+-- original type bitmask, executing a token name. No sortie counts. Region
+-- refers to the current mission, not necessarily the site of an accident.
+-- accident_delta tracks a continuing wing only. NULL on a new/reset counter.
+-- Wing counters and regional accidents overlap. Do not add them together.
+CREATE TABLE air_missions(
+ frame INTEGER, tag TEXT, unit INTEGER, region INTEGER, mission INTEGER,
+ active INTEGER, executing TEXT, effective_planes INTEGER, effectiveness REAL,
+ superiority REAL, accidents INTEGER, accident_delta INTEGER,
+ PRIMARY KEY(frame,tag,unit)) WITHOUT ROWID;
+CREATE TABLE air_gaps(frame INTEGER, tag TEXT, region INTEGER, reason TEXT);
+
+-- Index the per-snapshot queries used for interactive seeking.
+CREATE INDEX loss_changes_frame ON loss_changes(frame,tag);
+CREATE INDEX line_resources_frame ON line_resources(frame,tag);
+CREATE INDEX battle_sides_frame ON battle_sides(frame,battle);
+CREATE INDEX battle_countries_frame ON battle_countries(frame,battle);
+CREATE INDEX battle_equipment_frame ON battle_equipment(frame,battle);
+CREATE INDEX sunk_ships_frame ON sunk_ships(frame,tag);
+CREATE INDEX sunk_convoys_frame ON sunk_convoys(frame,owner);
+CREATE INDEX supply_log_frame ON supply_log(frame,tag);
+CREATE INDEX licenses_frame ON licenses(frame,buyer);

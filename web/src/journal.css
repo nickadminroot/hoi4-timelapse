@@ -1,0 +1,237 @@
+.chronicle {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  container-type: inline-size;
+}
+.chronicle > header {
+  padding: 18px 24px 16px;
+  display: grid;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.chronicle h2 {
+  font-size: 23px;
+  letter-spacing: -0.55px;
+}
+.chronicle h2 span {
+  color: var(--dim);
+  font: 600 17px var(--digits);
+  align-self: end;
+  line-height: 24px;
+}
+.j-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 3px;
+  margin-left: -6px;
+}
+.j-types button {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 720;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.j-types button:hover {
+  background: var(--hover);
+}
+.j-types [aria-pressed='true'] {
+  background: #50eac81b;
+  color: var(--mint);
+}
+.j-skip {
+  background: #101d29;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--hair);
+  font-size: 12px;
+  color: var(--muted);
+}
+.j-skip .row {
+  gap: 2px;
+}
+.j-skip b {
+  margin-left: 5px;
+}
+.j-log {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  overflow-anchor: none;
+}
+.chronicle-entry {
+  padding: 0 20px 0 16px;
+}
+.chronicle-entry:hover {
+  background: var(--card);
+}
+.chronicle-entry.on {
+  background: linear-gradient(to right, color-mix(in srgb, var(--e) 7%, var(--panel)), var(--card));
+  box-shadow: inset 3px 0 var(--e);
+}
+.j-line {
+  display: grid;
+  grid-template-columns: 62px 58px 1fr 24px;
+  align-items: center;
+  width: 100%;
+  color: var(--muted);
+}
+.j-line > svg {
+  color: var(--dim);
+  justify-self: end;
+}
+.j-line:hover > svg {
+  color: white;
+}
+.on .j-line > svg {
+  rotate: 90deg;
+  color: var(--e);
+}
+.j-line time {
+  display: grid;
+  text-align: right;
+  font: 500 12px var(--mono);
+  gap: 5px;
+}
+.j-line time b {
+  font: 750 13px var(--font);
+  color: var(--ink);
+}
+.j-point {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.j-point:before {
+  content: '';
+  position: absolute;
+  width: 1px;
+  background: #344458;
+  top: 0;
+  bottom: 0;
+}
+.j-point i {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  color: var(--e);
+  border: 1px solid color-mix(in srgb, var(--e) 45%, transparent);
+  background: color-mix(in srgb, var(--e) 10%, var(--panel));
+  z-index: 1;
+}
+.j-content {
+  border-bottom: 1px solid var(--hair);
+  display: grid;
+  gap: 4px;
+  align-items: start;
+  padding: 17px 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  min-width: 0;
+}
+.j-content > b {
+  font-size: 15px;
+  color: var(--ink);
+  font-weight: 770;
+  line-height: 1.4;
+}
+.j-category {
+  color: var(--e);
+  font-weight: 730;
+  gap: 5px;
+}
+.j-expanded {
+  margin-left: 120px;
+  padding: 0 0 13px 0;
+  color: var(--muted);
+  position: relative;
+  font-size: 11px;
+}
+.j-expanded:before {
+  content: '';
+  position: absolute;
+  width: 1px;
+  background: #344458;
+  left: -29px;
+  top: 0;
+  bottom: 0;
+}
+.j-expanded > .row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.j-expanded .row {
+  gap: 5px;
+}
+.j-expanded .ctrl {
+  height: 30px;
+  min-width: 30px;
+}
+.j-wars {
+  padding: 0 0 13px;
+  font-size: 12px;
+  display: grid;
+  gap: 7px;
+}
+.j-wars svg {
+  margin-right: 6px;
+}
+.j-cursor {
+  color: var(--mint);
+  background: #163333;
+  display: flex;
+  align-items: center;
+  padding: 5px 20px;
+  gap: 14px;
+  font-size: 12px;
+}
+.j-cursor:after {
+  content: '';
+  flex: 1;
+  background: #43b79d66;
+  height: 1px;
+}
+.j-empty {
+  display: grid;
+  gap: 12px;
+  color: var(--muted);
+  height: 100%;
+  place-content: center;
+  justify-items: center;
+}
+.chronicle > footer {
+  padding: 11px 21px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+@container (max-width:525px) {
+  .chronicle > header {
+    padding: 12px 14px;
+  }
+  .j-types button {
+    padding: 4px 6px;
+  }
+  .j-skip {
+    padding: 5px 10px;
+  }
+  .j-line {
+    grid-template-columns: 53px 46px 1fr 19px;
+  }
+  .j-expanded {
+    margin-left: 99px;
+  }
+  .j-expanded:before {
+    left: -23px;
+  }
+  .chronicle-entry {
+    padding: 0 12px 0 7px;
+  }
+  .j-content > b {
+    font-size: 14px;
+  }
+}

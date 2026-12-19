@@ -10,6 +10,7 @@ struct Options {
   int jobs = 4;
   Land mode = Land::Both;
   Path manifest;
+  Geography geography{};
 };
 using FrameCallback = std::function<void(const Source &, Frame &&)>;
 void analyze(const Path &input, const Names &dictionary, const Map &world,

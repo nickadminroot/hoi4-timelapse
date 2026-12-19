@@ -9,3 +9,6 @@
 *.sqlite*
 __pycache__/
 *.csv.gz
+/web/node_modules/
+/web/dist/
+/web/test-results/

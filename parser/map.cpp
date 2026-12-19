@@ -18,7 +18,8 @@ string contents(const Path &p) {
     throw std::runtime_error("Short read " + p.string());
   return b;
 }
-// Lexer for the small subset of Clausewitz script required for drawing a map.
+// Lexer for the small subset of Clausewitz script used by map data and national
+// definitions.
 vector<string> words(View s) {
   vector<string> v;
   if (s.starts_with("\xef\xbb\xbf"))
@@ -218,6 +219,7 @@ struct Pixels {
     }
     for (auto &[id, a] : m.provinces) {
       auto &c = centers[id];
+      a.pixels = c.n;
       if (c.n)
         a.center = {c.x / c.n, c.y / c.n};
       else if (a.land)
@@ -231,13 +233,22 @@ void boundaries(Map &m, const Pixels &img, const std::set<Pair> &blocked) {
   // can touch in multiple places.
   map<Pair, vector<Segment>> chunks;
   int n = m.provinces.rbegin()->first + 1;
-  geo::Dsu land(n);
-  vector<bool> eligible(n);
-  for (auto &[id, p] : m.provinces)
+  geo::Dsu land(n), basins(n);
+  vector<bool> eligible(n), lake(n);
+  for (auto &[id, p] : m.provinces) {
     eligible[id] = p.land && !p.blocked;
+    lake[id] = p.lake;
+  }
   auto add = [&](int a, int b, Segment edge) {
-    if (a == b || !eligible[a] || !eligible[b])
+    if (a == b)
       return;
+    // An inland lake may be split between game provinces (e.g. Saimaa).
+    // Require a shared pixel edge. Keep open sea tiles separate.
+    if (lake[a] && lake[b])
+      basins.join(a, b);
+    if (!eligible[a] || !eligible[b])
+      return;
+    edge.positive = a;
     if (a > b)
       std::swap(a, b);
     if (blocked.contains({a, b}))
@@ -264,6 +275,21 @@ void boundaries(Map &m, const Pixels &img, const std::set<Pair> &blocked) {
         if (!newv)
           groups.join(j, it->second);
       });
+    for (auto &[v, unused] : vertices) {
+      int x = v % img.w, y = v / img.w;
+      for (int row : {y - 1, y})
+        if (row >= 0 && row < img.h) {
+          for (int col : {x ? x - 1 : img.w - 1, x}) {
+            int id = img.at(col, row);
+            if (!m.provinces.at(id).land) {
+              id = basins.find(id);
+              auto &shore = m.shores[v];
+              if (std::find(shore.begin(), shore.end(), id) == shore.end())
+                shore.push_back(id);
+            }
+          }
+        }
+    }
     map<int, int> index;
     for (size_t j = 0; j < edges.size(); ++j) {
       auto [it, newgroup] = index.emplace(groups.find(j), m.borders.size());
@@ -273,8 +299,8 @@ void boundaries(Map &m, const Pixels &img, const std::set<Pair> &blocked) {
       auto s = edges[j];
       if (!list.empty()) {
         auto &p = list.back();
-        if (p.x + p.dx == s.x && p.y + p.dy == s.y &&
-            ((p.dx == 0) == (s.dx == 0))) {
+        if (p.positive == s.positive && p.x + p.dx == s.x &&
+            p.y + p.dy == s.y && ((p.dx == 0) == (s.dx == 0))) {
           p.dx += s.dx;
           p.dy += s.dy;
           continue;
@@ -312,6 +338,7 @@ Map load_map(const Path &game, const vector<Path> &mods) {
     auto &p = m.provinces[i];
     p.id = i;
     p.land = c.at(4) == "land";
+    p.lake = c.at(4) == "lake";
     p.continent = std::stoi(c.at(7));
     p.rgb = (std::stoi(c.at(1)) * 256 + std::stoi(c.at(2))) * 256 +
             std::stoi(c.at(3));
@@ -320,6 +347,17 @@ Map load_map(const Path &game, const vector<Path> &mods) {
     throw std::runtime_error("Empty province table");
   read_states(m, l);
   read_colors(m, l);
+  // Optional script hints. A malformed mod definition should not prevent
+  // reading a save or using its map. No script or Lua code is executed.
+  for (auto dir :
+       {"common/ideas", "common/technologies", "common/national_focus"})
+    for (auto &[filename, file] : l.files(dir)) {
+      try {
+        read_national_script(m.national_rules, words(contents(file)));
+      } catch (const std::runtime_error &) {
+        continue;
+      }
+    }
   Pixels img(m, l.get("map/" + files["provinces"]));
   auto xy = [&](auto &c) {
     return Point{std::stod(c.at(2)), img.h - std::stod(c.at(4))};

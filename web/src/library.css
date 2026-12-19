@@ -1,0 +1,396 @@
+.dialog.dlibrary {
+  width: min(680px, 96vw);
+}
+.dialog.mode-import,
+.dialog.mode-profile {
+  width: min(780px, 96vw);
+}
+.lib-tools {
+  margin: 19px 24px 15px;
+  gap: 16px;
+}
+.lib-tools .findline {
+  flex: 1;
+}
+.lib-tools .action {
+  height: 41px;
+}
+.lib-list {
+  display: grid;
+  gap: 14px;
+  padding-top: 4px;
+}
+.lib-entry,
+.lib-status {
+  border: 1px solid var(--line);
+  padding: 13px 18px 8px;
+  border-radius: 10px;
+  background: linear-gradient(110deg, #14202e, #101b29);
+  min-width: 0;
+}
+.lib-entry.lib-active {
+  border-color: #51edc74a;
+  background: linear-gradient(120deg, #122832, #0f1d28);
+}
+.lib-entry h3 {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.lib-entry .mint,
+.lib-entry .ctrl,
+.lib-entry .action {
+  font-size: 12px;
+}
+.lib-dates {
+  color: #becfe0;
+  font-size: 12px;
+  margin: 4px 0 12px;
+  flex-wrap: wrap;
+}
+.lib-info {
+  gap: 5px 18px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lib-info b {
+  color: var(--ink);
+  margin-left: 3px;
+}
+.lib-end {
+  padding: 6px 0 0;
+  margin: 12px -8px 0;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.lib-end .ctrl {
+  height: 29px;
+}
+.lib-list .lib-status {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 5px;
+  padding: 15px;
+}
+.lib-status > div {
+  color: var(--mint);
+}
+.lib-status span {
+  margin-left: auto;
+}
+.lib-status progress {
+  height: 7px;
+  width: 100%;
+}
+.lib-status.error > div,
+.lib-status.error p,
+.lib-alert,
+.lib-error {
+  color: var(--amber);
+}
+.lib-error,
+.lib-busy {
+  padding: 11px 22px;
+  overflow-wrap: anywhere;
+  background: #332820;
+  font-size: 12px;
+}
+.lib-busy {
+  background: #102a2e;
+  color: var(--mint);
+}
+.dlibrary .spin {
+  animation: lib-spin 1.3s linear infinite;
+}
+@keyframes lib-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lib-form fieldset {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.lib-form fieldset label {
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 720;
+  margin-top: 13px;
+  color: #bdcde1;
+}
+.lib-form fieldset > label:first-child {
+  margin-top: 0;
+}
+.lib-form input:not([type='checkbox']) {
+  font-size: 12px;
+  font-family: var(--mono);
+  font-weight: 500;
+  width: 100%;
+  color: var(--ink);
+}
+.lib-form .subtext {
+  margin: 5px 0;
+}
+.lib-heading {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 21px;
+}
+.lib-heading select {
+  font-size: 12px;
+  max-width: 52%;
+}
+.lib-heading .ctrl {
+  color: var(--mint);
+  font-size: 12px;
+}
+.lib-mod {
+  margin-top: 12px;
+  gap: 2px;
+}
+.lib-mod > small {
+  color: var(--mint);
+  min-width: 20px;
+}
+.lib-mod > div {
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  margin-right: 7px;
+}
+.lib-mod > div input {
+  color: var(--muted) !important;
+}
+.lib-steam,
+.lib-presets,
+.lib-threshold {
+  padding: 13px 0 5px;
+  font-size: 12px;
+}
+.lib-steam summary,
+.lib-presets summary,
+.lib-threshold summary,
+.lib-layers summary {
+  list-style: none;
+  font-size: 13px;
+  font-weight: 720;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #c3d5e6;
+}
+.lib-steam summary {
+  color: var(--mint);
+}
+.lib-steam[open] summary,
+.lib-presets[open] summary {
+  margin-bottom: 12px;
+}
+.lib-steam > div:last-child {
+  margin-top: 7px;
+  max-height: 200px;
+  overflow: auto;
+}
+.lib-steam button {
+  width: 100%;
+  padding: 10px;
+  border-radius: 5px;
+}
+.lib-steam button:hover {
+  background: var(--hover);
+}
+.lib-steam button b {
+  text-align: left;
+}
+.lib-steam button span {
+  margin-left: auto;
+  color: var(--muted);
+}
+.lib-steam .ctrl {
+  width: 30px;
+}
+.lib-presets,
+.lib-threshold {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+.lib-threshold .row {
+  gap: 14px;
+}
+.lib-threshold label {
+  flex: 1;
+}
+.lib-presets > div {
+  margin-top: 8px;
+}
+.lib-layers {
+  margin-top: 15px;
+}
+.lib-layers details {
+  background: var(--card);
+  padding: 10px 14px;
+  border-bottom: 2px solid var(--panel);
+}
+.lib-layers details > div,
+.lib-layers details > p {
+  max-height: 150px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lib-layers summary {
+  color: var(--ink);
+  flex-wrap: wrap;
+}
+.lib-layers summary > svg {
+  margin-left: auto;
+}
+.lib-layers small {
+  min-width: 30px;
+  text-align: center;
+  background: #51edc71a;
+  border-radius: 3px;
+  padding: 2px;
+  color: var(--mint);
+}
+.lib-layers span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.lib-hash,
+.lib-files {
+  padding: 8px 0;
+  font-size: 11px;
+  color: #9daec1;
+  overflow-wrap: anywhere;
+}
+.lib-warn {
+  font-size: 12px;
+  color: var(--amber);
+  margin-top: 5px;
+}
+.lib-warn p {
+  margin: 4px 0;
+  color: var(--muted);
+}
+.lib-verify,
+.lib-tabs {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12px;
+}
+.lib-tabs {
+  margin: 20px 0 12px;
+}
+.lib-tabs label {
+  cursor: pointer;
+  gap: 5px;
+}
+.reg-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 19% 19%;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 4px;
+  overflow-wrap: anywhere;
+}
+.reg-row > span:not(:first-child) {
+  text-align: right;
+}
+.reg-scroll {
+  overflow: auto;
+  max-height: 39vh;
+  font: 500 12px var(--mono);
+}
+.reg-scroll small {
+  color: var(--muted);
+  display: block;
+  font: 550 11px var(--font);
+}
+.reg-scroll summary:hover {
+  background: var(--card);
+}
+.reg-row span:nth-child(2) {
+  color: var(--muted);
+}
+.reg-source {
+  background: #0a141e;
+  padding: 10px 12px;
+  display: flex;
+  gap: 8px 13px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font: 11px var(--mono);
+  overflow-wrap: anywhere;
+}
+.reg-source b {
+  color: var(--ink);
+}
+.reg-source > span:first-child,
+.reg-source p {
+  width: 100%;
+  color: var(--blue);
+}
+.reg-scroll .action {
+  margin: 9px auto;
+  display: flex;
+}
+@media (max-width: 560px) {
+  .dlibrary .d-body {
+    padding: 16px;
+  }
+  .lib-tools {
+    margin: 13px;
+    gap: 6px;
+  }
+  .lib-entry {
+    padding: 10px 11px;
+  }
+  .lib-entry h3 {
+    font-size: 14px;
+  }
+  .lib-entry .mint {
+    display: none;
+  }
+  .lib-end {
+    margin: 10px 0 0;
+    gap: 0;
+  }
+  .lib-entry .action,
+  .lib-form + .row .action,
+  .dlibrary footer .action {
+    font-size: 11px;
+    padding: 7px;
+  }
+  .dlibrary footer.row {
+    flex-wrap: wrap;
+    padding: 10px;
+  }
+  .lib-mod {
+    flex-wrap: wrap;
+  }
+  .lib-mod > div {
+    min-width: 40%;
+  }
+  .lib-mod .ctrl {
+    min-width: 26px;
+  }
+  .lib-entry .row {
+    flex-wrap: wrap;
+  }
+  .reg-row {
+    font-size: 10px;
+  }
+  .lib-steam button {
+    padding: 7px;
+  }
+}

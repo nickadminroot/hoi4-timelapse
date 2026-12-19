@@ -1,0 +1,370 @@
+.dialog {
+  width: min(554px, 96vw);
+  max-height: min(860px, 92dvh);
+  border: 1px solid #33485d;
+  border-radius: 15px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 84px #0009;
+  overflow: hidden;
+  outline: none;
+}
+.dialog > header {
+  background: #14202e;
+  border-bottom: 1px solid var(--line);
+  padding: 15px 20px 14px 24px;
+  flex: none;
+}
+.dialog h2 {
+  font-size: 18px;
+  gap: 11px;
+  letter-spacing: -0.3px;
+}
+.dialog h2 > svg,
+.settings h3 svg,
+.d-note svg {
+  color: var(--mint);
+}
+.dialog h3 {
+  font-size: 15px;
+}
+.d-body {
+  overflow: auto;
+  padding: 22px 25px 25px;
+  min-height: 0;
+}
+.dialog > footer,
+.save-info {
+  font-size: 11px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  background: #101c2a;
+  padding: 14px 24px;
+}
+.d-line {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin: 20px 0 12px;
+}
+.dialog .switcher {
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.dialog .switcher button {
+  min-height: 29px;
+}
+.dialog .findline input {
+  height: 40px;
+  font-size: 13px;
+}
+.d-filter {
+  padding: 15px 20px;
+}
+.d-body p {
+  line-height: 1.65;
+}
+.empty-result {
+  padding: 30px 15px;
+  text-align: center;
+  color: var(--muted);
+}
+.d-tabs {
+  justify-content: space-between;
+  padding: 16px 20px 0;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.d-tabs .switcher button {
+  font: 550 13px var(--digits);
+  padding: 0 12px;
+}
+.d-calendar {
+  width: min(620px, 97vw);
+}
+.save-list {
+  min-height: 80px;
+  max-height: min(420px, 45vh);
+  overflow: auto;
+  padding: 0 10px;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+.save-item {
+  position: relative;
+}
+.run-sep {
+  padding: 15px 10px;
+  background: var(--pop);
+  margin: 6px;
+}
+.save-item .download {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+}
+.save-titles,
+.save-row {
+  display: grid;
+  grid-template-columns: 54px minmax(164px, 1fr) 15% 13% 19%;
+  align-items: center;
+  padding-left: 14px;
+}
+.save-titles {
+  margin: 0 20px 0 10px;
+  color: var(--dim);
+  height: 26px;
+  font-size: 11px;
+}
+.save-row {
+  width: 100%;
+  min-height: 42px;
+  color: var(--muted);
+  border-top: 1px solid var(--hair);
+  font: 520 14px var(--digits);
+  border-radius: 6px;
+}
+.save-row b {
+  font-weight: 600;
+  color: var(--ink);
+  display: inline-block;
+  width: 91px;
+}
+.save-row[aria-pressed='true'],
+.save-row[aria-pressed='true'] b,
+.save-row > span:last-child {
+  color: var(--mint);
+}
+.save-row[aria-pressed='true'] {
+  background: #51edc711;
+}
+.save-row > span:last-child {
+  font-size: 12px;
+}
+.save-row:hover,
+.d-book > button:first-child:hover {
+  background: var(--hover);
+}
+.save-info {
+  background: #121f2c;
+  padding: 16px 23px;
+}
+.save-info > .row > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.save-info h3 {
+  margin-bottom: 5px;
+  color: var(--ink);
+}
+.save-info .sum {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+  color: var(--dim);
+}
+.d-search {
+  align-self: flex-start;
+  margin-top: min(13vh, 94px);
+  max-height: 82dvh;
+  width: min(598px, 96vw);
+}
+.d-search .d-filter {
+  padding-bottom: 8px;
+}
+.d-search .findline {
+  padding-left: 14px;
+}
+.d-finder {
+  overflow: auto;
+  min-height: 164px;
+  height: clamp(164px, 48vh, 476px);
+  padding: 0 12px 14px;
+  scroll-padding-block: 32px;
+}
+.d-finder .eyebrow {
+  padding: 15px 11px 6px;
+  color: var(--dim);
+}
+.d-finder button {
+  width: 100%;
+  border-radius: 6px;
+  padding: 9px 11px;
+  color: var(--ink);
+  gap: 11px;
+}
+.d-finder .actor {
+  min-width: 0;
+}
+.d-finder button small {
+  margin-left: auto;
+  color: var(--muted);
+  max-width: 46%;
+}
+.d-finder button svg {
+  color: var(--dim);
+}
+.d-finder button[aria-selected='true'] {
+  background: #203d45;
+  color: var(--mint);
+}
+.d-finder button[aria-selected='true'] > svg {
+  color: var(--mint);
+}
+.d-finder button:hover {
+  background: var(--hover);
+}
+.d-search footer kbd:not(:nth-child(2)) {
+  margin-left: 10px;
+}
+.d-note {
+  display: grid;
+  gap: 14px;
+}
+.d-note > input {
+  height: 45px;
+}
+.d-note p {
+  font-size: 11px;
+}
+.d-note .primary svg {
+  color: inherit;
+}
+.d-book {
+  border-top: 1px solid var(--hair);
+  padding: 6px 0;
+}
+.d-book > button:first-child {
+  flex: 1;
+  display: grid;
+  gap: 5px;
+  padding: 9px;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.d-book small {
+  color: var(--muted);
+}
+.settings .checkgrid {
+  margin-top: 16px;
+  padding: 0;
+}
+.settings .theme {
+  position: static;
+  display: flex;
+}
+.settings .theme button span {
+  display: inline;
+}
+.settings form {
+  margin: 16px 0;
+}
+.settings form input[type='range'] {
+  width: 100%;
+  padding: 0;
+}
+.settings form input[type='number'] {
+  width: 88px;
+  flex: none;
+}
+.settings dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 9px;
+}
+.settings dd {
+  margin: 0;
+  text-align: right;
+}
+.settings dt {
+  color: var(--muted);
+}
+.radius-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  background: #51edc70d;
+  border: 1px solid #51edc72d;
+  padding: 10px 13px;
+  border-radius: 7px;
+  color: #afcac9;
+}
+.radius-value b {
+  color: var(--mint);
+}
+.settings .quiet {
+  margin-top: 15px;
+}
+.d-help .d-body > .switcher {
+  margin-bottom: 15px;
+}
+.d-help > .row {
+  min-height: 33px;
+  border-bottom: 1px solid var(--hair);
+  gap: 4px;
+}
+.d-help > .row kbd {
+  font-size: 12px;
+}
+.d-text p {
+  color: #b2c3d6;
+  margin: 9px 0 18px;
+}
+.d-text h3 {
+  margin-top: 6px;
+}
+.d-text .action {
+  margin-top: 3px;
+}
+@media (max-width: 560px) {
+  .dialog > header {
+    padding: 10px 12px 10px 16px;
+  }
+  .d-body {
+    padding: 15px;
+  }
+  .save-titles,
+  .save-row {
+    grid-template-columns: 39px 1fr 59px 38px 35px;
+    padding-left: 6px;
+  }
+  .save-row > span:last-child,
+  .save-titles > span:last-child,
+  .save-info .sum,
+  .save-info .subtext {
+    display: none;
+  }
+  .save-item .download {
+    right: 0;
+  }
+  .save-list {
+    padding-right: 3px;
+  }
+  .save-row b {
+    width: auto;
+    margin-right: 5px;
+  }
+  .d-tabs {
+    gap: 4px;
+  }
+  .d-tabs .switcher button {
+    padding: 0 8px;
+  }
+  .settings .checkgrid {
+    grid-template-columns: 1fr;
+  }
+  .d-finder button small {
+    max-width: 34%;
+  }
+  .d-body .switcher button {
+    font-size: 11px;
+  }
+  .d-filter {
+    padding: 12px;
+  }
+  .save-info {
+    padding: 11px;
+  }
+}

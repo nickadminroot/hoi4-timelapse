@@ -1,0 +1,441 @@
+.analysis {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  container-type: inline-size;
+}
+.catalogue {
+  width: clamp(259px, 20vw, 342px);
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  background: #0b1520;
+  border-right: 1px solid var(--line);
+  padding: 17px 12px 0;
+}
+.catalogue > .row,
+.analysis .cat-toggle {
+  display: none;
+}
+.metrics,
+.analysis-main,
+.plot-container {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.metric-list {
+  margin: 12px -4px 0;
+  overflow: auto;
+  padding-bottom: 22px;
+}
+.metric-list > div {
+  border-bottom: 1px solid var(--hair);
+  padding: 4px 0;
+}
+.metric-head {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  padding: 9px;
+  font-weight: 780;
+}
+.metric-head small {
+  margin-left: auto;
+  font: 500 11px var(--mono);
+  color: var(--dim);
+}
+.metric-head[aria-expanded='true'],
+.metric-head:hover {
+  color: var(--mint);
+}
+.metric-row {
+  color: var(--muted);
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 0 4px 0 31px;
+}
+.metric-key {
+  flex: 1;
+  padding: 7px 0;
+}
+.metric-row:hover,
+.metric-row[data-extra='true'] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.metric-row[aria-current='true'] {
+  color: var(--mint);
+  background: #51edc711;
+  font-weight: 760;
+}
+.metric-row .ctrl {
+  opacity: 0.48;
+  min-width: 25px;
+  height: 25px;
+}
+.metric-row:hover .ctrl {
+  opacity: 1;
+}
+.analysis select {
+  padding: 6px 10px;
+  height: 34px;
+  font-size: 12px;
+  border-color: #314253;
+}
+.analysis-top {
+  background: #101c29;
+  padding: 18px 24px 13px;
+  border-bottom: 1px solid var(--line);
+}
+.plot-name {
+  gap: 14px;
+}
+.plot-name h2 {
+  font-size: 21px;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plot-name small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.plot-tools {
+  font-size: 12px;
+}
+.scope-line {
+  margin-top: 14px;
+  position: relative;
+  font-size: 12px;
+}
+.scope-line .ctrl {
+  height: 34px;
+}
+.scope-choose {
+  max-width: clamp(154px, 29cqw, 340px);
+  min-width: 0;
+  flex-shrink: 1;
+}
+.ratio-op {
+  font-size: 19px;
+}
+.ratio-op span {
+  font-size: 12px;
+}
+.scope-line .flyout {
+  width: 308px;
+  top: 40px;
+  left: 0;
+  max-height: min(48vh, 450px);
+  overflow: auto;
+}
+.scope-line .compare-panel {
+  left: 17%;
+}
+.scope-line .ratio-panel {
+  right: 0;
+  left: auto;
+}
+.scope-panel button,
+.ratio-panel button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  padding: 8px;
+  width: 100%;
+}
+.scope-panel small {
+  display: block;
+  color: var(--muted);
+}
+.scope-panel .eyebrow,
+.ratio-panel .eyebrow {
+  padding: 9px 8px 4px;
+}
+.scope-panel button:hover,
+.ratio-panel button:hover,
+.ratio-panel button[aria-pressed='true'] {
+  background: var(--hover);
+  color: var(--mint);
+}
+.plot-container {
+  padding: 10px 24px 12px;
+  gap: 10px;
+  overflow: auto;
+}
+.plot-box {
+  min-height: 163px;
+  flex: 1;
+}
+.plot-caption {
+  font-size: 12px;
+}
+.plot-caption .ctrl {
+  color: var(--amber);
+  border: 1px solid #ffc87638;
+  background: #ffc87609;
+  height: 30px;
+  font: 560 12px var(--font);
+}
+.plot-caption strong {
+  font-family: var(--mono);
+}
+.plot-caption .guide {
+  font-size: 11px;
+}
+.plot-caption label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.plot-table {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: auto;
+  background: #101b28;
+  max-height: 30vh;
+  min-height: 84px;
+}
+.plot-sizing {
+  flex: none;
+}
+.plot-row {
+  display: grid;
+  grid-template-columns: minmax(112px, 1.8fr) repeat(5, minmax(85px, 1fr)) 22px;
+  align-items: center;
+  text-align: right;
+  gap: 7px;
+  padding: 6px 12px;
+  min-height: 40px;
+}
+.plot-row > div,
+.plot-labels > span:first-child {
+  text-align: left;
+}
+.plot-row + .plot-row {
+  border-top: 1px solid var(--hair);
+}
+.plot-labels {
+  font-size: 11.5px;
+  color: var(--muted);
+  background: #162332;
+  font-weight: 720;
+  position: sticky;
+  top: 0;
+  min-height: 32px;
+  z-index: 1;
+}
+.plot-row .ctrl {
+  width: 23px;
+  min-width: 23px;
+  height: 25px;
+}
+.plot-row.hidden > *:not(:first-child),
+.plot-row.hidden .actor {
+  opacity: 0.38;
+}
+.plot-row .num {
+  font-size: 16px;
+}
+.plot-row b.num {
+  font-size: 19px;
+  font-weight: 700;
+}
+.plot-row .before {
+  color: var(--muted);
+}
+.jump-stat:hover {
+  color: var(--mint);
+}
+.jump-stat svg {
+  color: var(--dim);
+  margin-left: 3px;
+}
+.plot-source {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.plot-source svg {
+  transform: translateY(2px);
+  color: var(--dim);
+}
+@media (min-width: 1081px) {
+  .page-analysis.pair .stage .world {
+    display: block;
+    flex: 1;
+  }
+  .analysis.split {
+    border-left: 1px solid var(--line);
+    flex: 0 0 clamp(610px, 53vw, 890px);
+  }
+}
+@media (max-width: 1080px) {
+  .analysis .split-toggle {
+    display: none;
+  }
+}
+@media (max-height: 790px) {
+  .analysis-top {
+    padding: 11px 20px;
+  }
+  .scope-line {
+    margin-top: 9px;
+  }
+  .plot-container {
+    padding: 7px 20px;
+    gap: 7px;
+  }
+  .plot-table {
+    max-height: 24.5vh;
+  }
+  .plot-row {
+    padding: 4px 10px;
+    min-height: 34px;
+  }
+  .plot-labels {
+    min-height: 29px;
+  }
+}
+@container (max-width:1030px) {
+  .analysis .catalogue {
+    display: none;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 12;
+    box-shadow: var(--shadow);
+    width: min(93%, 322px);
+    padding-top: 10px;
+  }
+  .analysis.show-metrics .catalogue,
+  .analysis .cat-toggle,
+  .catalogue > .row {
+    display: flex;
+  }
+  .catalogue > .row {
+    padding: 0 0 9px;
+  }
+  .analysis .back-chart {
+    display: none;
+  }
+  .analysis-top,
+  .plot-container {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .plot-row {
+    font-size: 12px;
+    padding-inline: 9px;
+  }
+}
+@container (max-width:760px) {
+  .plot-caption .guide,
+  .ratio-op span,
+  .scope-line .switch-scope,
+  .plot-row .before,
+  .plot-row .low {
+    display: none;
+  }
+  .plot-row {
+    grid-template-columns: minmax(120px, 1.6fr) repeat(3, minmax(75px, 1fr)) 24px;
+  }
+  .plot-tools .ctrl {
+    font-size: 0;
+    gap: 0;
+  }
+  .plot-caption .switcher button {
+    font-size: 11px;
+    padding: 0 8px;
+  }
+  .plot-name h2 {
+    font-size: 18px;
+  }
+  .plot-math select {
+    max-width: 137px;
+  }
+  .plot-name {
+    gap: 8px;
+  }
+  .plot-tools {
+    gap: 3px;
+  }
+  .scope-line .compare-panel {
+    left: 4%;
+  }
+}
+@container (max-width:575px) {
+  .scope-line,
+  .plot-caption {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .plot-math {
+    position: relative;
+  }
+  .scope-line .ratio-panel {
+    left: 0;
+    right: auto;
+  }
+  .plot-caption .guide {
+    display: block;
+  }
+  .plot-row {
+    grid-template-columns: minmax(100px, 1.4fr) repeat(2, minmax(66px, 1fr)) 20px;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .plot-row > span:nth-child(4) {
+    display: none;
+  }
+  .plot-row b.num,
+  .plot-row .num {
+    font-size: 14px;
+  }
+  .plot-row .row {
+    gap: 3px;
+  }
+  .plot-container,
+  .analysis-top {
+    padding-inline: 8px;
+  }
+  .scope-choose {
+    max-width: 55cqw;
+  }
+  .analysis .plot-caption .switcher button {
+    padding: 0 5px;
+  }
+  .plot-table {
+    max-height: 215px;
+  }
+  .plot-caption label {
+    font-size: 10px;
+  }
+  .plot-caption .switcher {
+    gap: 0;
+  }
+  .plot-box {
+    min-height: 186px;
+  }
+  .plot-row > div .actor > .emblem {
+    display: none;
+  }
+  .analysis-main {
+    overflow: auto;
+  }
+  .plot-container {
+    overflow: visible;
+  }
+}

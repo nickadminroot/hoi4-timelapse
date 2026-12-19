@@ -65,17 +65,55 @@ public:
   }
 };
 std::optional<int> ref(int n) { return n ? std::optional(n) : std::nullopt; }
+std::optional<string> text(const string &v) {
+  return v.empty() ? std::nullopt : std::optional(v);
+}
+std::optional<double> cost(const map<string, double> &costs, const string &id) {
+  auto i = costs.find(id);
+  if (i == costs.end() || i->second <= 0)
+    return std::nullopt;
+  return i->second;
+}
+// Compare the complete ordered list with the last snapshot of this country.
+// No append-only assumption: technologies, ideas or focuses can disappear.
+template <class T> struct Revisions {
+  int sequence = 0;
+  map<string, std::pair<int, T>> snapshots;
+  template <class F> int put(const string &tag, const T &items, F write) {
+    auto &[revision, previous] = snapshots[tag];
+    if (!revision || previous != items) {
+      previous = items;
+      revision = ++sequence;
+      int seq = 0;
+      for (auto &v : items)
+        write(revision, ++seq, v);
+    }
+    return revision;
+  }
+};
 struct Writer {
   DB db;
+  AirTimeline air;
   const Map &m;
   map<int, std::pair<int, Model>> models;
   map<int, std::pair<int, Template>> designs;
   int model_seq = 0, template_seq = 0, last_run = 0;
   vector<int> lengths;
-  Writer(const Path &file, const Map &world, Land mode) : db(file), m(world) {
+  Revisions<vector<string>> idea_sets, focus_sets;
+  Revisions<map<string, Technology>> tech_sets;
+  Revisions<vector<DynamicModifier>> modifier_sets;
+  Revisions<vector<Advisor>> advisor_sets;
+  map<PartyProfile, int> party_profiles;
+  Writer(const Path &file, const Map &world, const Options &opt)
+      : db(file), m(world) {
     db.sql("PRAGMA synchronous=OFF; PRAGMA journal_mode=OFF; PRAGMA "
            "cache_size=-65536; BEGIN;");
     db.sql(schema);
+    auto mode = opt.mode;
+    db.row("metadata", "km_per_pixel", std::to_string(opt.geography.km_per_px));
+    db.row("metadata", "pocket_distance",
+           std::to_string(opt.geography.max_gap));
+    db.row("metadata", "pocket_area", std::to_string(opt.geography.max_area));
     db.row("metadata", "width", std::to_string(m.width));
     db.row("metadata", "height", std::to_string(m.height));
     db.row("metadata", "land",
@@ -125,6 +163,102 @@ struct Writer {
     }
   }
   static double fixed(int64_t x) { return double(x) / scale; }
+  void nations(int frame, const Frame &f) {
+    auto &rules = m.national_rules;
+    auto group = [&](const string &id) -> string {
+      auto i = rules.idea_groups.find(id);
+      return i == rules.idea_groups.end() ? string{} : i->second;
+    };
+    for (auto &[tag, n] : f.nations) {
+      int ideas = idea_sets.put(tag, n.ideas, [&](int rev, int seq, auto &id) {
+        db.row("idea_sets", rev, seq, id, text(group(id)));
+      });
+      int focuses = focus_sets.put(tag, n.completed_focuses,
+                                   [&](int rev, int seq, auto &id) {
+                                     db.row("focus_sets", rev, seq, id);
+                                   });
+      int techs =
+          tech_sets.put(tag, n.technologies, [&](int rev, int, auto &t) {
+            db.row("tech_sets", rev, t.first, t.second.level,
+                   ref(t.second.hours));
+          });
+      int modifiers =
+          modifier_sets.put(tag, n.modifiers, [&](int rev, int seq, auto &mod) {
+            db.row("modifier_sets", rev, seq, mod.name, text(mod.tag),
+                   mod.enabled);
+          });
+      string economy, trade, conscription;
+      for (auto &idea : n.ideas) {
+        auto category = group(idea);
+        if (category == "economy")
+          economy = idea;
+        if (category == "trade_laws")
+          trade = idea;
+        if (category == "mobilization_laws")
+          conscription = idea;
+      }
+      string ideology;
+      for (auto &[key, party] : n.parties) {
+        auto &p = party.profile;
+        if (key == n.ruling_party)
+          ideology = p.ideology;
+        // Popularity changes daily. Names and leaders change independently
+        // and even the same character ID can acquire a different name.
+        auto [it, added] =
+            party_profiles.try_emplace(p, party_profiles.size() + 1);
+        if (added)
+          db.row("party_profiles", it->second, p.name, p.long_name,
+                 text(p.ideology), ref(p.leader.id), p.leader.token,
+                 p.leader.name);
+        db.row("party_popularity", frame, tag, key, party.popularity,
+               it->second);
+      }
+      int advisors =
+          advisor_sets.put(tag, n.advisors, [&](int rev, int seq, auto &a) {
+            db.row("advisor_sets", rev, seq, a.slot, ref(a.person.id),
+                   a.person.token, a.person.name);
+          });
+      auto history = [&](double value) -> std::optional<double> {
+        if (!n.fuel_hours.all())
+          return std::nullopt;
+        return value;
+      };
+      db.row("nations", frame, tag, n.major, n.capitulated,
+             ref(n.capitulated_hours), text(n.exile_host), text(n.autonomy),
+             text(n.ruling_party), text(ideology), n.political_power,
+             n.stability, n.war_support, n.elections_allowed,
+             ref(n.last_election), n.election_frequency, n.command_power,
+             n.army_experience, n.navy_experience, n.air_experience,
+             n.manpower(), n.manpower_states, n.manpower_current,
+             n.exile_manpower, n.max_exile_manpower, n.fuel, n.max_fuel,
+             history(n.fuel_gain_24h), history(n.fuel_consumed_24h),
+             text(economy), text(trade), text(conscription), text(n.focus_tree),
+             text(n.current_focus), n.focus_progress,
+             cost(rules.focus_costs, n.current_focus), n.focus_paused,
+             n.continuous_focus, n.completed_focuses.size(), n.research_slots,
+             n.technologies.size(), ideas, focuses, techs, modifiers, advisors);
+      for (auto &[model, s] : n.stockpiles)
+        if (s.amount || s.market)
+          db.row("stockpiles", frame, tag, model, s.amount, s.market);
+      for (auto &[resource, b] : n.resources)
+        db.row("national_resources", frame, tag, resource, fixed(b.produced),
+               fixed(b.imported), fixed(b.exported), fixed(b.to_export),
+               fixed(b.base_export), fixed(b.subject_transfer),
+               fixed(b.available), fixed(b.projects), fixed(b.production),
+               fixed(b.balance()), fixed(b.energy_amount),
+               fixed(b.energy_need));
+      for (auto &[key, days] : n.timed_ideas)
+        db.row("timed_ideas", frame, tag, key, days);
+      int slot = 0;
+      for (auto &r : n.research)
+        db.row("research", frame, tag, ++slot, text(r.technology), r.points,
+               cost(rules.research_costs, r.technology), r.factor, r.bonus,
+               r.ahead_reduction, text(r.design_team));
+      for (auto &[name, p] : n.projects)
+        db.row("special_projects", frame, tag, name, p.building,
+               ref(p.province), p.progress, p.iterations);
+    }
+  }
   void statistics(int n, const Frame &f) {
     auto put = [&](const string &scope, const string &tag, const Stats &s) {
       db.row("metrics", n, scope, tag, s.civilian, s.military, s.dockyards,
@@ -250,7 +384,9 @@ struct Writer {
            f.version, f.save_version, f.checksum, f.date, game_date(f.date),
            last_run == f.run ? std::optional(f.delta_hours) : std::nullopt,
            f.run);
+    air.write(db, n, f.run, f.date, f.air_history);
     statistics(n, f);
+    nations(n, f);
     last_run = f.run;
     for (auto &[id, s] : f.states)
       db.row("states", n, id, s.owner, s.control());
@@ -270,6 +406,13 @@ struct Writer {
       db.row("bases", n, id, ref(b.state), ref(b.carrier), ref(b.province),
              b.capacity);
     equipment(n, f);
+    int pocket = 0;
+    for (auto &p : f.pockets) {
+      db.row("pockets", n, ++pocket, p.front, p.kind, text(p.side), p.area_km2,
+             p.gap_km, p.joined);
+      for (int edge : p.borders)
+        db.row("pocket_edges", n, pocket, edge);
+    }
     for (auto &front : f.fronts) {
       int len = 0;
       for (auto [i, a] : front.edges) {
@@ -316,7 +459,7 @@ void export_sqlite(const Path &input, const Path &output, const Names &names,
   Path file = scratch / "import.sqlite";
   try {
     {
-      Writer w(file, m, options.mode);
+      Writer w(file, m, options);
       analyze(input, names, m, options, [&](auto &s, const auto &f) {
         try {
           w.save(s, f);

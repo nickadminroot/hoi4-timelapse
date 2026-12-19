@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Start the local replay viewer and open it in the default browser."""
+
+import sys
+
+if sys.version_info < (3, 14):
+    sys.exit('Для запуска нужен Python 3.14 или новее с compression.zstd')
+
+from replay.__main__ import run
+
+if __name__ == '__main__':
+    run(open_browser=True)

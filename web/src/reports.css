@@ -1,0 +1,259 @@
+.reports {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 1580px;
+  background: var(--panel);
+  display: flex;
+  border-inline: 1px solid var(--line);
+}
+.r-main {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.r-countries {
+  width: clamp(228px, 19vw, 295px);
+  padding: 19px 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  border-right: 1px solid var(--line);
+  background: #0c1520;
+}
+.r-list {
+  flex: 1;
+  overflow: auto;
+}
+.r-list .eyebrow {
+  padding: 12px 6px 6px;
+}
+.r-list button {
+  width: 100%;
+  padding: 9px;
+  border-radius: 6px;
+  justify-content: space-between;
+  color: #b9c9d8;
+  font-size: 12px;
+}
+.r-list button:hover,
+.period-actions button:hover,
+.r-tabs button:hover {
+  background: #1a293a;
+  color: var(--ink);
+}
+.r-list button[aria-pressed='true'] {
+  color: var(--mint);
+  background: #51edc710;
+}
+.r-list small {
+  font: 500 11px var(--mono);
+  color: var(--dim);
+}
+.r-top {
+  background: #111d2b;
+  border-bottom: 1px solid var(--line);
+  padding: 16px 24px 0;
+  z-index: 2;
+  box-shadow: 0 4px 14px #02080f1f;
+}
+.r-heading > div:first-child {
+  gap: 16px;
+  flex: 1;
+}
+.r-heading > div > div,
+.r-stamp > span {
+  min-width: 0;
+}
+.r-heading .eyebrow {
+  font-size: 10px;
+}
+.r-heading h2 {
+  font-size: 21px;
+  margin-top: 4px;
+}
+.r-heading .actor {
+  gap: 11px;
+}
+.r-scope {
+  margin-top: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.r-scope .action {
+  margin-left: auto;
+}
+.r-scope .actor {
+  max-width: min(185px, 31vw);
+}
+.r-scope .ctrl,
+.r-scope .action {
+  height: 30px;
+  min-height: 28px;
+}
+.r-tools > .select-actor {
+  display: none;
+}
+.r-tools > .select-actor .flyout {
+  right: 0;
+  left: auto;
+}
+.r-tabs {
+  display: flex;
+  align-items: center;
+  gap: clamp(7px, 1vw, 20px);
+  margin-top: 12px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.r-tabs button {
+  display: flex;
+  align-items: center;
+  padding: 11px 7px;
+  color: #99adc1;
+  font-size: 13px;
+  font-weight: 720;
+  gap: 7px;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.r-tabs button[aria-pressed='true'] {
+  color: var(--mint);
+  border-color: currentColor;
+}
+.r-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 0 clamp(12px, 2vw, 30px) 26px;
+  scrollbar-gutter: stable;
+}
+.r-context {
+  container-type: inline-size;
+  max-width: 1190px;
+  margin: auto;
+}
+.r-stamp {
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 46px;
+  align-items: center;
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+.periods,
+.period-actions {
+  flex-wrap: wrap;
+}
+.periods label {
+  position: relative;
+  color: var(--mint);
+  font-weight: 750;
+}
+.periods label select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  padding: 0;
+}
+.period-actions {
+  gap: 1px;
+  margin-left: 10px;
+}
+.period-actions button {
+  font-size: 11px;
+  font-weight: 720;
+  background: var(--card);
+  padding: 4px 7px;
+}
+.period-actions button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.period-actions button:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.r-context .note-frame {
+  max-width: 470px;
+  margin: 3% auto;
+}
+@media (max-width: 1100px) {
+  .r-countries {
+    display: none;
+  }
+  .r-tools > .select-actor {
+    display: block;
+  }
+  .r-tools > .select-actor .flyout {
+    right: -77px;
+  }
+}
+@media (max-width: 710px), (max-height: 630px) {
+  .r-top {
+    padding: 9px 12px 0;
+  }
+  .r-tabs {
+    margin-top: 6px;
+  }
+  .r-tabs button {
+    font-size: 12px;
+    padding: 7px 4px;
+  }
+  .r-heading h2 {
+    font-size: 16px;
+  }
+  .r-heading > div:first-child {
+    gap: 8px;
+  }
+  .r-scope {
+    margin-top: 6px;
+  }
+  .r-stamp {
+    min-height: 34px;
+  }
+  .r-body {
+    padding-inline: 10px;
+  }
+  .r-tools,
+  .r-top .r-scope {
+    gap: 5px;
+  }
+}
+@media (max-width: 620px) {
+  .r-tools > .ctrl,
+  .r-scope > .muted {
+    display: none;
+  }
+  .r-heading .r-tools .box {
+    font-size: 0;
+    gap: 0;
+    min-width: 25px;
+    padding-inline: 5px;
+  }
+  .r-heading .r-tools .select-actor .flyout {
+    right: 0;
+  }
+  .r-scope .switcher {
+    max-width: 100%;
+  }
+  .r-scope .switcher button {
+    padding: 0 6px;
+  }
+  .r-scope .switcher img,
+  .r-scope .switcher .emblem {
+    display: none;
+  }
+  .r-scope .action {
+    font-size: 11px;
+    padding: 5px;
+  }
+  .r-tabs svg {
+    display: none;
+  }
+  .r-tabs {
+    gap: 9px;
+  }
+  .r-body {
+    scrollbar-gutter: auto;
+  }
+}

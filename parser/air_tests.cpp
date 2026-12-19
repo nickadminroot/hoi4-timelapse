@@ -1,0 +1,203 @@
+// Standalone tests. Build together with air.cpp, no game files required.
+#include "air.hpp"
+#include "binary.hpp"
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+using namespace hoi4;
+void check(bool ok, const char *why) {
+  if (!ok)
+    throw std::runtime_error(why);
+}
+
+// Synthetic HOI4bin, with the same token types as the 1.20 queues.
+struct Binary {
+  std::string data = "HOI4bin";
+  template <class T> void put(T v) {
+    data.append(reinterpret_cast<const char *>(&v), sizeof(v));
+  }
+  void code(std::uint16_t c) { put(c); }
+  void field(int key, int type) {
+    code(key);
+    code(1);
+    code(type);
+  }
+  void number(int key, int v) {
+    field(key, 12);
+    put(v);
+  }
+  void fixed(std::int64_t raw) {
+    code(13);
+    put(raw);
+  }
+  void queue(int level, int cursor, int slot, const AirCounters &row,
+             bool truncated = false) {
+    int count = level == 0 ? 30 : level == 1 ? 12 : 5;
+    code(15);
+    code(1);
+    put(char('0' + level));
+    code(1);
+    code(3);
+    number(12337, count);
+    number(314, cursor);
+    field(12338, 14);
+    put(char(0));
+    if (slot >= 0) {
+      field(240, 3);
+      for (int n = 0; n < count * 89 - truncated; ++n)
+        fixed(n / 89 == slot && n % 89 < 82 ? row[n % 89] : 0);
+      code(4);
+    }
+    code(4);
+  }
+};
+
+AirHistory sample(int day, int month, int year, const AirCounters &daily,
+                  int last_month = -1, const AirCounters &monthly = {},
+                  bool truncated = false) {
+  Binary b;
+  b.field(10293, 3);
+  b.code(12);
+  b.put(39);
+  b.code(1);
+  b.code(3);
+  b.field(12340, 3);
+  b.queue(0, day, day, daily, truncated);
+  b.queue(1, month, last_month, monthly);
+  b.queue(2, year, -1, {});
+  b.code(4);
+  b.code(4);
+  b.code(4);
+  AirHistory result;
+  Reader r(b.data);
+  r.each(
+      [&](Token k, Token v) {
+        check(read_air_history(r, k, v, "GER", result), "history");
+      },
+      true);
+  return result;
+}
+
+void channels() {
+  AirCounters a{};
+  for (int i = 1; i <= 6; ++i) {
+    a[3] += i * 100000;
+    a[3 + i] = i * 100000;
+  }
+  a[24] = a[27] = 100000;
+  a[30] = a[31] = 900000;
+  a[58] = a[60] = 200000;
+  a[39] = 50000000; // disrupted bombers, no losses
+  a[40] = 300000;   // missiles, not scouts
+  a[42] = 125000;
+  a[78] = 50000;
+  auto f = sample(2, 1, 1, a, 1, a); // stale open monthly slot
+  AirTimeline t;
+  AirHistory empty;
+  empty.present = true;
+  t.step(1, 24, empty);
+  auto d = t.step(1, 48, f);
+  check(d.gaps.empty() && d.losses.size() == 4, "four classes");
+  auto &x = d.losses[0];
+  check(x.tag == "GER" && x.region == 39 && x.aircraft == "fighter" &&
+            x.side == "own" && x.total == 21 && x.air_combat == 1 &&
+            x.aa == 2 && x.accident == 3 && x.bombed == 4 &&
+            x.armored_train == 5 && x.kamikaze == 6,
+        "fighter reasons");
+  check(d.losses[1].aircraft == "transport" && d.losses[1].kamikaze == 0 &&
+            d.losses[2].aircraft == "scout" && d.losses[2].total == 9 &&
+            d.losses[3].aircraft == "cas" && d.losses[3].side == "enemy" &&
+            d.losses[3].aa == 2,
+        "class boundaries");
+  check(d.damage.size() == 1 && d.damage[0].side == "enemy" &&
+            d.damage[0].divisions == 1.25 && d.damage[0].trucks == 0.5,
+        "damage scale");
+  check(t.step(1, 48, f).losses.empty(), "same frame twice");
+  check(t.step(2, 72, f).losses.empty(), "run reset");
+}
+
+AirCounters losses(int count) {
+  AirCounters a{};
+  a[10] = a[12] = 100000 * count;
+  return a;
+}
+
+void rollovers() {
+  AirTimeline t;
+  auto f = sample(29, 10, 4, losses(5));
+  check(t.step(1, 24, f).losses.empty(), "first save is a baseline");
+  f = sample(0, 11, 4, losses(1), 10, losses(7));
+  auto d = t.step(1, 48, f);
+  check(d.losses.size() == 1 && d.losses[0].total == 3, "month wrap");
+  f = sample(1, 0, 0, losses(3));
+  auto &q = f.regions.begin()->second;
+  q.years.resize(5);
+  q.years[4] = losses(12);
+  q.full = true;
+  d = t.step(1, 48 + 31 * 24, f);
+  check(d.losses.size() == 1 && d.losses[0].total == 7, "year ring wrap");
+  q.current = losses(4);
+  d = t.step(1, 48 + 32 * 24, f);
+  check(d.losses.size() == 1 && d.losses[0].total == 1, "open slot changed");
+  d = t.step(1, 48 + 1600 * 24, f);
+  check(d.losses.empty() && d.gaps.size() == 1, "expired interval");
+}
+
+void invalid() {
+  AirTimeline t;
+  t.step(1, 24, sample(1, 1, 1, {}));
+  auto bad = losses(3);
+  bad[12] = 200000;
+  auto d = t.step(1, 48, sample(2, 1, 1, bad));
+  check(d.losses.empty() && d.gaps.size() == 1, "total/reason mismatch");
+  d = t.step(1, 72, sample(3, 1, 1, {}, -1, {}, true));
+  check(d.losses.empty() && d.gaps.size() == 1, "short data array");
+  d = t.step(1, 96, sample(4, 1, 1, losses(10)));
+  check(d.losses.empty() && d.gaps.size() == 1, "no baseline after bad queue");
+}
+
+void wing() {
+  Binary b;
+  b.number(12857, 4);
+  b.field(11450, 3);
+  b.number(12014, 39);
+  b.number(225, 1);
+  b.field(14140, 12335);
+  b.number(14145, 58);
+  b.code(14144);
+  b.code(1);
+  b.fixed(57621);
+  b.code(4);
+  Reader r(b.data);
+  AirHistory f;
+  auto &w = f.wings.emplace_back();
+  w.unit = 2;
+  w.tag = "GER";
+  r.each(
+      [&](Token k, Token v) {
+        read_air_wing(r, k, v, w, {{12335, "air_superiority"}});
+      },
+      true);
+  check(w.accidents == 4 && w.executing == "air_superiority" &&
+            w.mission == 1 && w.region == 39 && w.effective_planes == 58 &&
+            w.effectiveness == 0.57621,
+        "wing mission");
+  AirTimeline t;
+  check(!t.step(1, 24, f).accidents[0], "new wing");
+  w.accidents = 6;
+  check(t.step(1, 48, f).accidents[0] == 2, "wing increment");
+  w.accidents = 1;
+  check(!t.step(1, 72, f).accidents[0], "wing reset");
+}
+} // namespace
+
+int main() try {
+  channels();
+  rollovers();
+  invalid();
+  wing();
+} catch (const std::exception &e) {
+  std::cerr << e.what() << '\n';
+  return 1;
+}

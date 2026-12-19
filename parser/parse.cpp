@@ -1,6 +1,7 @@
 #include "binary.hpp"
 #include "hoi4.hpp"
 #include "keys.hpp"
+#include "nation_reader.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -47,23 +48,10 @@ struct Decoder {
   Reader r;
   const Names &names;
   Frame frame;
+  NationReader nation{r, names};
   Decoder(View bytes, const Names &n) : r(bytes), names(n) {}
-  string label(Token v) {
-    if (v.text())
-      return string(v.str());
-    auto i = names.find(v.code);
-    return i == names.end() ? v.raw() : i->second;
-  }
-  int id(Token v) {
-    if (!v.object())
-      return v.num();
-    int n = 0;
-    r.each([&](Token k, Token x) {
-      if (k.code == key::id)
-        n = x.num();
-    });
-    return n;
-  }
+  string label(Token v) { return nation.label(v); }
+  int id(Token v) { return nation.id(v); }
   void models() {
     r.each([&](Token k, Token v) {
       if (!v.object())
@@ -189,8 +177,9 @@ struct Decoder {
       r.fail("Incomplete war relation");
     frame.wars.push_back(std::move(w));
   }
-  void diplomacy() {
-    r.each([&](Token k, Token) {
+  void diplomacy(Nation &n) {
+    r.each([&](Token k, Token v) {
+      nation.diplomacy(n, k, v);
       if (k.code == key::active_relations)
         r.each([&](Token, Token v) {
           if (v.object())
@@ -246,8 +235,10 @@ struct Decoder {
       u.sources.push_back(src);
     }
   }
-  void unit(Unit &u) {
+  void unit(Unit &u, AirWing *wing = nullptr) {
     r.each([&](Token k, Token v) {
+      if (wing && read_air_wing(r, k, v, *wing, names))
+        return;
       switch (k.code) {
       case key::id:
         u.id = id(v);
@@ -412,8 +403,12 @@ struct Decoder {
     if (line.efficiency.size() > size_t(line.active))
       line.efficiency.resize(line.active);
   }
-  void production(Industry &ind) {
+  void production(Industry &ind, Nation &n) {
     r.each([&](Token k, Token) {
+      if (k.code == key::equipments)
+        nation.stock(n, false);
+      if (k.code == key::energy_production_cost)
+        nation.energy(n);
       if (k.code == key::cic_bank)
         r.each([&](Token a, Token b) {
           if (a.code == key::value)
@@ -459,10 +454,12 @@ struct Decoder {
         });
     });
   }
-  void resources(Industry &ind) {
+  void resources(Industry &ind, Nation &n) {
     r.each([&](Token k, Token) {
-      if (k.code != key::trade_export)
+      if (k.code != key::trade_export) {
+        nation.resources(n, k);
         return;
+      }
       auto &trade = ind.exports.emplace_back();
       r.each([&](Token a, Token b) {
         switch (a.code) {
@@ -520,16 +517,17 @@ struct Decoder {
   }
   void country(string tag) {
     auto &c = frame.countries[tag];
+    auto &n = frame.nations[tag];
     r.each([&](Token a, Token b) {
       switch (a.code) {
       case key::buildings:
         buildings(c.industry.offsite);
         break;
       case key::production:
-        production(c.industry);
+        production(c.industry, n);
         break;
       case key::resources:
-        resources(c.industry);
+        resources(c.industry, n);
         break;
       case key::country_reports:
         reports(c.industry.report);
@@ -545,7 +543,7 @@ struct Decoder {
         c.capital = b.num();
         break;
       case key::diplomacy:
-        diplomacy();
+        diplomacy(n);
         break;
       case key::units:
         r.each([&](Token k, Token) {
@@ -558,6 +556,7 @@ struct Decoder {
         });
         break;
       default:
+        nation.field(n, a, b);
         read_navy_field(r, a, b, tag, frame.navy, names);
       }
     });
@@ -584,7 +583,9 @@ struct Decoder {
         });
         frame.bases[b.id] = b;
       } else if (k.text())
-        r.each([&](Token a, Token) {
+        r.each([&](Token a, Token value) {
+          if (read_air_history(r, a, value, string(k.str()), frame.air_history))
+            return;
           if (a.code != key::air_wing_pool)
             return;
           int base = 0, pool = 0;
@@ -605,7 +606,10 @@ struct Decoder {
               auto &u = frame.units.emplace_back();
               u.kind = 'W';
               u.country = k.str();
-              unit(u);
+              auto &wing = frame.air_history.wings.emplace_back();
+              unit(u, &wing);
+              wing.tag = u.country;
+              wing.unit = u.id;
               break;
             }
             }
@@ -700,7 +704,7 @@ struct Decoder {
               frame.province_ids.push_back(province);
               r.each([&](Token a, Token b) {
                 if (a.code == key::controller)
-                  frame.overrides[province] = b.str();
+                  frame.province_controllers[province] = b.str();
               });
             });
             break;
@@ -708,6 +712,11 @@ struct Decoder {
             r.each([&](Token s, Token) {
               auto &state = frame.states[s.num()];
               r.each([&](Token a, Token b) {
+                if (a.code == key::manpower_pool)
+                  r.each([&](Token k, Token v) {
+                    if (k.code == key::available)
+                      state.available_manpower = v.num();
+                  });
                 if (a.code == key::buildings)
                   buildings(state.buildings);
                 if (a.code == key::owner)
@@ -725,6 +734,9 @@ struct Decoder {
             break;
           case key::faction:
             faction();
+            break;
+          case key::character_manager:
+            nation.characters();
             break;
           case key::countries:
             r.each([&](Token tag, Token) { country(string(tag.str())); });
@@ -755,6 +767,7 @@ struct Decoder {
     for (auto &[i, b] : frame.bases)
       if (b.carrier && frame.navy.ship_position.contains(b.carrier))
         b.province = frame.navy.ship_position.at(b.carrier);
+    nation.finalize(frame);
     summarize(frame);
     return std::move(frame);
   }

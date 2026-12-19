@@ -62,6 +62,14 @@ void bind_world(py::module_ &m) {
       .def_readonly("colors", &Map::colors)
       .def_readonly("borders", &Map::borders)
       .def_readonly("states", &Map::states);
+  py::class_<Pocket>(m, "Pocket")
+      .def_readonly("front", &Pocket::front)
+      .def_readonly("side", &Pocket::side)
+      .def_readonly("area_km2", &Pocket::area_km2)
+      .def_readonly("gap_km", &Pocket::gap_km)
+      .def_readonly("joined", &Pocket::joined)
+      .def_readonly("kind", &Pocket::kind)
+      .def_readonly("borders", &Pocket::borders);
   py::class_<Front>(m, "Front")
       .def_readonly("id", &Front::id)
       .def_readonly("a", &Front::a)
@@ -97,6 +105,7 @@ void bind_world(py::module_ &m) {
       .def_readonly("bases", &Frame::bases)
       .def_readonly("units", &Frame::units)
       .def_readonly("fronts", &Frame::fronts)
+      .def_readonly("pockets", &Frame::pockets)
       .def_readonly("front_totals", &Frame::front_totals)
       .def("palette", &Frame::palette)
       .def("controller", &Frame::controller)

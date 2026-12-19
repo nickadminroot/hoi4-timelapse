@@ -6,7 +6,9 @@ int main(int argc, char **argv) try {
   if (argc < 2 || string(argv[1]) == "--help") {
     std::cout << "hoi4-parse INPUT --game GAME [--mod MOD ...] [--tokens TSV] "
                  "[--manifest SHA256SUMS]\n  [--land both|continent|landmass] "
-                 "[--jobs 4] [--output NEW.sqlite]\nWithout --output, print a "
+                 "[--km-per-pixel 7.114] [--pocket-area 40000] "
+                 "[--pocket-distance 1000]\n  [--jobs 4] [--output "
+                 "NEW.sqlite]\nWithout --output, print a "
                  "TSV summary in capture order.\n";
     return argc < 2 ? 1 : 0;
   }
@@ -30,6 +32,12 @@ int main(int argc, char **argv) try {
       opt.manifest = val;
     else if (flag == "--jobs")
       opt.jobs = std::stoi(val);
+    else if (flag == "--km-per-pixel")
+      opt.geography.km_per_px = std::stod(val);
+    else if (flag == "--pocket-area")
+      opt.geography.max_area = std::stod(val);
+    else if (flag == "--pocket-distance")
+      opt.geography.max_gap = std::stod(val);
     else if (flag == "--land") {
       if (val == "continent")
         opt.mode = Land::Continent;

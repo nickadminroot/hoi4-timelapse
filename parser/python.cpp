@@ -12,9 +12,12 @@ void bind_world(py::module_ &);
 namespace {
 struct Parser {
   Names names;
+  Geography geography;
   Map world;
-  Parser(const Path &game, const vector<Path> &mods, const Path &tokens)
-      : names(load_tokens(tokens)), world(load_map(game, mods)) {}
+  Parser(const Path &game, const vector<Path> &mods, const Path &tokens,
+         double km, double area, double gap)
+      : names(load_tokens(tokens)), geography{km, area, gap},
+        world(load_map(game, mods)) {}
   Frame read(const Path &input, int index, Land mode) const {
     if (index < 1)
       throw std::runtime_error("Expected a 1-based frame number");
@@ -25,7 +28,7 @@ struct Parser {
       if (++pos != index)
         return true;
       result = parse_save(bytes, names);
-      assign_fronts(world, result, mode);
+      assign_fronts(world, result, mode, geography);
       return false;
     });
     if (pos != index)
@@ -35,7 +38,8 @@ struct Parser {
   void scan(const Path &input, py::function fn, int jobs, Land mode,
             const std::optional<Path> &manifest) const {
     py::gil_scoped_release release;
-    analyze(input, names, world, {jobs, mode, manifest.value_or(Path{})},
+    analyze(input, names, world,
+            {jobs, mode, manifest.value_or(Path{}), geography},
             [&](const Source &src, Frame &&frame) {
               py::gil_scoped_acquire acquire;
               // Transfer ownership. Keeping a Python object after its callback
@@ -58,8 +62,11 @@ PYBIND11_MODULE(hoi4tl, m) {
   bind_losses(m);
   bind_world(m);
   py::class_<Parser>(m, "Parser")
-      .def(py::init<const Path &, const vector<Path> &, const Path &>(),
-           "game"_a, "mods"_a = vector<Path>{}, "tokens"_a = Path(DICTIONARY))
+      .def(py::init<const Path &, const vector<Path> &, const Path &, double,
+                    double, double>(),
+           "game"_a, "mods"_a = vector<Path>{}, "tokens"_a = Path(DICTIONARY),
+           "km_per_pixel"_a = 7.114, "pocket_area"_a = 40000.,
+           "pocket_distance"_a = 1000.)
       .def_readonly("world", &Parser::world)
       .def("read", &Parser::read, "input"_a, "index"_a = 1,
            "land"_a = Land::Both,

@@ -1,0 +1,746 @@
+// Units and times always come from one published, immutable campaign.
+// IDs on the wire and in links start at 1, offsets in series start at 0.
+export type Dict<T> = Record<string, T>
+export type Layer = { layer: number; name: string; version: string; replace_path: string[] }
+export type Profile = { game: string; mods: string[]; land: string }
+export type Campaign = Profile & {
+  scale: number
+  pocketArea?: number
+  pocketDistance?: number
+  id: string
+  title: string
+  source: string
+  featured: number
+  count: number
+  start: string
+  end: string
+  version: string
+  fingerprint: string
+  layers: Layer[]
+  events: number
+  fields: number
+  fronts: number
+  runs: number
+  warnings?: string[]
+}
+export type Job = {
+  id: string
+  title: string
+  status: string
+  stage: string
+  done: number
+  total: number
+  started: number
+}
+export type Library = { campaigns: Campaign[]; job: Job | null }
+export type Stamp = {
+  frame: number
+  run: number
+  hours: number
+  date: string
+  delta_hours: number | null
+  player: string
+  bytes: number
+  sha256: string
+  version: string
+  source: string
+  wars: number
+  fronts: number
+}
+export type Occurrence = {
+  frame: number
+  kind: string
+  importance: number
+  a: string
+  b: string
+  province: number | null
+  front: number | null
+  value: number | null
+  track?: number
+  members?: string[]
+  pairs?: [string, string][]
+  capital_of?: string
+  state?: number
+  previous?: number
+  returned?: number
+}
+export type Link = { frame: number; kind: string; from: number; to: number }
+export type Meta = {
+  frames: Stamp[]
+  land: string
+  factions: Dict<{ name: string; color: number }>
+  tags: string[]
+  events: Occurrence[]
+  links: Link[]
+}
+export type Counts = {
+  [name: string]: number
+  divisions: number
+  soldiers: number
+  required: number
+  tanks: number
+  field_artillery: number
+  planes: number
+  wings: number
+}
+export type Section = {
+  kind: 'ring' | 'salient' | 'lake' | 'bay' | 'third'
+  side: string | null
+  area: number
+  gap: number | null
+  joined: boolean
+  edge: number
+}
+export type Front = {
+  sections?: Section[]
+  id: number
+  a: string
+  b: string
+  track: number
+  length: number
+  edges: [number, number, number][]
+  totals: Dict<Counts>
+}
+export type Track = { a: string; b: string; points: [number, number, Dict<Counts>][] }
+type Posting = [
+  start: number,
+  until: number,
+  tag: string,
+  side: string,
+  district: number,
+  track: number,
+  km: number,
+  divs: number,
+  soldiers: number,
+  required: number,
+  tanks: number,
+  artillery: number,
+  detail?: number[],
+]
+export type Series = {
+  groundKeys?: string[]
+  airKeys?: string[]
+  postings: Posting[]
+  fields: string[]
+  values: Dict<((number | null)[] | null)[]>
+  fronts: Dict<Track>
+}
+export type Area = [state: number, owner: string, controller: string, civ: number, mil: number, docks: number]
+export type Nation = [
+  side: string,
+  war: number,
+  rgb: number,
+  capital: number,
+  cosmetic: string,
+  origin: string,
+  party?: string,
+]
+export type Stack = [
+  province: number,
+  country: string,
+  side: string,
+  front: number,
+  divisions: number,
+  soldiers: number,
+  required: number,
+  tanks: number,
+  artillery: number,
+  wings: number,
+  planes: number,
+  ships: number,
+  sailors: number,
+  km: number,
+  detail?: number[],
+  airDetail?: number[],
+]
+export type War = [
+  a: string,
+  b: string,
+  start: number,
+  casualtiesA: number,
+  casualtiesB: number,
+  aStarted: number,
+  missingA: number,
+  missingB: number,
+]
+export type Frame = {
+  frame: number
+  nations: Dict<Nation>
+  coalitions: Dict<string>
+  areas: Area[]
+  changes: [number, string][]
+  stacks: Stack[]
+  fronts: Front[]
+  wars: War[]
+}
+export type Province = [
+  id: number,
+  x: number,
+  y: number,
+  state: number,
+  continent: number,
+  land: number,
+  blocked: number,
+  mass: number,
+  terrain: string,
+]
+export type Atlas = {
+  width: number
+  height: number
+  provinces: Province[]
+  borders: Dict<number[]>
+  colors: Dict<number>
+}
+export type Labels = {
+  countries: Dict<string>
+  states: Dict<string>
+  cities: Dict<string>
+  vp: Dict<number>
+  equipment: Dict<string>
+  factions: Dict<string>
+  terms?: Dict<string>
+  regions?: Dict<string>
+  zone?: Dict<number>
+}
+export type Flags = { flags?: Dict<string>; divisions?: Dict<string>; ships?: Dict<string> }
+export type Point = { x: number; y: number }
+export type Camera = Point & { scale: number }
+export type Moment = { left: Snapshot; right: Snapshot; t: number; clock: number }
+export type Lens =
+  | 'fronts'
+  | 'political'
+  | 'alliances'
+  | 'ownership'
+  | 'occupation'
+  | 'density'
+  | 'armor'
+  | 'air'
+  | 'navy'
+  | 'industry'
+  | 'victory'
+  | 'terrain'
+export type Options = {
+  theme: 'neon' | 'paper'
+  lens: Lens
+  army: boolean
+  garrisons: boolean
+  air: boolean
+  fleet: boolean
+  contacts: boolean
+  labels: boolean
+  cities: boolean
+  relief: boolean
+  borders: boolean
+  grid: boolean
+  filter: string
+  counter: string
+}
+export const DEFAULT_OPTIONS: Options = {
+  theme: 'neon',
+  lens: 'fronts',
+  army: true,
+  garrisons: true,
+  air: true,
+  fleet: true,
+  contacts: true,
+  labels: true,
+  cities: true,
+  relief: true,
+  borders: true,
+  grid: true,
+  filter: '',
+  counter: '',
+}
+export type Selection =
+  | { kind: 'front'; track: number }
+  | { kind: 'province'; id: number }
+  | { kind: 'country'; code: string }
+  | { kind: 'garrison'; code: string; district: number }
+  | { kind: 'summary' }
+export const empty: Counts = {
+  divisions: 0,
+  soldiers: 0,
+  required: 0,
+  tanks: 0,
+  planes: 0,
+  wings: 0,
+  field_artillery: 0,
+}
+export const axes = Object.keys(empty) as (keyof Counts)[]
+export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+export function blend(a: number | null | undefined, b: number | null | undefined, t: number): number | null {
+  if (a == null) return null
+  return t && b != null ? lerp(a, b, t) : a
+}
+export function mixTotals(a: Counts = empty, b: Counts = empty, t: number): Counts {
+  if (!t) return a
+  const v = { ...a }
+  for (const k of axes) v[k] = lerp(a[k], b[k], t)
+  return v
+}
+export async function request<T>(path: string, signal?: AbortSignal, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    signal,
+    ...(body === undefined
+      ? {}
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Replay': '1' },
+          body: JSON.stringify(body),
+        }),
+  })
+  if (!res.ok) {
+    const e = await res.json().catch(() => null)
+    throw Error(e?.error || `Ошибка ${res.status}`)
+  }
+  return res.json()
+}
+export const getLibrary = (signal?: AbortSignal) => request<Library>('/api/library', signal)
+export const api = (c: Campaign, route: string) => `/api/${encodeURIComponent(c.id)}/${route}`
+export const urlParams = () => new URLSearchParams(location.hash.slice(1))
+export function saveParams(params: Record<string, string | number | undefined>) {
+  const p = urlParams()
+  for (const [key, v] of Object.entries(params))
+    if (v === undefined || v === '') p.delete(key)
+    else p.set(key, String(v))
+  history.replaceState(null, '', `#${p.toString()}`)
+}
+export function frameAt(c: Campaign) {
+  const hash = urlParams()
+  const id = Number(hash.get('frame'))
+  return hash.get('id') === c.id && Number.isInteger(id) && id > 0 && id <= c.count ? id : c.featured
+}
+export function parseRaster(buf: ArrayBuffer) {
+  const [w, h, size, mask] = new Uint32Array(buf, 0, 4),
+    n = w * h
+  const ids = size === 2 ? new Uint16Array(buf, 16, n) : new Uint32Array(buf, 16, n)
+  const height = mask & 1 ? new Uint8Array(buf, 16 + n * size, n) : null
+  const rivers = mask & 2 ? new Uint8Array(buf, 16 + n * (size + (mask & 1)), n) : null
+  return { w, h, ids, height, rivers }
+}
+export type Raster = ReturnType<typeof parseRaster>
+// Calendar in the save is fixed at 365 days. Never use JS leap years or a local timezone.
+const months = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+export const monthNames =
+  'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
+export const pad = (n: number) => String(n).padStart(2, '0')
+export function parts(date: string) {
+  const [y, m, d, h] = date.split(/[- :]/).map(Number)
+  return { y, m, d, h }
+}
+export function addHours(date: string, dt: number) {
+  if (!dt) return date
+  let { y, m, d, h } = parts(date)
+  h += Math.floor(dt + 1e-7)
+  d += Math.floor(h / 24)
+  h %= 24
+  while (d > months[m - 1]) {
+    d -= months[m - 1]
+    if (++m > 12) {
+      m = 1
+      y++
+    }
+  }
+  return `${y}-${pad(m)}-${pad(d)} ${pad(h)}:00`
+}
+export function dateLabel(date: string, form: 'full' | 'short' | 'mini' | 'numbers' = 'full') {
+  const { y, m, d } = parts(date)
+  const mo = monthNames[m - 1] || ''
+  if (form === 'numbers') return `${pad(d)}.${pad(m)}.${y}`
+  return `${d} ${form === 'full' ? mo : mo.slice(0, 3)}${form === 'mini' ? '' : ' ' + y}`
+}
+export const numFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0, useGrouping: 'always' })
+const decFmt = [0, 1, 2, 3, 4, 5].map(
+  (maximumFractionDigits) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits, useGrouping: 'always' }),
+)
+export function fmt(n?: number | null, places = 0) {
+  return n == null || !Number.isFinite(n) ? '—' : decFmt[places].format(n || 0).replaceAll('\u00a0', '\u202f')
+}
+export function compact(n?: number | null, places = 1) {
+  if (n == null) return '—'
+  const v = Math.abs(n)
+  return v >= 1e9
+    ? `${fmt(n / 1e9, places)} млрд`
+    : v >= 1e6
+      ? `${fmt(n / 1e6, places)} млн`
+      : v >= 1e4
+        ? `${fmt(n / 1e3, places)} тыс.`
+        : fmt(n)
+}
+export const abbreviated = (n: number) =>
+  Math.abs(n) >= 1e6 ? `${fmt(n / 1e6, 2)}М` : Math.abs(n) >= 10000 ? `${fmt(n / 1e3, 1)}к` : fmt(n)
+export const signed = (n: number, places = 0) => (n > 0 ? '+' : '') + fmt(n, places)
+export const keyText = (key: string) =>
+  key?.replaceAll('_', ' ').replace(/^./u, (c) => c.toUpperCase()) || '—'
+export const norm = (s: string) => s.toLocaleLowerCase().replaceAll('ё', 'е')
+export const matches = (s: string, q: string) => norm(s).includes(norm(q.trim()))
+export const faction = (tag: string) => tag?.startsWith('F:')
+export function runTime(frames: Stamp[]) {
+  const x: number[] = [0]
+  for (let i = 1; i < frames.length; i++)
+    x[i] =
+      x[i - 1] +
+      (frames[i].run === frames[i - 1].run ? Math.max(1, frames[i].hours - frames[i - 1].hours) : 24)
+  return x
+}
+export function locate(x: number[], clock: number) {
+  let l = 0,
+    r = x.length
+  while (l < r - 1) {
+    const m = (l + r) >> 1
+    if (x[m] <= clock) l = m
+    else r = m
+  }
+  return l
+}
+export function nearest(x: number[], clock: number) {
+  const l = locate(x, clock)
+  return l + Number(l + 1 < x.length && clock - x[l] > x[l + 1] - clock)
+}
+
+export const garrisonKey = (code: string, district: number) => `${code}/${district}`
+export type Garrison = { code: string; district: number; n: Counts; stacks: Stack[]; center: number }
+function groundUnits(n: Counts, v: Stack | Posting, offset: number) {
+  n.divisions += v[offset] as number
+  n.soldiers += v[offset + 1] as number
+  n.required += v[offset + 2] as number
+  n.tanks += v[offset + 3] as number
+  n.field_artillery += v[offset + 4] as number
+}
+export function equipment(n: Counts, values: number[] | undefined, keys?: string[]) {
+  if (!values || !keys) return
+  for (let j = 0; j < keys.length; j++) {
+    const qty = values[j],
+      k = keys[j]
+    if (qty) n[k] = (n[k] || 0) + qty
+  }
+}
+function tally(n: Counts, v: Posting, keys: string[]) {
+  groundUnits(n, v, 7)
+  equipment(n, v[12], keys)
+}
+function readCount(n: Counts, k: string, fields: Series): number | null {
+  if (k === 'fill') return n.required ? (100 * n.soldiers) / n.required : null
+  return n[k] ?? (fields.groundKeys?.includes(k) || fields.airKeys?.includes(k) ? 0 : null)
+}
+const groundless = (n: Counts, fields: Series) => {
+  const reset: Counts = { ...empty, wings: n.wings, planes: n.planes }
+  for (const k of fields.airKeys || []) reset[k] = n[k] || 0
+  return reset
+}
+export class Snapshot {
+  garrisons = new Map<string, Garrison>()
+  origin: Stack[]
+  radius = -1
+  regroup(repo: Replay) {
+    if (repo.radius === this.radius) return
+    this.radius = repo.radius
+    this.garrisons.clear()
+    this.units.clear()
+    const local = new Map<number, Front>()
+    for (const f of this.data.fronts) {
+      local.set(f.id, f)
+      for (const side of [f.a, f.b]) f.totals[side] = groundless(f.totals[side] || empty, repo.series)
+    }
+    const largest = new Map<Garrison, number>()
+    this.data.stacks = this.origin.map((stack) => {
+      const u = stack[4] && stack[13] > repo.radius ? ([...stack] as Stack) : stack
+      if (u !== stack) u[3] = 0
+      const [p, , side, front, divisions] = u
+      let at = this.units.get(p)
+      if (!at) {
+        at = []
+        this.units.set(p, at)
+      }
+      at.push(u)
+      if (!divisions) return u
+      const af = local.get(front)?.totals[side]
+      if (af) {
+        groundUnits(af, u, 4)
+        equipment(af, u[14], repo.series.groundKeys)
+        return u
+      }
+      const district = repo.district(p),
+        key = garrisonKey(side, district)
+      let g = this.garrisons.get(key)
+      if (!g) {
+        g = { code: side, district, n: { ...empty }, stacks: [], center: p }
+        this.garrisons.set(key, g)
+      }
+      g.stacks.push(u)
+      groundUnits(g.n, u, 4)
+      equipment(g.n, u[14], repo.series.groundKeys)
+      if ((largest.get(g) || 0) < u[5]) {
+        largest.set(g, u[5])
+        g.center = p
+      }
+      return u
+    })
+  }
+  controller: Uint32Array
+  owner: Uint32Array
+  areas: Area[] = []
+  tracks: Map<number, Front>
+  capitals = new Map<number, string>()
+  units = new Map<number, Stack[]>()
+  stamp: Stamp
+  i: number
+  constructor(
+    readonly data: Frame,
+    repo: Replay,
+  ) {
+    this.i = data.frame - 1
+    this.stamp = repo.meta.frames[this.i]
+    this.tracks = new Map(data.fronts.map((f) => [f.track, f]))
+    const ctrl = new Uint32Array(repo.prov.length),
+      own = new Uint32Array(ctrl.length)
+    for (const area of data.areas) this.areas[area[0]] = area
+    for (const [id, , , state] of repo.atlas.provinces) {
+      const a = this.areas[state]
+      if (a) {
+        ctrl[id] = repo.index[a[2]]
+        own[id] = repo.index[a[1]]
+      }
+    }
+    for (const [id, tag] of data.changes) ctrl[id] = repo.index[tag]
+    for (const [id, , , , , land] of repo.atlas.provinces) if (!land) ctrl[id] = own[id] = 0
+    this.controller = ctrl
+    this.owner = own
+    for (const [tag, n] of Object.entries(data.nations))
+      if (n[3] && this.areas[n[3]]?.[1] === tag) {
+        const id = repo.stateCities[n[3]]?.[0]
+        if (id && ctrl[id] === repo.index[tag]) this.capitals.set(id, tag)
+      }
+    this.origin = data.stacks
+    this.regroup(repo)
+  }
+}
+
+export class Replay {
+  prov: Province[] = []
+  stateCities: number[][] = []
+  cities: number[] = []
+  index: Dict<number> = {}
+  codes: string[] = ['']
+  fields: Dict<number> = {}
+  clock: number[]
+  duration: number
+  #cache = new Map<number, Snapshot>()
+  #pending = new Map<number, Promise<Snapshot>>()
+  #tracks = new Map<number, Map<number, [number, number, Dict<Counts>]>>()
+  radius = -1
+  #groups = new Map<string, Map<number, Counts>>()
+  district(p: number) {
+    const pr = this.prov[p]
+    return pr?.[5] ? this.labels.zone?.[p] || -pr[3] || 0 : 0
+  }
+  zone(id: number) {
+    return id === 0
+      ? 'В пути и без позиции'
+      : id < 0
+        ? this.state(-id)
+        : this.labels.regions?.[id] || `Район №${id}`
+  }
+  // Reuse the interval index when the user changes the cutoff. This is
+  // intentionally independent of decoded map frames and the animation loop.
+  setRadius(km: number) {
+    if (this.radius === km) return
+    this.radius = km
+    this.#groups.clear()
+    for (const f of Object.values(this.series.fronts))
+      for (const [, , totals] of f.points) {
+        for (const side of Object.keys(totals)) totals[side] = groundless(totals[side], this.series)
+      }
+    for (const v of this.series.postings) {
+      const [from, to, , side, district, track, distance] = v
+      const points = distance <= km && track ? this.#tracks.get(track) : null
+      if (points) {
+        for (let i = from; i < to; i++) {
+          const t = points.get(i)?.[2][side]
+          if (t) tally(t, v, this.series.groundKeys || [])
+        }
+      } else {
+        const key = garrisonKey(side, district)
+        let g = this.#groups.get(key)
+        if (!g) {
+          g = new Map()
+          this.#groups.set(key, g)
+        }
+        for (let i = from; i < to; i++) {
+          let n = g.get(i)
+          if (!n) {
+            n = { ...empty }
+            g.set(i, n)
+          }
+          tally(n, v, this.series.groundKeys || [])
+        }
+      }
+    }
+    for (const s of this.#cache.values()) s.regroup(this)
+  }
+  garrison(code: string, district: number, k: string, i: number) {
+    return readCount(this.#groups.get(garrisonKey(code, district))?.get(i) || empty, k, this.series)
+  }
+  constructor(
+    readonly c: Campaign,
+    readonly meta: Meta,
+    readonly atlas: Atlas,
+    readonly labels: Labels,
+    readonly series: Series,
+    readonly raster: Raster,
+    readonly flags: Flags,
+    initial: Frame,
+  ) {
+    this.clock = runTime(meta.frames)
+    this.duration = this.clock.at(-1)!
+    for (const tag of meta.tags) this.index[tag] = this.codes.push(tag) - 1
+    series.fields.forEach((k, i) => (this.fields[k] = i))
+    for (const row of atlas.provinces) this.prov[row[0]] = row
+    this.cities = Object.keys(labels.cities)
+      .map(Number)
+      .filter((id) => this.prov[id]?.[3])
+      .sort((a, b) => (labels.vp[b] || 0) - (labels.vp[a] || 0))
+    for (const id of this.cities) (this.stateCities[this.prov[id][3]] ??= []).push(id)
+    for (const [key, track] of Object.entries(series.fronts))
+      this.#tracks.set(+key, new Map(track.points.map((p) => [p[0] - 1, p])))
+    this.setRadius(clamp(Math.round(Number(urlParams().get('km') ?? 1000)) || 1000, 1, 50000))
+    this.#cache.set(initial.frame - 1, new Snapshot(initial, this))
+  }
+  static async load(c: Campaign, signal: AbortSignal) {
+    const get = <T>(k: string) => request<T>(api(c, k), signal)
+    const raw = async () => {
+      const res = await fetch(api(c, 'raster'), { signal })
+      if (!res.ok) throw Error('Не удалось прочитать карту')
+      return parseRaster(await res.arrayBuffer())
+    }
+    return new Replay(
+      c,
+      ...(await Promise.all([
+        get<Meta>('meta'),
+        get<Atlas>('atlas'),
+        get<Labels>('labels'),
+        get<Series>('series'),
+        raw(),
+        get<Flags>('flags'),
+        get<Frame>(`frame/${frameAt(c)}`),
+      ])),
+    )
+  }
+  has(i: number) {
+    return this.#cache.has(i)
+  }
+  async fetch(i: number) {
+    if (i < 0 || i >= this.c.count || this.has(i)) return
+    if (!this.#pending.has(i))
+      this.#pending.set(
+        i,
+        request<Frame>(api(this.c, `frame/${i + 1}`)).then((d) => new Snapshot(d, this)),
+      )
+    try {
+      const frame = await this.#pending.get(i)!
+      frame.regroup(this)
+      this.#cache.set(i, frame)
+      if (this.#cache.size > 64) {
+        let far = i
+        for (const k of this.#cache.keys()) if (Math.abs(k - i) > Math.abs(far - i)) far = k
+        this.#cache.delete(far)
+      }
+    } finally {
+      this.#pending.delete(i)
+    }
+  }
+  lookAhead(i: number, speed: number) {
+    if (this.#pending.size >= 4) return
+    const n = clamp(Math.ceil(speed / 24), 2, 16)
+    for (let j = i + 1; j <= i + n && this.#pending.size < 4; j++)
+      if (!this.#pending.has(j)) void this.fetch(j).catch(() => {})
+  }
+  at(clock: number): Moment | null {
+    const i = locate(this.clock, clock),
+      left = this.#cache.get(i)
+    if (!left) return null
+    const step = this.clock[i + 1] - this.clock[i]
+    const t =
+      step > 0 && this.meta.frames[i + 1].run === left.stamp.run
+        ? clamp((clock - this.clock[i]) / step, 0, 1)
+        : 0
+    const right = t > 0 ? this.#cache.get(i + 1) : left
+    if (!right) return null
+    return { left, right, t, clock }
+  }
+  date(clock: number) {
+    const i = locate(this.clock, clock),
+      a = this.meta.frames[i]
+    return addHours(a.date, this.meta.frames[i + 1]?.run === a.run ? clock - this.clock[i] : 0)
+  }
+  name(code: string, s?: Snapshot) {
+    if (!code) return '—'
+    if (!faction(code)) return this.labels.countries[code] || code
+    const k = s?.data.coalitions[code] || this.meta.factions[code]?.name
+    return this.labels.factions[k] || k || code
+  }
+  city(id: number) {
+    return this.labels.cities[id] || this.labels.states[this.prov[id]?.[3]] || `#${id}`
+  }
+  state(id: number) {
+    return this.labels.states[id] || `Регион ${id}`
+  }
+  term(k: string) {
+    return this.labels.terms?.[k] || this.labels.equipment[k] || keyText(k)
+  }
+  flag(code: string, s: Snapshot) {
+    const n = s.data.nations[code],
+      flags = this.flags.flags
+    if (!n || !flags) return
+    for (const k of [n[4], code, n[5]])
+      if (k) {
+        const src = flags[`${k}_${n[6]}`] || flags[k]
+        if (src) return src
+      }
+  }
+  // A continuous front can change one of its parties. Keep all the actors in
+  // the chart, but never invent a zero for a period when a party was absent.
+  frontCodes(track: number, i?: number) {
+    const points = this.series.fronts[track]?.points
+    if (!points) return []
+    if (i != null) {
+      const point = this.#tracks.get(track)?.get(i) ?? (i < points[0][0] ? points[0] : points.at(-1)!)
+      return Object.keys(point[2])
+    }
+    return Array.from(new Set(points.flatMap((point) => Object.keys(point[2]))))
+  }
+  atIndex(code: string, k: string, i: number, track?: number): number | null {
+    if (!track) return this.series.values[code]?.[i]?.[this.fields[k]] ?? null
+    const p = this.#tracks.get(track)?.get(i)
+    if (!p) return null
+    const totals = p[2][code]
+    if (!totals) return null
+    if (k === 'length') return p[1] * this.c.scale
+    return readCount(totals, k, this.series)
+  }
+  value(m: Moment, code: string, k: string, track?: number) {
+    const a = this.atIndex(code, k, m.left.i, track)
+    return m.t ? blend(a, this.atIndex(code, k, m.right.i, track), m.t) : a
+  }
+  title(f: Front, s: Snapshot) {
+    const pair = [f.a, f.b].map((x) => s.data.coalitions[x] || x)
+    if (
+      pair.includes('faction_template_axis') &&
+      pair.includes('faction_template_comintern') &&
+      f.length > 250
+    )
+      return 'Восточный фронт'
+    const states = new Map<number, number>()
+    for (const [, a, b] of f.edges)
+      for (const p of [a, b]) {
+        const id = this.prov[p][3]
+        states.set(id, (states.get(id) || 0) + 1)
+      }
+    const names = [...states]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2)
+      .map(([id]) => this.state(id))
+    return names.join(' · ') || `Фронт №${f.track}`
+  }
+}

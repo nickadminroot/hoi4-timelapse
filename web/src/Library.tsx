@@ -1,0 +1,759 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  BadgeCheck,
+  BookCopy,
+  Boxes,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  FileSearch,
+  FolderInput,
+  Layers,
+  LibraryBig,
+  LoaderCircle,
+  Play,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  X,
+} from 'lucide-react'
+import {
+  api,
+  getLibrary,
+  dateLabel,
+  fmt,
+  matches,
+  request,
+  type Campaign,
+  type Job,
+  type Layer,
+  type Library as Listing,
+  type Profile,
+} from './data'
+import { readLocal, writeLocal } from './player'
+import { Button, Field } from './common'
+import { Dialog, landLabels } from './Dialogs'
+import './library.css'
+
+type Config = Profile & { pocketArea: number; pocketDistance: number }
+type Form = Config & { source: string; title: string }
+type Preset = Config & { name: string }
+type Source = { layer: number; source: string; line: number }
+type Value = number | number[] | null | undefined
+type Rule = Source & {
+  value?: Value
+  base?: Value
+  cost?: Value
+  base_cost?: Value
+  cost_kind?: string
+  cost_source?: Source
+  stats?: Record<string, number>
+  resources?: Record<string, number>
+}
+type Bundle = {
+  layers: (Layer & { supported_version?: string })[]
+  fingerprint: string
+  warnings: string[]
+  defines: Record<string, Rule>
+  equipment: Record<string, Rule>
+}
+type Mod = { id: string; name: string; version: string; supported_version: string; path: string }
+type View = 'list' | 'import' | 'profile'
+const config = (c?: Partial<Config>): Config => ({
+  game: c?.game || '',
+  land: c?.land || 'both',
+  mods: c?.mods || [],
+  pocketArea: c?.pocketArea ?? 40000,
+  pocketDistance: c?.pocketDistance ?? 1000,
+})
+const first = (c?: Campaign): Form => ({ ...config(c), title: '', source: '' })
+const value = (v: Value): string =>
+  Array.isArray(v) ? v.map(value).join(' · ') : v == null ? '—' : String(v).replace('.', ',')
+const where = (s: Source) => `${s.source} · ${s.line}`
+function Registry({ bundle: b }: { bundle: Bundle }) {
+  const [type, select] = useState<'defines' | 'equipment'>('defines'),
+    [q, search] = useState(''),
+    [only, limit] = useState(false),
+    [count, size] = useState(80)
+  const equipment = type === 'equipment',
+    totals = useMemo(
+      () =>
+        Object.entries(b[type]).map(([key, rule]) => {
+          const before = equipment ? rule.base_cost : rule.base,
+            now = equipment ? rule.cost : rule.value
+          return {
+            key,
+            rule,
+            before,
+            now,
+            changed: JSON.stringify(now) !== JSON.stringify(before) && rule.layer > 0,
+          }
+        }),
+      [b, type],
+    )
+  const rows = useMemo(
+    () =>
+      totals.filter(
+        ({ key, rule, changed }) =>
+          (!only || changed) && matches(`${key} ${rule.source} ${b.layers[rule.layer].name}`, q),
+      ),
+    [totals, q, only, b],
+  )
+  const changed = totals.filter((x) => x.changed).length
+  return (
+    <div className="registry">
+      <div className="row between lib-tabs">
+        <div className="switcher">
+          {(['defines', 'equipment'] as const).map((k, i) => (
+            <button
+              key={k}
+              aria-pressed={k === type}
+              onClick={() => {
+                select(k)
+                size(80)
+                search('')
+                limit(false)
+              }}
+            >
+              {i ? 'Техника' : 'Defines'} · {fmt(Object.keys(b[k]).length)}
+            </button>
+          ))}
+        </div>
+        {b.layers.length > 1 && (
+          <label className="row">
+            <input type="checkbox" checked={only} onChange={(e) => limit(e.target.checked)} />
+            Только {equipment ? 'новые цены' : 'изменения'} · {changed}
+          </label>
+        )}
+      </div>
+      <Field
+        q={q}
+        set={(s) => {
+          search(s)
+          size(80)
+        }}
+        hint={equipment ? 'Модель, мод или файл' : 'Параметр, мод или файл'}
+      />
+      {equipment && (
+        <p className="subtext">
+          Базовая стоимость в IC. У корпуса или шасси не учтены модули. Раскройте строку, чтобы увидеть
+          базовые характеристики.
+        </p>
+      )}
+      <div className="reg-row eyebrow">
+        <span>Записи · {rows.length}</span>
+        <span>Ваниль</span>
+        <span>В профиле</span>
+      </div>
+      <div className="reg-scroll">
+        {rows.slice(0, count).map(({ key, rule, before, now, changed }) => (
+          <details key={key}>
+            <summary className="reg-row">
+              <div>
+                <b>{key.replace(/^NDefines\./, '')}</b>
+                <small>
+                  {b.layers[rule.layer].name}
+                  {rule.cost_kind === 'frame' ? ' · Основа' : ''}
+                </small>
+              </div>
+              <span>{value(before)}</span>
+              <span className={changed ? 'mint' : ''}>{value(now)}</span>
+            </summary>
+            <div className="reg-source">
+              <span className="mono">{where(rule)}</span>
+              {rule.cost_source && <p>Цена · {where(rule.cost_source)}</p>}
+              {Object.entries({ ...rule.stats, ...rule.resources }).map(([k, v]) => (
+                <span key={k}>
+                  {k} <b>{value(v)}</b>
+                </span>
+              ))}
+            </div>
+          </details>
+        ))}
+        {!rows.length ? (
+          <p className="empty-result">Ничего не найдено</p>
+        ) : (
+          count < rows.length && (
+            <button className="action quiet" onClick={() => size(count + 160)}>
+              Показать ещё
+              <ChevronDown size={15} />
+            </button>
+          )
+        )}
+      </div>
+    </div>
+  )
+}
+function FileInfo({ data: b }: { data: Bundle }) {
+  return (
+    <>
+      <div className="lib-layers">
+        {b.layers.map((l, i) => (
+          <details key={i}>
+            <summary className="row">
+              <small>{i || 'Игра'}</small>
+              <b>{l.name}</b>
+              <span>{l.version}</span>
+              {l.replace_path.length > 0 && <span>Замен · {l.replace_path.length}</span>}
+              <ChevronDown size={13} />
+            </summary>
+            {l.supported_version && <p>Заявленная версия игры · {l.supported_version}</p>}
+            {l.replace_path.length ? (
+              <div className="mono">
+                {l.replace_path.map((x) => (
+                  <div key={x}>{x}</div>
+                ))}
+              </div>
+            ) : (
+              <p>Нет замен каталогов через replace_path</p>
+            )}
+          </details>
+        ))}
+      </div>
+      <div className="lib-hash mono">SHA-256 · {b.fingerprint}</div>
+      {!!b.warnings.length && (
+        <details className="lib-warn" open={b.warnings.length > 3}>
+          <summary>Особенности профиля · {b.warnings.length}</summary>
+          {b.warnings.map((w, i) => (
+            <p key={i}>{w}</p>
+          ))}
+        </details>
+      )}
+      <Registry bundle={b} />
+    </>
+  )
+}
+function Status({ job: j }: { job: Job }) {
+  return (
+    <div className={'lib-status ' + j.status} role="status">
+      <div className="row">
+        {j.status === 'running' ? (
+          <LoaderCircle size={18} className="spin" />
+        ) : j.status === 'done' ? (
+          <Check size={16} />
+        ) : (
+          <CircleAlert size={17} />
+        )}
+        <b>{j.title || 'Импорт партии'}</b>
+        {!!j.done && (
+          <span className="mono">
+            {j.done}
+            {j.total ? ' / ' + j.total : ''}
+          </span>
+        )}
+      </div>
+      {j.status === 'running' && <progress max={j.total || 1} value={j.total ? j.done : undefined} />}
+      <p>{j.stage}</p>
+    </div>
+  )
+}
+function Entry({
+  c,
+  active,
+  onView,
+  onProfile,
+  duplicate,
+}: {
+  c: Campaign
+  active: boolean
+  onView: () => void
+  onProfile: () => void
+  duplicate: () => void
+}) {
+  return (
+    <section className={'lib-entry' + (active ? ' lib-active' : '')}>
+      <div className="row between">
+        <div className="row">
+          <h3>{c.title}</h3>
+          {active && <span className="mint">Открыта</span>}
+        </div>
+        <button className={'action ' + (active ? 'quiet' : 'primary')} onClick={onView}>
+          <Play size={13} fill="currentColor" />
+          {active ? 'Вернуться' : 'Смотреть'}
+        </button>
+      </div>
+      <div className="lib-dates row">
+        {dateLabel(c.start, 'short')} <ArrowRight size={13} /> {dateLabel(c.end, 'short')} <small>·</small>{' '}
+        {fmt(c.count)} сейвов{c.runs > 1 && ' · Веток ' + c.runs}
+      </div>
+      <div className="lib-info row">
+        <span>
+          Фронты <b>{c.fronts}</b>
+        </span>
+        <span>
+          События <b>{c.events}</b>
+        </span>
+        <span>
+          Показатели <b>{c.fields}</b>
+        </span>
+      </div>
+      <div className="row between lib-end">
+        <Button tip={'Профиль игры · ' + c.title} icon={Layers} onClick={onProfile}>
+          {c.layers.length > 1 ? 'Моды · ' + c.mods.length : 'Ваниль'} {c.layers[0]?.version}
+        </Button>
+        <Button icon={BookCopy} tip={'Взять за основу · ' + c.title} onClick={duplicate}>
+          Взять за основу
+        </Button>
+      </div>
+    </section>
+  )
+}
+function Workshop({ form: f, patch }: { form: Form; patch: (p: Partial<Form>) => void }) {
+  const [pack, set] = useState<Mod[]>(),
+    [q, search] = useState(''),
+    [error, fail] = useState('')
+  useEffect(() => {
+    const a = new AbortController()
+    set(undefined)
+    fail('')
+    if (!f.game) return
+    const t = setTimeout(() => {
+      request<Mod[]>('/api/workshop', a.signal, { game: f.game })
+        .then(set)
+        .catch((e) => {
+          if (!a.signal.aborted) fail(e.message)
+        })
+    }, 350)
+    return () => {
+      clearTimeout(t)
+      a.abort()
+    }
+  }, [f.game])
+  const edit = (i: number, s: string) => patch({ mods: f.mods.map((m, j) => (j === i ? s : m)) })
+  function move(i: number, delta: number) {
+    const mods = [...f.mods]
+    mods.splice(i + delta, 0, ...mods.splice(i, 1))
+    patch({ mods })
+  }
+  const items = pack?.filter((x) => !f.mods.includes(x.path) && matches(`${x.id} ${x.name}`, q))
+  return (
+    <>
+      <div className="row between lib-heading">
+        <h3>Порядок модов</h3>
+        <Button tip="Добавить каталог мода" icon={Plus} onClick={() => patch({ mods: [...f.mods, ''] })}>
+          Путь к моду
+        </Button>
+      </div>
+      <p className="subtext">
+        Игра загружается первой. Ниже укажите распакованные каталоги в порядке лаунчера. Последний мод имеет
+        приоритет.
+      </p>
+      {f.mods.map((m, i) => (
+        <div className="lib-mod row" key={i}>
+          <small>{i + 1}</small>
+          <div>
+            {pack?.find((x) => x.path === m)?.name}
+            <input
+              placeholder="Каталог с descriptor.mod"
+              aria-label={'Путь к моду ' + (i + 1)}
+              value={m}
+              onChange={(e) => edit(i, e.target.value)}
+            />
+          </div>
+          <Button icon={ArrowUp} tip="Выше" disabled={!i} onClick={() => move(i, -1)} />
+          <Button icon={ArrowDown} tip="Ниже" disabled={i === f.mods.length - 1} onClick={() => move(i, 1)} />
+          <Button
+            tip="Убрать из профиля"
+            icon={X}
+            onClick={() => patch({ mods: f.mods.filter((_, j) => j !== i) })}
+          />
+        </div>
+      ))}
+      {error && <p className="lib-alert">{error}</p>}
+      {!!pack?.length && (
+        <details className="lib-steam">
+          <summary>
+            <Boxes size={16} /> Steam Workshop · {pack.length}
+            <ChevronDown size={14} />
+          </summary>
+          <Field q={q} set={search} hint="Название мода или ID" />
+          <div>
+            {items?.map((x) => (
+              <button
+                className="row"
+                title={x.path}
+                key={x.path}
+                onClick={() => patch({ mods: [...f.mods, x.path] })}
+              >
+                <Plus size={15} />
+                <b>{x.name}</b>
+                <span>{x.supported_version}</span>
+              </button>
+            ))}
+            {!items?.length && <p className="empty-result">Нет других совпадений</p>}
+          </div>
+        </details>
+      )}
+    </>
+  )
+}
+function RulesInputs({ form: f, patch }: { form: Form; patch: (x: Partial<Form>) => void }) {
+  return (
+    <details className="lib-threshold">
+      <summary>
+        Правила формирования фронтов <ChevronDown size={14} />
+      </summary>
+      <label>
+        Привязка дивизий
+        <select value={f.land} onChange={(e) => patch({ land: e.target.value })}>
+          {Object.entries(landLabels).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="row">
+        <label>
+          Площадь котла, км²
+          <input
+            type="number"
+            min={0}
+            max={100000000}
+            value={f.pocketArea}
+            onChange={(e) => patch({ pocketArea: +e.target.value })}
+          />
+        </label>
+        <label>
+          До основной линии, км
+          <input
+            type="number"
+            min={0}
+            max={50000}
+            value={f.pocketDistance}
+            onChange={(e) => patch({ pocketDistance: +e.target.value })}
+          />
+        </label>
+      </div>
+      <p className="subtext">
+        Радиус привязки сухопутных частей можно менять во время просмотра. Здесь задаются пределы для
+        объединения котлов и полостей.
+      </p>
+    </details>
+  )
+}
+export function Library({
+  active,
+  choose,
+  close,
+}: {
+  active?: Campaign
+  choose: (c: Campaign) => void
+  close?: () => void
+}) {
+  const [listing, show] = useState<Listing>(),
+    [view, open] = useState<View>('list'),
+    [form, set] = useState<Form>(() => first(active)),
+    [selected, pick] = useState<Campaign>(),
+    [rules, read] = useState<Bundle>(),
+    [error, fail] = useState(''),
+    [busy, lock] = useState(''),
+    [q, search] = useState('')
+  const [presets, write] = useState<Preset[]>(() => readLocal('profiles', [])),
+    [presetName, enter] = useState(''),
+    [ver, bump] = useState(0),
+    [check, checked] = useState('')
+  const running = listing?.job?.status === 'running',
+    current = listing?.campaigns ?? []
+  useEffect(() => {
+    const a = new AbortController()
+    let timer = 0
+    function refresh() {
+      getLibrary(a.signal)
+        .then((data) => {
+          if (a.signal.aborted) return
+          show(data)
+          if (!data.campaigns.length && ver === 0 && !data.job) open('import')
+          if (data.job?.status === 'running') timer = window.setTimeout(refresh, 1100)
+        })
+        .catch((e) => {
+          if (!a.signal.aborted) fail(e.message)
+        })
+    }
+    refresh()
+    return () => {
+      a.abort()
+      clearTimeout(timer)
+    }
+  }, [ver])
+  function page(v: View) {
+    open(v)
+    checked('')
+    fail('')
+    read(undefined)
+  }
+  const copy = (c?: Campaign) => {
+    set({
+      ...first(c || active || current[0]),
+      ...(c ? { source: c.source, title: c.title + ' · копия' } : {}),
+    })
+    page('import')
+  }
+  function patch(x: Partial<Form>) {
+    if ('game' in x || 'mods' in x) read(undefined)
+    set({ ...form, ...x })
+    fail('')
+  }
+  async function submit(mode: 'profile' | 'preview' | 'verify' | 'import', c = selected) {
+    lock(mode)
+    fail('')
+    checked('')
+    try {
+      if (mode === 'profile' && c) {
+        pick(c)
+        page('profile')
+        read(await request<Bundle>(api(c, 'rules')))
+      }
+      if (mode === 'verify' && c) {
+        const result = await request<Bundle>('/api/profile', undefined, config(c))
+        checked(result.fingerprint === c.fingerprint ? 'match' : 'changed')
+      }
+      if (mode === 'preview') read(await request<Bundle>('/api/profile', undefined, config(form)))
+      if (mode === 'import') {
+        await request('/api/import', undefined, { ...form, fingerprint: rules?.fingerprint })
+        page('list')
+        bump((x) => x + 1)
+      }
+    } catch (e) {
+      fail((e as Error).message)
+    } finally {
+      lock('')
+    }
+  }
+  function keep(list: Preset[]) {
+    if (writeLocal('profiles', list)) write(list)
+    else fail('Не удалось сохранить профиль в браузере')
+  }
+  const save = () => {
+    const name = presetName.trim()
+    if (name) {
+      keep([...presets.filter((x) => x.name !== name), { ...config(form), name }])
+      enter('')
+    }
+  }
+  const disabled = !!busy || !form.game.trim() || form.mods.some((x) => !x.trim())
+  const rows = current.filter((c) =>
+    matches(`${c.title} ${c.source} ${c.start} ${c.end} ${c.layers.map((x) => x.name).join(' ')}`, q),
+  )
+  return (
+    <Dialog
+      title={view === 'list' ? 'Библиотека' : view === 'import' ? 'Импорт партии' : 'Профиль игры'}
+      icon={view === 'list' ? LibraryBig : view === 'import' ? FolderInput : Layers}
+      style={'dlibrary mode-' + view}
+      close={close}
+      tools={
+        view === 'list' ? (
+          <Button tip="Обновить библиотеку" icon={RefreshCw} onClick={() => bump((x) => x + 1)} />
+        ) : (
+          <Button tip="Назад в библиотеку" icon={ArrowLeft} disabled={!!busy} onClick={() => page('list')}>
+            К списку
+          </Button>
+        )
+      }
+    >
+      {view === 'list' ? (
+        <>
+          <div className="row lib-tools">
+            <Field q={q} set={search} hint="Название, дата или мод" />
+            <button className="action primary" onClick={() => copy()}>
+              <Plus size={17} />
+              Импорт партии
+            </button>
+          </div>
+          <div className="d-body lib-list">
+            {listing?.job && <Status job={listing.job} />}
+            {rows.map((c) => (
+              <Entry
+                c={c}
+                key={c.id}
+                onView={() => choose(c)}
+                onProfile={() => void submit('profile', c)}
+                active={active?.id === c.id}
+                duplicate={() => copy(c)}
+              />
+            ))}
+            {!rows.length && (
+              <p className="empty-result">
+                {!listing
+                  ? 'Загружаем библиотеку'
+                  : q
+                    ? 'Ничего не найдено'
+                    : running
+                      ? 'Создаём первую запись'
+                      : 'Для начала импортируйте архив или папку записи'}
+              </p>
+            )}
+          </div>
+        </>
+      ) : view === 'profile' && selected ? (
+        <div className="d-body lib-profile">
+          <div className="row between">
+            <h3>{selected.title}</h3>
+            <button className="action quiet" onClick={() => copy(selected)} disabled={!!busy}>
+              <BookCopy size={15} />
+              Взять за основу
+            </button>
+          </div>
+          <p className="subtext">
+            {selected.version} · {landLabels[selected.land]} · {fmt(selected.scale, 4)} км/пкс
+          </p>
+          <div className="lib-files mono">
+            {[selected.source, selected.game, ...selected.mods].map((x, i) => (
+              <div key={i}>{x}</div>
+            ))}
+          </div>
+          <div className="lib-verify">
+            <button className="action" disabled={!!busy} onClick={() => void submit('verify')}>
+              <FileSearch size={15} />
+              Сверить с установкой
+            </button>
+            {check === 'match' ? (
+              <span className="mint">Игровые файлы совпадают</span>
+            ) : check === 'changed' ? (
+              <span className="lib-alert">Установка изменилась. Плеер использует сохранённый профиль.</span>
+            ) : (
+              <span className="subtext">Проверка не меняет реплей</span>
+            )}
+          </div>
+          {rules && <FileInfo data={rules} />}
+        </div>
+      ) : (
+        <div className="d-body lib-form">
+          <fieldset disabled={!!busy}>
+            <label>
+              Архив записи или папка с сейвами
+              <input
+                placeholder="/путь/к/saves.tar.zst"
+                value={form.source}
+                onChange={(e) => patch({ source: e.target.value })}
+              />
+            </label>
+            <p className="subtext">
+              Локальный путь · tar.zst, tar.xz, ZIP, .hoi4 или каталог. Соседний SHA256SUMS проверяется для
+              saves.tar.zst.
+            </p>
+            <label>
+              Название партии
+              <input
+                value={form.title}
+                onChange={(e) => patch({ title: e.target.value })}
+                placeholder="По умолчанию из имени архива"
+                maxLength={96}
+              />
+            </label>
+            <div className="row between lib-heading">
+              <h3>Установка игры</h3>
+              <select
+                aria-label="Скопировать настройки"
+                value=""
+                onChange={(e) => {
+                  const [src, i] = e.target.value.split('/')
+                  patch(config(src === 'p' ? presets[+i] : current[+i]))
+                }}
+              >
+                <option value="" disabled>
+                  Загрузить профиль
+                </option>
+                {presets.map((p, i) => (
+                  <option key={p.name} value={'p/' + i}>
+                    {p.name}
+                  </option>
+                ))}
+                {current.map((c, i) => (
+                  <option key={c.id} value={'c/' + i}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label>
+              Каталог ванильной игры
+              <input
+                value={form.game}
+                onChange={(e) => patch({ game: e.target.value })}
+                placeholder="…/steamapps/common/Hearts of Iron IV"
+              />
+            </label>
+            <Workshop form={form} patch={patch} />
+            <RulesInputs form={form} patch={patch} />
+            <details className="lib-presets">
+              <summary>
+                Сохранить профиль для других партий <ChevronDown size={14} />
+              </summary>
+              <p className="subtext">
+                Пути, порядок модов и правила для фронтов сохраняются в этом браузере.
+              </p>
+              <div className="row">
+                <input
+                  placeholder="Название профиля"
+                  value={presetName}
+                  onChange={(e) => enter(e.target.value)}
+                  maxLength={96}
+                />
+                <button className="action quiet" disabled={!presetName.trim() || disabled} onClick={save}>
+                  <Save size={15} />
+                  {presets.some((p) => p.name === presetName.trim()) ? 'Обновить' : 'Сохранить'}
+                </button>
+              </div>
+              {presets.map((p) => (
+                <div key={p.name} className="row between">
+                  <button className="icon-link" onClick={() => patch(config(p))}>
+                    {p.name}
+                  </button>
+                  <Button
+                    tip="Убрать из сохранённых профилей"
+                    icon={Trash2}
+                    onClick={() => keep(presets.filter((x) => x !== p))}
+                  />
+                </div>
+              ))}
+            </details>
+          </fieldset>
+          {rules && (
+            <>
+              <div className="row lib-heading">
+                <BadgeCheck className="mint" size={18} />
+                <h3>Прочитанные файлы</h3>
+              </div>
+              <FileInfo data={rules} />
+            </>
+          )}
+        </div>
+      )}
+      {error && (
+        <p className="lib-error" role="alert">
+          {error}
+        </p>
+      )}
+      {busy && (
+        <div className="lib-busy row" role="status">
+          <LoaderCircle size={16} className="spin" />
+          {busy === 'import' ? 'Запускаем импорт' : 'Читаем игровые файлы'}
+        </div>
+      )}
+      {view === 'import' ? (
+        <footer className="row between">
+          <button className="action quiet" disabled={disabled} onClick={() => void submit('preview')}>
+            <FileSearch size={15} />
+            {rules ? 'Перечитать профиль' : 'Проверить профиль'}
+          </button>
+          <button
+            className="action primary"
+            disabled={running || disabled || !form.source.trim()}
+            onClick={() => void submit('import')}
+          >
+            {running ? 'Идёт импорт' : 'Импортировать'}
+            <ArrowRight size={15} />
+          </button>
+        </footer>
+      ) : (
+        <footer>Данные хранятся на этом компьютере. Сохранённый профиль остаётся привязан к партии.</footer>
+      )}
+    </Dialog>
+  )
+}
