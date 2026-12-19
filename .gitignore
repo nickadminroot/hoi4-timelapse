@@ -1,0 +1,10 @@
+/build*/
+/parser/build*/
+*.hoi4
+*.tar.zst
+*.tar.xz
+*.zip
+*.db
+*.db-*
+*.sqlite*
+__pycache__/
