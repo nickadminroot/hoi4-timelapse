@@ -1,0 +1,766 @@
+#include "binary.hpp"
+#include "hoi4.hpp"
+#include "keys.hpp"
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+namespace hoi4 {
+Names load_tokens(const Path &file) {
+  std::ifstream stream(file);
+  Names names;
+  string s;
+  int n;
+  while (stream >> n && getline(stream, s)) {
+    if (!s.empty() && s.back() == '\r')
+      s.pop_back();
+    if (n < 0 || n > 65535 || s.size() < 2 || s.front() != '\t' ||
+        !names.emplace(n, s.substr(1)).second)
+      throw std::runtime_error("Invalid dictionary row for " +
+                               std::to_string(n));
+  }
+  if (stream.is_open() && !stream.eof())
+    throw std::runtime_error("Invalid dictionary");
+  if (names.empty())
+    throw std::runtime_error("Missing dictionary: " + file.string());
+  return names;
+}
+string game_date(int hours) {
+  if (hours <= 0)
+    throw std::runtime_error("Invalid game clock");
+  int days = hours / 24, year = days / 365 - 5000, day = days % 365, month = 1;
+  for (int len : {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}) {
+    if (day < len)
+      break;
+    day -= len;
+    ++month;
+  }
+  char buf[40];
+  snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:00", year, month, day + 1,
+           hours % 24);
+  return buf;
+}
+string Country::side(const string &tag) const {
+  return faction ? "F:" + std::to_string(faction) : tag;
+}
+namespace {
+struct Decoder {
+  Reader r;
+  const Names &names;
+  Frame frame;
+  Decoder(View bytes, const Names &n) : r(bytes), names(n) {}
+  string label(Token v) {
+    if (v.text())
+      return string(v.str());
+    auto i = names.find(v.code);
+    return i == names.end() ? v.raw() : i->second;
+  }
+  int id(Token v) {
+    if (!v.object())
+      return v.num();
+    int n = 0;
+    r.each([&](Token k, Token x) {
+      if (k.code == key::id)
+        n = x.num();
+    });
+    return n;
+  }
+  void models() {
+    r.each([&](Token k, Token v) {
+      if (!v.object())
+        return;
+      Model m;
+      m.type = label(k);
+      r.each([&](Token a, Token b) {
+        switch (a.code) {
+        case key::id:
+          m.id = id(b);
+          break;
+        case key::parent_id:
+          m.parent = id(b);
+          break;
+        case key::name:
+          m.name = label(b);
+          break;
+        case key::creator:
+          m.creator = b.str();
+          break;
+        case key::modules:
+          r.each([&](Token slot, Token module) {
+            m.modules.emplace_back(label(slot), label(module));
+          });
+          break;
+        }
+      });
+      if (m.id)
+        frame.models.push_back(std::move(m));
+    });
+  }
+  void templates() {
+    r.each([&](Token k, Token) {
+      if (k.code != key::division_template)
+        return;
+      Template t;
+      r.each([&](Token a, Token b) {
+        switch (a.code) {
+        case key::id:
+          t.id = id(b);
+          break;
+        case key::name:
+          t.name = label(b);
+          break;
+        case key::country:
+          t.country = b.str();
+          break;
+        case key::division_names_group:
+          t.name_group = label(b);
+          break;
+        case key::regiments:
+        case key::support:
+          r.each([&](Token battalion, Token) {
+            t.battalions.emplace_back(
+                a.code == key::support ? "support" : "line", label(battalion));
+          });
+          break;
+        }
+      });
+      frame.templates.push_back(std::move(t));
+    });
+  }
+  void faction() {
+    Faction f;
+    r.each([&](Token k, Token v) {
+      switch (k.code) {
+      case key::id:
+        f.id = id(v);
+        break;
+      case key::icon:
+        f.icon = label(v);
+        break;
+      case key::faction_template:
+        if (f.name.empty())
+          f.name = label(v);
+        break;
+      case key::name:
+        f.name = label(v);
+        break;
+      case key::color:
+        r.each([&](Token, Token c) {
+          f.rgb = ((f.rgb & 65535) << 8) | (c.num() & 255);
+        });
+        break;
+      case key::members:
+        r.each([&](Token, Token tag) { f.members.emplace_back(tag.str()); });
+        break;
+      }
+    });
+    frame.factions.push_back(std::move(f));
+  }
+  void war() {
+    War w;
+    r.each([&](Token k, Token v) {
+      switch (k.code) {
+      case key::first:
+        w.a = v.str();
+        break;
+      case key::second:
+        w.b = v.str();
+        break;
+      case key::start_date:
+        w.start = v.num();
+        break;
+      case key::first_casualties:
+        w.losses_a = v.num();
+        break;
+      case key::second_casualties:
+        w.losses_b = v.num();
+        break;
+      case key::first_unknown_casualties:
+        w.unknown_a = v.num();
+        break;
+      case key::second_unknown_casualties:
+        w.unknown_b = v.num();
+        break;
+      case key::first_was_instigator:
+        w.a_started = v.num();
+        break;
+      }
+    });
+    if (w.a.empty() || w.b.empty())
+      r.fail("Incomplete war relation");
+    frame.wars.push_back(std::move(w));
+  }
+  void diplomacy() {
+    r.each([&](Token k, Token) {
+      if (k.code == key::active_relations)
+        r.each([&](Token, Token v) {
+          if (v.object())
+            r.each([&](Token a, Token) {
+              if (a.code == key::war_relation)
+                war();
+            });
+        });
+    });
+  }
+  void stock(Unit &u) {
+    r.each([&](Token k, Token) {
+      if (k.code != key::equipment)
+        return;
+      Stock item;
+      r.each([&](Token a, Token b) {
+        if (a.code == key::id)
+          item.model = id(b);
+        if (a.code == key::amount)
+          item.amount = b.num();
+      });
+      u.stock.push_back(item);
+    });
+  }
+  void personnel(Unit &u) {
+    map<string, Personnel> by_tag;
+    r.each([&](Token k, Token) {
+      if (k.code != key::army_manpower_value &&
+          k.code != key::army_manpower_need)
+        return;
+      r.each([&](Token a, Token) {
+        if (a.code != key::value)
+          return;
+        string tag;
+        int n = 0;
+        r.each([&](Token b, Token v) {
+          if (b.code == key::tag)
+            tag = v.str();
+          if (b.code == key::value)
+            n = v.num();
+        });
+        auto &src = by_tag[tag];
+        src.tag = tag;
+        if (k.code == key::army_manpower_value)
+          src.actual += n;
+        else
+          src.required += n;
+      });
+    });
+    for (auto &[tag, src] : by_tag) {
+      u.people += src.actual;
+      u.required += src.required;
+      u.sources.push_back(src);
+    }
+  }
+  void unit(Unit &u) {
+    r.each([&](Token k, Token v) {
+      switch (k.code) {
+      case key::id:
+        u.id = id(v);
+        break;
+      case key::logical_country:
+      case key::tag:
+        u.logical = v.str();
+        break;
+      case key::location:
+        u.province = v.num();
+        break;
+      case key::division_template_id:
+        u.design = id(v);
+        break;
+      case key::name:
+        u.name = label(v);
+        break;
+      case key::division_name:
+        r.each([&](Token a, Token b) {
+          if (a.code == key::name || a.code == key::override)
+            u.name = label(b);
+          if (a.code == key::name_order)
+            u.name_order = b.num();
+          if (a.code == key::type)
+            u.name_type = b.num();
+        });
+        break;
+      case key::strength:
+        u.strength = v.num();
+        break;
+      case key::organisation:
+        u.organisation = v.num();
+        break;
+      case key::fuel:
+        u.fuel = v.num();
+        break;
+      case key::experience:
+        u.experience = v.num();
+        break;
+      case key::army_manpower:
+        personnel(u);
+        break;
+      case key::equipment:
+        stock(u);
+        break;
+      case key::count:
+        u.capacity = v.num();
+        break;
+      case key::manpower:
+        u.people = v.num();
+        break;
+      case key::transferring_to:
+        u.transfer = v.num();
+        break;
+      case key::deployment:
+        u.deployment = v.num();
+        break;
+      }
+    });
+    if (!u.id)
+      r.fail("Unit without ID");
+  }
+  void buildings(vector<Building> &list) {
+    r.each([&](Token k, Token v) {
+      if (!v.object())
+        return;
+      auto &b = list.emplace_back();
+      b.type = label(k);
+      r.each([&](Token field, Token val) {
+        if (field.code == key::level)
+          b.level = val.num();
+        if (field.code == key::healthy_levels)
+          b.healthy = val.num();
+        if (field.code == key::partial_health)
+          b.partial = val.num();
+      });
+    });
+  }
+  void production_line(Industry &ind, char kind) {
+    auto &line = ind.lines.emplace_back();
+    line.kind = kind;
+    r.each([&](Token k, Token v) {
+      switch (k.code) {
+      case key::id:
+        line.id = id(v);
+        break;
+      case key::priority:
+        line.priority = v.num();
+        break;
+      case key::equipment_variant_index:
+        line.model = id(v);
+        break;
+      case key::industrial_manufacturer:
+        line.manufacturer = id(v);
+        break;
+      case key::active_factories:
+        line.active = v.num();
+        break;
+      case key::requested_factories:
+        line.requested = v.num();
+        break;
+      case key::queued_factories:
+        line.queued = v.num();
+        break;
+      case key::amount:
+        line.amount = v.num();
+        break;
+      case key::speed:
+        line.speed = v.num();
+        break;
+      case key::produced:
+        line.progress = v.num();
+        break;
+      case key::cost:
+        line.cost = v.num();
+        break;
+      case key::to_repair:
+        line.repair = v.num();
+        break;
+      case key::conversion:
+        line.conversion = v.num();
+        break;
+      case key::allied_build:
+        line.allied = v.num();
+        break;
+      case key::building:
+        r.each([&](Token a, Token b) {
+          if (a.code == key::faction_template)
+            line.building = label(b);
+          if (a.code == key::location)
+            line.location = b.num();
+        });
+        break;
+      case key::rail_way:
+        line.building = "rail_way";
+        break;
+      case key::factory_efficiencies:
+        if (kind == 'M')
+          r.each([&](Token, Token b) { line.efficiency.push_back(b.num()); });
+        break;
+      case key::resources:
+        r.each([&](Token, Token resource) {
+          if (!resource.object())
+            return;
+          Input input;
+          r.each([&](Token a, Token b) {
+            if (a.code == key::resource)
+              input.resource = label(b);
+            if (a.code == key::amount)
+              input.amount = b.num();
+            if (a.code == key::need)
+              input.need = b.num();
+          });
+          if (!input.resource.empty())
+            line.inputs.push_back(std::move(input));
+        });
+        break;
+      }
+    });
+    if (line.active < 0 || !line.id)
+      r.fail("Invalid production line");
+    if (line.efficiency.size() > size_t(line.active))
+      line.efficiency.resize(line.active);
+  }
+  void production(Industry &ind) {
+    r.each([&](Token k, Token) {
+      if (k.code == key::cic_bank)
+        r.each([&](Token a, Token b) {
+          if (a.code == key::value)
+            ind.bank = b.num();
+        });
+      if (k.code == key::production_licenses)
+        r.each([&](Token a, Token) {
+          if (a.code != key::owned_license)
+            return;
+          auto &x = ind.licenses.emplace_back();
+          r.each([&](Token k, Token v) {
+            switch (k.code) {
+            case key::owner:
+              x.owner = v.str();
+              break;
+            case key::giver:
+              x.giver = v.str();
+              break;
+            case key::equipment:
+              x.model = id(v);
+              break;
+            case key::required_cic:
+              x.required = v.num();
+              break;
+            case key::lended_cic:
+              x.lent = v.num();
+              break;
+            case key::start_date:
+              x.start = v.num();
+              break;
+            }
+          });
+        });
+      if (k.code == key::military_lines)
+        production_line(ind, 'M');
+      if (k.code == key::naval_lines)
+        production_line(ind, 'N');
+      if (k.code == key::general_lines)
+        r.each([&](Token a, Token v) {
+          if (v.object() &&
+              (a.code == key::building || a.code == key::rail_way))
+            production_line(ind, 'C');
+        });
+    });
+  }
+  void resources(Industry &ind) {
+    r.each([&](Token k, Token) {
+      if (k.code != key::trade_export)
+        return;
+      auto &trade = ind.exports.emplace_back();
+      r.each([&](Token a, Token b) {
+        switch (a.code) {
+        case key::id:
+          trade.id = id(b);
+          break;
+        case key::country:
+          trade.buyer = b.str();
+          break;
+        case key::receiver:
+          trade.receiver = b.str();
+          break;
+        case key::resource:
+          trade.resource = label(b);
+          break;
+        case key::delivered:
+          trade.delivered = b.num();
+          break;
+        case key::efficiency:
+          trade.efficiency = b.num();
+          break;
+        case key::efficiency_due_to_lost_convoys:
+          trade.convoy_efficiency = b.num();
+          break;
+        case key::required_cic:
+          trade.required = b.num();
+          break;
+        case key::lended_cic:
+          trade.lent = b.num();
+          break;
+        case key::start_date:
+          trade.start = b.num();
+          break;
+        }
+      });
+    });
+  }
+  void reports(Report &report) {
+    r.each([&](Token k, Token v) {
+      if (k.code == key::date)
+        report.date = v.num();
+      if (k.code == key::days)
+        report.days = v.num();
+      if (k.code == key::index)
+        report.index = v.num();
+      if (k.code == key::equipment_production || k.code == key::construction) {
+        auto &items =
+            k.code == key::construction ? report.construction : report.output;
+        r.each([&](Token a, Token b) {
+          if (auto value = b.num())
+            items.emplace_back(label(a), value);
+        });
+      }
+    });
+  }
+  void country(string tag) {
+    auto &c = frame.countries[tag];
+    r.each([&](Token a, Token b) {
+      switch (a.code) {
+      case key::buildings:
+        buildings(c.industry.offsite);
+        break;
+      case key::production:
+        production(c.industry);
+        break;
+      case key::resources:
+        resources(c.industry);
+        break;
+      case key::country_reports:
+        reports(c.industry.report);
+        frame.navy.countries[tag].set_report(c.industry.report);
+        break;
+      case key::original_tag:
+        c.original = b.str();
+        break;
+      case key::cosmetic_tag:
+        c.cosmetic = b.str();
+        break;
+      case key::capital:
+        c.capital = b.num();
+        break;
+      case key::diplomacy:
+        diplomacy();
+        break;
+      case key::units:
+        r.each([&](Token k, Token) {
+          if (k.code == key::division) {
+            auto &u = frame.units.emplace_back();
+            u.country = tag;
+            unit(u);
+          } else if (k.code == key::fleet)
+            read_fleet(r, tag, frame.navy, names);
+        });
+        break;
+      default:
+        read_navy_field(r, a, b, tag, frame.navy, names);
+      }
+    });
+  }
+  void air() {
+    r.each([&](Token k, Token) {
+      if (k.code == key::air_base) {
+        Base b;
+        r.each([&](Token a, Token v) {
+          switch (a.code) {
+          case key::id:
+            b.id = id(v);
+            break;
+          case key::carrier:
+            b.carrier = id(v);
+            break;
+          case key::state:
+            b.state = v.num();
+            break;
+          case key::capacity:
+            b.capacity = v.num();
+            break;
+          }
+        });
+        frame.bases[b.id] = b;
+      } else if (k.text())
+        r.each([&](Token a, Token) {
+          if (a.code != key::air_wing_pool)
+            return;
+          int base = 0, pool = 0;
+          string role;
+          size_t start = frame.units.size();
+          r.each([&](Token b, Token v) {
+            switch (b.code) {
+            case key::id:
+              pool = id(v);
+              break;
+            case key::definition:
+              role = label(v);
+              break;
+            case key::air_base:
+              base = id(v);
+              break;
+            case key::air_wings: {
+              auto &u = frame.units.emplace_back();
+              u.kind = 'W';
+              u.country = k.str();
+              unit(u);
+              break;
+            }
+            }
+          });
+          for (size_t i = start; i < frame.units.size(); ++i) {
+            auto &u = frame.units[i];
+            u.role = role;
+            u.base = base;
+            u.pool = pool;
+          }
+        });
+    });
+  }
+  void market() {
+    r.each([&](Token k, Token) {
+      if (k.code != key::contracts)
+        return;
+      r.each([&](Token a, Token) {
+        if (a.code != key::purchase_contract)
+          return;
+        auto &x = frame.purchases.emplace_back();
+        r.each([&](Token key, Token val) {
+          switch (key.code) {
+          case key::id:
+            x.id = id(val);
+            break;
+          case key::days:
+            x.days = val.num();
+            break;
+          case key::contract_definition:
+            r.each([&](Token k, Token) {
+              if (k.code != key::contract_draft)
+                return;
+              r.each([&](Token k, Token v) {
+                if (k.code == key::buyer)
+                  x.buyer = v.str();
+                if (k.code == key::seller)
+                  x.seller = v.str();
+                if (k.code == key::speed)
+                  x.speed = v.num();
+              });
+            });
+            break;
+          case key::contract_delivery_state:
+            r.each([&](Token k, Token v) {
+              if (k.code == key::factory_cic_progress)
+                x.progress = v.num();
+              if (k.code == key::equipment_transfer_progress)
+                x.transfer = v.num();
+              if (k.code == key::collected)
+                x.collected = v.num();
+            });
+            break;
+          case key::contract_meta:
+            r.each([&](Token k, Token v) {
+              if (k.code == key::cic)
+                x.cic = v.num();
+              if (k.code == key::completed)
+                x.completed = v.num();
+            });
+            break;
+          }
+        });
+      });
+    });
+  }
+  Frame parse() {
+    r.each(
+        [&](Token k, Token v) {
+          switch (k.code) {
+          case key::date:
+            frame.date = v.num();
+            break;
+          case key::version:
+            frame.version = v.str();
+            break;
+          case key::game_unique_id:
+            frame.game_id = v.str();
+            break;
+          case key::checksum:
+            frame.checksum = v.str();
+            break;
+          case key::save_version:
+            frame.save_version = v.num();
+            break;
+          case key::player:
+            frame.player = v.str();
+            break;
+          case key::provinces:
+            r.each([&](Token p, Token) {
+              int province = p.text() ? std::stoi(p.raw()) : p.num();
+              frame.province_ids.push_back(province);
+              r.each([&](Token a, Token b) {
+                if (a.code == key::controller)
+                  frame.overrides[province] = b.str();
+              });
+            });
+            break;
+          case key::states:
+            r.each([&](Token s, Token) {
+              auto &state = frame.states[s.num()];
+              r.each([&](Token a, Token b) {
+                if (a.code == key::buildings)
+                  buildings(state.buildings);
+                if (a.code == key::owner)
+                  state.owner = b.str();
+                if (a.code == key::controller)
+                  state.controller = b.str();
+              });
+            });
+            break;
+          case key::equipments:
+            models();
+            break;
+          case key::division_templates:
+            templates();
+            break;
+          case key::faction:
+            faction();
+            break;
+          case key::countries:
+            r.each([&](Token tag, Token) { country(string(tag.str())); });
+            break;
+          case key::equipment_market:
+            market();
+            break;
+          case key::strategic_air:
+            air();
+            break;
+          default:
+            if (!read_losses(r, k, v, frame.losses))
+              read_navy_root_field(r, k, v, frame.navy, names);
+          }
+        },
+        true);
+    if (!frame.date || frame.countries.empty() || frame.states.empty() ||
+        frame.checksum.empty())
+      r.fail("Incomplete or unsupported save");
+    if (!std::is_sorted(frame.province_ids.begin(), frame.province_ids.end()))
+      std::sort(frame.province_ids.begin(), frame.province_ids.end());
+    for (auto &f : frame.factions)
+      for (auto &tag : f.members)
+        frame.countries.at(tag).faction = f.id;
+    for (auto &w : frame.wars)
+      frame.countries.at(w.a).fighting = frame.countries.at(w.b).fighting =
+          true;
+    for (auto &[i, b] : frame.bases)
+      if (b.carrier && frame.navy.ship_position.contains(b.carrier))
+        b.province = frame.navy.ship_position.at(b.carrier);
+    summarize(frame);
+    return std::move(frame);
+  }
+};
+} // namespace
+Frame parse_save(View bytes, const Names &names) {
+  return Decoder(bytes, names).parse();
+}
+} // namespace hoi4

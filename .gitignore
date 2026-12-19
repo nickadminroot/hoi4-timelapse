@@ -8,3 +8,4 @@
 *.db-*
 *.sqlite*
 __pycache__/
+*.csv.gz

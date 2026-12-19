@@ -1,0 +1,2 @@
+#pragma once
+namespace hoi4 {inline constexpr char schema[]=R"sql(@SCHEMA@)sql";}
