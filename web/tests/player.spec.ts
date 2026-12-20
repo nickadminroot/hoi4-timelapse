@@ -200,6 +200,10 @@ test('click a pocket on the map at an intermediate date, rewind and inspect the 
   page: p,
 }) => {
   await expect(p.locator('.b-heading')).toContainText('Восточный фронт')
+  await p.mouse.move(672, 410)
+  await expect(p.locator('.map-hint .event-parties')).toContainText('СССР')
+  await expect(p.locator('.map-hint .event-parties .flag')).toHaveCount(1)
+  await expect(p.locator('.map-hint .event-detail')).toContainText('9 див.')
   await p.mouse.click(672, 410)
   const current = p.locator('.chronicle-entry.on')
   await expect(current).toContainText('Станиславов')
@@ -270,4 +274,111 @@ test('last save during combat shows observed losses without fabricating an outco
   await expect(row.locator('.episode-ends button').last()).toContainText('Последний снимок')
   await expect(row.locator('.episode-result')).toHaveCount(0)
   await expect(row.locator('.episode-counts b')).toHaveText(['33 : 11', '46 ч', '0 : 6'])
+})
+
+// Compare only the transparent annotation canvas, excluding buttons, toasts,
+// the clock and the lighting in the terrain shader.
+async function annotations(p: Page) {
+  return p.locator('.world canvas[aria-label]').evaluate(async (canvas: HTMLCanvasElement) => {
+    await document.fonts.ready
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+    return pixels.reduce((hash, x) => Math.imul(hash ^ x, 16777619), 2166136261)
+  })
+}
+
+test('province divisions are off by default and only appear at close zoom', async ({ page: p }) => {
+  const army = p.locator('.maptools .layer').first()
+  for (const zoom of [5.99, 6.132]) {
+    await p.goto('about:blank')
+    await p.goto(`${base}/#id=1936-1941&frame=52&sel=p-9294&x=2978.8&y=504.8&z=${zoom}&lens=political`)
+    await frame(p, 52)
+    await expect(p.locator('.zoom-level')).toHaveText(zoom >= 6 ? '6,13×' : '5,99×')
+    await expect(army).toHaveAttribute('aria-pressed', 'false')
+    const empty = await annotations(p)
+    await army.click()
+    await expect(army).toHaveAttribute('aria-pressed', 'true')
+    expect((await annotations(p)) !== empty).toBe(zoom >= 6)
+    await army.click()
+    expect(await annotations(p)).toEqual(empty)
+  }
+})
+
+test('configure independent front labels in both styles and restore them from the URL', async ({
+  page: p,
+}) => {
+  const layers = button(p, 'Настроить слои'),
+    check = (name: string) => p.getByRole('checkbox', { name, exact: true })
+  await layers.click()
+  await expect(check('Дивизии')).not.toBeChecked()
+  await expect(check('Силы сторон')).toBeChecked()
+  await check('Линии фронта').uncheck()
+  await check('Авиация').uncheck()
+  await button(p, 'Настроить подписи').click()
+  await button(p, 'Оснащение').click()
+  await p.getByLabel('Число на фронте').selectOption('soldiers')
+  await button(p, 'Убрать · Грузовики').click()
+  await p.getByLabel('Дополнительный показатель 3').selectOption('fighters')
+  await button(p, 'Выбранный').click()
+  await p.locator('.stat-segments button').filter({ hasText: 'Кратко' }).click()
+  await expect(p).toHaveURL(/fronts=selected/)
+  await expect(p).toHaveURL(/compact=1/)
+  await layers.click()
+  await p.keyboard.press('t')
+  await expect(p.locator('.world')).toHaveClass(/ispaper/)
+  await p.reload()
+  await frame(p, 841)
+  await layers.click()
+  await expect(check('Линии фронта')).not.toBeChecked()
+  await expect(check('Силы сторон')).toBeChecked()
+  await expect(check('Авиация')).not.toBeChecked()
+  await button(p, 'Настроить подписи').click()
+  await expect(p.getByLabel('Дополнительный показатель 1')).toHaveValue('field_support')
+  await expect(p.getByLabel('Дополнительный показатель 2')).toHaveValue('field_mechanized')
+  await expect(p.getByLabel('Дополнительный показатель 3')).toHaveValue('fighters')
+  await expect(button(p, 'Выбранный')).toHaveAttribute('aria-pressed', 'true')
+  await button(p, 'Подписи фронтов').click()
+  for (const theme of ['Хроника', 'Неон']) {
+    await expect(button(p, theme)).toHaveAttribute('aria-pressed', 'true')
+    const labeled = await annotations(p)
+    await check('Дивизии').check()
+    expect(await annotations(p)).toEqual(labeled)
+    await check('Силы сторон').uncheck()
+    expect(await annotations(p)).not.toEqual(labeled)
+    await check('Дивизии').uncheck()
+    await check('Силы сторон').check()
+    if (theme === 'Хроника') {
+      await layers.click()
+      await p.keyboard.press('t')
+      await layers.click()
+    }
+  }
+  await button(p, 'Настроить подписи').click()
+  await button(p, 'Только главное').click()
+  await expect(p).toHaveURL(/extra=-/)
+  await p.reload()
+  await frame(p, 841)
+  await layers.click()
+  await button(p, 'Настроить подписи').click()
+  await expect(p.locator('.stat-extras select')).toHaveCount(1)
+  await expect(p.locator('.stat-extras select')).toHaveValue('')
+  await button(p, 'Сбросить').click()
+  await expect(p.locator('.stat-extras select')).toHaveCount(3)
+  await button(p, 'Подписи фронтов').click()
+  await expect(check('Линии фронта')).not.toBeChecked()
+})
+
+test('North Sea callout keeps the flags and ship totals in the same order', async ({ page: p }) => {
+  await p.goto('about:blank')
+  await p.goto(`${base}/#id=1936-1941&frame=231&x=2891&y=422&z=2`)
+  await frame(p, 231)
+  const map = (await p.locator('.world canvas[aria-label]').boundingBox())!
+  for (const style of ['Неон', 'Хроника']) {
+    await button(p, style).click()
+    await p.mouse.move(map.x + map.width / 2, map.y + map.height / 2)
+    const hint = p.locator('.map-hint')
+    await expect(hint.locator('.event-parties .flag')).toHaveCount(2)
+    await expect(hint.locator('.event-parties .actor')).toHaveText(['Германия', 'Великобритания'])
+    await expect(hint.locator('.event-detail')).toHaveText('26 : 10 кораблей · потери 2 : 0')
+  }
 })

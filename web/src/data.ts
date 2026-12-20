@@ -235,12 +235,16 @@ export type Options = {
   borders: boolean
   grid: boolean
   filter: string
+  strength: boolean
   counter: string
+  extra: string[]
+  compact: boolean
+  frontScope: 'all' | 'major' | 'selected'
 }
 export const DEFAULT_OPTIONS: Options = {
   theme: 'neon',
   lens: 'fronts',
-  army: true,
+  army: false,
   garrisons: true,
   air: true,
   fleet: true,
@@ -252,7 +256,11 @@ export const DEFAULT_OPTIONS: Options = {
   borders: true,
   grid: true,
   filter: '',
-  counter: '',
+  strength: true,
+  counter: 'soldiers',
+  extra: ['tanks', 'field_artillery', 'planes'],
+  compact: false,
+  frontScope: 'all',
 }
 export type Selection =
   | { kind: 'front'; track: number }

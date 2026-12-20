@@ -245,9 +245,8 @@
 .d-book small {
   color: var(--muted);
 }
-.settings .checkgrid {
-  margin-top: 16px;
-  padding: 0;
+.settings .map-layers {
+  margin-top: 14px;
 }
 .settings .theme {
   position: static;
@@ -351,9 +350,6 @@
   }
   .d-tabs .switcher button {
     padding: 0 8px;
-  }
-  .settings .checkgrid {
-    grid-template-columns: 1fr;
   }
   .d-finder button small {
     max-width: 34%;

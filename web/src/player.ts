@@ -17,6 +17,7 @@ import {
 import type { Camera, Dict, Front, Lens, Moment, Options, Selection } from './data'
 import type { Path } from './overlay'
 import { lenses } from './style'
+import { counterOptions } from './frontStats'
 import { episodeKey, present, site } from './episodes'
 import type { Occurrence } from './data'
 
@@ -27,29 +28,6 @@ export type Board = 'detail' | 'fronts' | 'actors' | 'garrisons'
 export type Target = { cam: Camera } | Selection | { kind: 'home' | 'world' | 'in' | 'out' | 'route' }
 export type Subject = Extract<Selection, { kind: 'front' | 'garrison' }> | { kind: 'world'; codes: string[] }
 export type Bookmark = { frame: number; note: string; sel: Selection; camera?: Camera }
-export const landCounters = [
-  'soldiers',
-  'divisions',
-  'tanks',
-  'light_tanks',
-  'medium_tanks',
-  'heavy_tanks',
-  'field_artillery',
-  'field_guns',
-  'field_spg',
-  'field_rockets',
-]
-export const airCounters = [
-  'planes',
-  'fighters',
-  'cas',
-  'bombers',
-  'tac_bombers',
-  'nav_bombers',
-  'strat_bombers',
-]
-export const counterKey = (o: Options) =>
-  o.counter && (airCounters.includes(o.counter) ? o.air : o.army) ? o.counter : o.army ? 'soldiers' : 'planes'
 export const layerKeys = [
   'army',
   'air',
@@ -62,6 +40,7 @@ export const layerKeys = [
   'grid',
   'borders',
   'episodes',
+  'strength',
 ] as const
 export const speeds = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 90, 180]
 export type WindowSize = 'all' | 'year' | 'quarter' | 'month' | 'week' | 'life'
@@ -223,12 +202,17 @@ export class Player {
         garrisons: false,
       }
     const flags = q.get('layers')
-    if (flags && /^[01]{10,11}$/.test(flags))
+    if (flags && /^[01]{10,12}$/.test(flags)) {
       layerKeys.forEach((k, i) => {
         if (flags[i] !== undefined) this.options[k] = flags[i] === '1'
       })
+      // Before the separate label switch the contact layer hid both lines and totals.
+      if (flags.length < 12) this.options.strength = this.options.contacts
+    }
     this.options.lens = oneOf(q.get('lens'), Object.keys(lenses) as Lens[], 'fronts')
-    this.options.counter = oneOf(q.get('counter'), [...landCounters, ...airCounters], '')
+    Object.assign(this.options, counterOptions(repo.series, q, DEFAULT_OPTIONS))
+    this.options.frontScope = oneOf(q.get('fronts'), ['all', 'major', 'selected'] as const, 'all')
+    this.options.compact = q.get('compact') === '1'
     const filter = q.get('filter')
     if (filter && repo.series.values[filter]) this.options.filter = filter
     this.speed = Number(q.get('speed'))
@@ -356,7 +340,11 @@ export class Player {
       sel: selectionKey(this.sel),
       lens: this.options.lens === 'fronts' ? '' : this.options.lens,
       filter: this.options.filter,
-      counter: this.options.counter,
+      counter: this.options.counter === DEFAULT_OPTIONS.counter ? '' : this.options.counter,
+      extra:
+        this.options.extra.join() === DEFAULT_OPTIONS.extra.join() ? '' : this.options.extra.join() || '-',
+      fronts: this.options.frontScope === 'all' ? '' : this.options.frontScope,
+      compact: this.options.compact ? '1' : '',
       speed: this.speed === 2 ? '' : this.speed,
       km: this.repo.radius === 1000 ? '' : this.repo.radius,
       x: cam && Math.round(cam.x * 10) / 10,
@@ -379,7 +367,8 @@ export class Player {
   }
   adjust(patch: Partial<Options>) {
     this.options = { ...this.options, ...patch }
-    this.persist()
+    clearTimeout(this.#sync)
+    saveParams(this.params())
     this.emit()
   }
   savedLayers: Partial<Options> = {}

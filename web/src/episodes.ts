@@ -1,3 +1,4 @@
+import type { Sign } from './symbols'
 import { clamp, fmt, type Occurrence, type Replay, type Moment } from './data'
 
 type Sample = { frame: number; province: number }
@@ -98,26 +99,39 @@ export function stage(r: Replay, m: Moment, e: Occurrence) {
   }
   const intro = ease((finished ? closing : age) / 12)
   const opacity = 1 - ease((closing - 32) / 28)
-  let title: string, detail: string
+  const timing = { province, next: b?.province ?? province, t: b ? m.t : 0, finished, opacity, intro }
+  const values: { sign: Sign; value: string }[] = []
   if (ep.type === 'pocket') {
-    const s = ep.samples[i],
-      party = e.members?.slice(0, 2).join(' + ')
-    title =
-      (party ? party + ' · ' : '') +
-      (finished ? results[ep.reason] : s.ring ? 'В окружении' : 'Отрезаны по суше')
-    detail = finished
-      ? ep.lost === ep.roster.length
-        ? `Уничтожено ≈${ep.lost} из ${ep.roster.length} див.`
-        : outcome(ep)
-      : `${s.count} див. · ${fmt(s.people)} чел.`
-  } else {
-    const s = ep.samples[i]
-    title = `${e.a}  ×  ${e.b} · ${finished ? 'Итог боя' : 'Морской бой'}`
-    detail = finished
-      ? outcome(ep)
-      : !s
-        ? 'Данные журнала потерь'
-        : `${forces(s.count)} кораблей` + (s.lost.some(Boolean) ? ` · потери ${navalLosses(s.lost)}` : '')
+    const sample = ep.samples[i]
+    const parties = [e.members?.length ? e.members : [e.a]]
+    const title = finished ? results[ep.reason] : sample.ring ? 'В окружении' : 'Отрезаны по суше'
+    const sign: Sign = finished ? 'division' : sample.ring ? 'ring' : 'isolated'
+    if (finished) {
+      if (ep.lost) values.push({ sign: 'lost', value: '≈' + fmt(ep.lost) })
+      if (ep.out) values.push({ sign: 'escaped', value: fmt(ep.out) })
+      if (ep.unknown) values.push({ sign: 'unknown', value: fmt(ep.unknown) })
+      if (!values.length) values.push({ sign: 'lost', value: '0' })
+    } else
+      values.push(
+        { sign: 'division', value: fmt(sample.count) },
+        { sign: 'soldier', value: fmt(sample.people) },
+      )
+    const detail = finished
+      ? outcome(ep) + ` · всего ${fmt(ep.roster.length)} див.`
+      : `${fmt(sample.count)} див. · ${fmt(sample.people)} чел.`
+    return { ...timing, parties, sign, title, detail, values }
   }
-  return { province, next: b?.province ?? province, t: b ? m.t : 0, finished, opacity, intro, title, detail }
+  const sample = ep.samples[i],
+    losses = finished || !sample ? ep.lost : sample.lost
+  if (!finished && sample) values.push({ sign: 'ship', value: forces(sample.count) })
+  if (finished || !sample || losses.some(Boolean))
+    values.push({ sign: 'sunk', value: `${losses[0]} : ${losses[1]}` + (losses[2] ? ` +${losses[2]}` : '') })
+  const title = finished ? 'Итог морского боя' : 'Морской бой'
+  const detail = finished
+    ? outcome(ep)
+    : !sample
+      ? 'Данные журнала потерь'
+      : `${forces(sample.count)} кораблей` + (losses.some(Boolean) ? ` · потери ${navalLosses(losses)}` : '')
+  const parties = [e.a, e.b].map((leader, j) => (ep.parties[j]?.length ? ep.parties[j] : [leader]))
+  return { ...timing, parties, sign: 'battle' as const, title, detail, values }
 }

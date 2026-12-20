@@ -24,7 +24,8 @@ import {
 import { dateLabel, faction, fmt, matches, norm, type Selection } from './data'
 import { Button, Actor, Field, short } from './common'
 import { actors, usePlayer, type Player } from './player'
-import { Layers, Theme } from './World'
+import { Theme } from './World'
+import { Layers } from './MapLayers'
 import { DownloadLink } from './Timeline'
 import { metric } from './metrics'
 import './dialogs.css'
@@ -607,6 +608,12 @@ function Help({ p }: { p: Player }) {
                 линии влияют на объединение. Порог площади в партии составляет {fmt(p.repo.c.pocketArea)} км²,
                 расстояния — {fmt(p.repo.c.pocketDistance)} км. Разверните «Участки линии» в сводке для
                 проверки решения.
+              </p>
+              <h3>Подписи на карте</h3>
+              <p>
+                В «Настроить слои» выберите «Настроить подписи». Главное число и вторая строка общие для обоих
+                стилей. «Силы сторон» скрывают подписи фронтов. «Дивизии» включают значки в провинциях от 6×.
+                Чтобы увидеть точные числа или узнать исход события, наведите курсор на подпись.
               </p>
               <h3>Дивизии и авиакрылья</h3>
               <p>

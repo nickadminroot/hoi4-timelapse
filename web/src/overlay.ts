@@ -1,21 +1,11 @@
 import { episodeLabels } from './episodeLabels'
 import { contacts } from './contacts'
 import { abbreviated, clamp, empty, equipment, fmt, lerp, mixTotals } from './data'
-import type {
-  Camera,
-  Counts,
-  Front,
-  Moment,
-  Occurrence,
-  Options,
-  Point,
-  Replay,
-  Selection,
-  Snapshot,
-} from './data'
+import type { Camera, Front, Moment, Occurrence, Options, Point, Replay, Selection, Snapshot } from './data'
 import { color, include, hex, pigment, tint } from './style'
 import { paperFronts, type Tilt } from './paper'
-import { airCounters, counterKey } from './player'
+import { stats, DIVISION_ZOOM, frontSize, showStrength, frontLenses, type Stat } from './frontStats'
+import { drawLine, statLine, type StatLine } from './statLine'
 import { worldX } from './renderer'
 import { signs, type Sign } from './symbols'
 
@@ -38,6 +28,7 @@ export type Mark = {
   type?: string
   tag?: string
   episode?: number
+  stats?: Stat[]
   tilt?: Tilt
 }
 // The screen-aligned bounds reject most collisions. Also project onto the
@@ -262,9 +253,23 @@ export class Overlay {
   marks: Mark[] = []
   #countryCache = new WeakMap<Snapshot, Map<string, number[]>>()
   #cities: Map<number, string> = new Map()
+  #flags = new Map<string, HTMLImageElement>()
+  flag(tag: string, s: Snapshot) {
+    const src = this.repo.flag(tag, s)
+    if (!src) return
+    let image = this.#flags.get(src)
+    if (!image) {
+      image = new Image()
+      this.#flags.set(src, image)
+      image.onload = this.repaint
+      image.src = src
+    }
+    if (image.complete && image.naturalWidth) return image
+  }
   constructor(
     readonly canvas: HTMLCanvasElement,
     readonly repo: Replay,
+    readonly repaint: () => void,
   ) {
     this.ctx = canvas.getContext('2d')!
     for (const [id, name] of Object.entries(repo.labels.cities)) this.#cities.set(+id, name)
@@ -292,12 +297,18 @@ export class Overlay {
       !this.marks.some((m) => overlaps(m, box, margin))
     )
   }
-  icon(name: Sign, x: number, y: number, size: number, ink: string) {
+  icon(name: Sign, x: number, y: number, size: number, ink: string, halo = 0, outline = '#251f18a8') {
     const c = this.ctx
     c.save()
     c.translate(x - size * 0.5, y - (size * 10) / 24)
     c.scale(size / 24, size / 24)
     c.fillStyle = ink
+    if (halo) {
+      c.lineWidth = (halo * 24) / size
+      c.lineJoin = 'round'
+      c.strokeStyle = outline
+      c.stroke(icons[name])
+    }
     c.fill(icons[name])
     c.restore()
   }
@@ -552,36 +563,15 @@ export class Overlay {
     }
     c.restore()
   }
-  plaque(
-    m: Mark,
-    n: Counts,
-    side: string,
-    caption: string,
-    large: boolean,
-    o: Options,
-    selected: boolean,
-    approx: boolean,
-  ) {
+  plaque(m: Mark, caption: string, main: StatLine, detail: StatLine | undefined, selected: boolean) {
     const { x, y, w, h } = m,
       c = this.ctx,
-      ink = color(this.repo, side),
+      ink = color(this.repo, m.tag!),
       left = x - w / 2,
       top = y - h / 2
-    const k = counterKey(o),
-      value = n[k] || 0,
-      sign: Sign = airCounters.includes(k)
-        ? 'plane'
-        : k === 'divisions'
-          ? 'division'
-          : k.includes('tank')
-            ? 'tank'
-            : k.startsWith('field_')
-              ? 'gun'
-              : 'soldier'
-    if (!large) {
+    if (!main.main) {
       this.panel(m, '#071624e8', ink + 'ab', 4)
-      this.icon(sign, left + 11, y, 12, ink)
-      this.text(trim(value), x + 6, y + 0.5, `700 14px ${digits}`, '#fbfcff')
+      drawLine(this, main, x, y, ink)
       return
     }
     c.save()
@@ -592,7 +582,7 @@ export class Overlay {
     c.restore()
     c.fillStyle = ink
     c.beginPath()
-    c.roundRect(left + 10.5, top + 12.5, 6, 6, 1)
+    c.roundRect(left + 10.5, top + 11.5, 6, 6, 1)
     c.fill()
     const family = `800 10.5px ${font}`
     c.font = family
@@ -608,73 +598,36 @@ export class Overlay {
     this.text(
       count === header.length ? header : header.slice(0, count) + '…',
       left + 22,
-      top + 15.5,
+      top + 14.5,
       family,
       ink,
       'left',
       0,
       1,
     )
-    const amount = value
-    const fs = h >= 84 ? 29 : 25
-    this.icon(sign, left + 19, top + 39, 20, ink)
-    this.text(
-      (approx ? '≈ ' : '') + fmt(amount),
-      left + 34,
-      top + 40,
-      `670 ${fs}px ${digits}`,
-      '#f5fbff',
-      'left',
-    )
-    const cells: [Sign, number][] = []
-    if (o.army) {
-      if (k !== 'soldiers') cells.push(['soldier', n.soldiers])
-      if (k !== 'tanks') cells.push(['tank', n.tanks])
-      if (k !== 'field_artillery') cells.push(['gun', n.field_artillery])
-      if (o.air && k !== 'planes') cells.push(['plane', n.planes])
-      if (cells.length > 3) cells.splice(sign === 'gun' ? 1 : 2, 1)
-    } else {
-      if (k !== 'planes') cells.push(['plane', n.planes])
-      cells.push(['division', n.wings])
-    }
-    let tx = left + 10
-    for (const [sign, v] of cells) {
-      this.icon(sign, tx + 7, top + h - 14, 15, ink)
-      this.text(
-        v >= 100000 ? trim(v) : fmt(v),
-        tx + 18,
-        top + h - 13.5,
-        `610 13px ${digits}`,
-        '#e0ebf4',
-        'left',
-      )
-      tx += (w - 14) / cells.length
-    }
+    drawLine(this, main, left + 10 + main.width / 2, top + 40, ink)
+    if (detail) drawLine(this, detail, left + 10 + detail.width / 2, top + h - 15, ink)
   }
   fronts(m: Moment, sel: Selection, o: Options) {
-    if (!o.contacts) return
+    if (!o.contacts && !showStrength(o, this.cam.scale)) return
     const { repo, cam } = this,
       l = m.left,
       r = m.right,
       paper = o.theme === 'paper'
-    const rows = [...l.data.fronts, ...r.data.fronts.filter((f) => !l.tracks.has(f.track))]
     const selected = (f: Front) => sel.kind === 'front' && sel.track === f.track
+    if (o.contacts) {
+      if (this.strokes?.left !== l || this.strokes.right !== r)
+        this.strokes = { left: l, right: r, lines: contacts(l.data.fronts, r.data.fronts) }
+      const { fixed, leaving, arriving } = this.strokes.lines
+      // Only the moving pieces hand off to the interpolated contour in WebGL.
+      for (const f of fixed) this.line(f, selected(f), 1, paper)
+      for (const f of leaving) this.line(f, selected(f), (1 - m.t) ** 2, paper)
+      if (m.t) for (const f of arriving) this.line(f, selected(f), m.t ** 2, paper)
+    }
+    if (!showStrength(o, cam.scale)) return
+    const rows = [...l.data.fronts, ...r.data.fronts.filter((f) => !l.tracks.has(f.track))]
     const score = (f: Front) => f.length + Number(selected(f)) * 20000
     rows.sort((a, b) => score(b) - score(a))
-    if (this.strokes?.left !== l || this.strokes.right !== r)
-      this.strokes = { left: l, right: r, lines: contacts(l.data.fronts, r.data.fronts) }
-    const { fixed, leaving, arriving } = this.strokes.lines
-    // Only the moving pieces hand off to the interpolated contour in WebGL.
-    for (const f of fixed) this.line(f, selected(f), 1, paper)
-    for (const f of leaving) this.line(f, selected(f), (1 - m.t) ** 2, paper)
-    if (m.t) for (const f of arriving) this.line(f, selected(f), m.t ** 2, paper)
-    if (
-      (!o.army && !o.air) ||
-      !['fronts', 'alliances', 'political', 'occupation', 'ownership'].includes(o.lens) ||
-      cam.scale > 4.5
-    )
-      return
-    const metric = counterKey(o)
     if (paper)
       return paperFronts(
         this,
@@ -682,7 +635,8 @@ export class Overlay {
         rows,
         selected,
         frontCenter,
-        (s, f, side) => sumFiltered(repo, s, f, side, o.filter)[metric] || 0,
+        (s, f, side) => sumFiltered(repo, s, f, side, o.filter),
+        o,
       )
     for (const f of rows) {
       const a = l.tracks.get(f.track),
@@ -692,8 +646,9 @@ export class Overlay {
         g = frontCenter(repo, a || f),
         h = frontCenter(repo, b || f)
       const span = lerp(g.span, h.span, m.t) * cam.scale,
-        large = (span > 130 || (pick && span > 65)) && this.w > 490
-      if ((span < 24 || (cam.scale < 0.55 && span < 60)) && !pick) continue
+        size = frontSize(o, span, pick, cam.scale),
+        large = size === 'large' && this.w > 490
+      if (!size) continue
       const p = this.toScreen(g.x + delta(h.x, g.x, repo.raster.w) * m.t, lerp(g.y, h.y, m.t))
       if (!this.contains(p.x, p.y, Math.min(span * 0.38, 130))) continue
       const dx = lerp(g.dx, h.dx, m.t),
@@ -703,18 +658,38 @@ export class Overlay {
         .map((side) => {
           const prev = sumFiltered(repo, l, a, side, o.filter),
             next = b && side !== b.a && side !== b.b ? prev : sumFiltered(repo, r, b, side, o.filter)
-          const n = mixTotals(prev, next, m.t)
-          if (m.t) n[metric] = lerp(prev[metric] || 0, next[metric] || 0, m.t)
-          return { side, n, name: shortSide(repo.name(o.filter || side, a ? l : r)) }
+          const cells = stats(o, prev, next, m.t)
+          const main = statLine(this, [cells[0]], 28, { compact: o.compact, main: true, approx: !!m.t })
+          const detail = cells.length > 1 ? statLine(this, cells.slice(1), 14) : undefined
+          const small = statLine(this, [cells[0]], 14)
+          const name = shortSide(repo.name(o.filter || side, a ? l : r))
+          return {
+            side,
+            cells,
+            name,
+            main,
+            detail,
+            small,
+            active: lerp(prev.divisions + prev.planes, next.divisions + next.planes, m.t) > 0.04,
+          }
         })
-        .filter(({ n }) => (o.army ? n.soldiers || (o.air && n.planes) : n.planes))
+        .filter(({ active }) => active)
       if (!sides.length) continue
+      const compactWidth = Math.max(72, ...sides.map((s) => Math.ceil(s.small.width + 20)))
+      const cardWidth = Math.max(
+        141,
+        ...sides.map((s) =>
+          Math.ceil(
+            Math.max(s.main.width + 22, (s.detail?.width || 0) + 22, Math.min(s.name.length * 8.6 + 35, 220)),
+          ),
+        ),
+      )
       const boxes: Mark[] = []
       const reserve = (full: boolean) => {
         boxes.length = 0
-        for (const [index, { side, name }] of sides.entries()) {
-          const wide = full ? Math.max(o.air ? 184 : 162, Math.min(name.length * 8.6 + 35, 220)) : 82
-          const high = full ? 84 : 24,
+        for (const [index, { side, detail }] of sides.entries()) {
+          const wide = full ? cardWidth : compactWidth
+          const high = full ? (detail ? 84 : 62) : 24,
             d = side === f.a ? ang : ang + Math.PI
           // Try both sides together. Never commit a single card when the
           // opposite one would be hidden behind a toolbar or the edge.
@@ -755,14 +730,14 @@ export class Overlay {
           [-58, 0],
           [0, 0],
         ]) {
-          const x = Math.round(clamp(p.x + dx, 50, this.w - 50)) + 0.5,
+          const x = Math.round(clamp(p.x + dx, compactWidth / 2 + 8, this.w - compactWidth / 2 - 8)) + 0.5,
             y = Math.round(clamp(p.y + dy, 12 + 14 * count, this.h - 12 - 14 * count)) + 0.5
-          if (!this.fits({ x, y, w: 82, h: 28 * count }, 5)) continue
+          if (!this.fits({ x, y, w: compactWidth, h: 28 * count }, 5)) continue
           for (const [i, { side }] of sides.entries())
             boxes.push({
               x,
               y: y + 28 * (i - (count - 1) / 2),
-              w: 82,
+              w: compactWidth,
               h: 24,
               sel: { kind: 'front', track: f.track },
               type: 'front',
@@ -773,7 +748,7 @@ export class Overlay {
       }
       this.marks.push(...boxes)
       for (const [i, mbox] of boxes.entries()) {
-        const { side, n, name } = sides[i],
+        const { side, cells, name, main, detail, small } = sides[i],
           high = mbox.h
         const c = this.ctx
         c.save()
@@ -794,7 +769,8 @@ export class Overlay {
           c.arc(near.x, near.y, 2.6, 0, Math.PI * 2)
           c.fill()
         }
-        this.plaque(mbox, n, side, name, full, o, pick, !!m.t)
+        mbox.stats = cells
+        this.plaque(mbox, name, full ? main : small, detail, pick)
         c.restore()
       }
     }
@@ -844,13 +820,7 @@ export class Overlay {
     return track
   }
   garrisons(m: Moment, sel: Selection, o: Options) {
-    if (
-      !o.garrisons ||
-      !o.army ||
-      this.cam.scale > 4.5 ||
-      !['fronts', 'alliances', 'political', 'ownership', 'occupation'].includes(o.lens)
-    )
-      return
+    if (!o.garrisons || this.cam.scale >= DIVISION_ZOOM || !frontLenses.includes(o.lens)) return
     const { repo } = this,
       paper = o.theme === 'paper',
       s = m.t < 0.5 ? m.left : m.right
@@ -906,14 +876,15 @@ export class Overlay {
     const { cam, repo, ctx: c } = this,
       z = cam.scale,
       paper = o.theme === 'paper'
-    if (!o.army && !o.air && !o.fleet) return
+    const divisions = o.army && z >= DIVISION_ZOOM
+    if (!divisions && !o.air && !o.fleet && o.lens !== 'armor') return
     const focus = sel.kind === 'province' ? sel.id : 0
     const airLens = o.lens === 'air',
       seaLens = o.lens === 'navy',
       groundLens = ['density', 'armor'].includes(o.lens)
     const sparse = z < (o.filter?.length ? 1.3 : 1.95) && !airLens && !seaLens && !groundLens
     const active = m.t < 0.5 ? m.left : m.right
-    const adaptive = sparse && o.lens === 'fronts' && o.contacts
+    const adaptive = sparse && o.lens === 'fronts'
     const rows = []
     const ids = new Set(m.left.units.keys())
     if (m.t) for (const id of m.right.units.keys()) ids.add(id)
@@ -929,18 +900,9 @@ export class Overlay {
       const war = piles.some((u) => active.data.nations[u[1]]?.[1])
       const allow = !sparse || war || !adaptive || active.tracks.size === 0
       const floating = !repo.prov[id][5]
-      if (
-        o.army &&
-        v.divisions > 0.04 &&
-        !seaLens &&
-        !airLens &&
-        allow &&
-        (!sparse || v.divisions >= 5 || !war)
-      ) {
-        if (o.lens === 'armor') {
-          if (v.tanks > 0.04) picks.push(['tank', v.tanks])
-        } else picks.push(['division', v.divisions])
-      }
+      if (o.lens === 'armor' && v.tanks > 0.04) picks.push(['tank', v.tanks])
+      else if (divisions && v.divisions > 0.04 && !seaLens && !airLens && o.lens !== 'armor')
+        picks.push(['division', v.divisions])
       if (o.air && v.planes > 0.04 && !seaLens && !groundLens && allow && (!sparse || v.planes >= 450))
         picks.push(['plane', v.planes])
       if (o.fleet && v.ships > 0.04 && !airLens && !groundLens && (!sparse || v.ships >= (floating ? 8 : 23)))
@@ -971,10 +933,10 @@ export class Overlay {
         mid = z >= 4,
         full = z >= 14
       const stat: [Sign, number][] = full ? [...row.picks] : []
-      if (o.army && v.divisions > 0.04 && big && !seaLens && !airLens) {
-        if (!full) stat.push(['division', v.divisions])
+      if (divisions && v.divisions > 0.04 && big && !seaLens && !airLens) {
+        if (!full || symbol === 'tank') stat.push(['division', v.divisions])
         stat.push(['soldier', v.soldiers])
-        if (full || v.tanks) stat.push(['tank', v.tanks])
+        if ((!full || symbol !== 'tank') && (full || v.tanks)) stat.push(['tank', v.tanks])
         if (full) stat.push(['gun', v.field_artillery])
       }
       const lines = stat.length >= 2 ? stat : [[symbol, num] as [Sign, number]]
@@ -993,7 +955,10 @@ export class Overlay {
       if (sparse && blocked.some((a) => overlaps(a, box, symbol === 'ship' ? 18 : 34))) continue
       if (!this.fits(box, sparse ? 12 : 1)) {
         if (z < 2.6) continue
-        const compact = { ...box, w: 24, h: 17 }
+        const text = trim(num)
+        const type = `700 12px ${digits}`
+        c.font = type
+        const compact = { ...box, w: Math.ceil(c.measureText(text).width) + 21, h: 17 }
         if (!this.fits(compact, 1)) {
           // Always mark occupied provinces in close-up. At extreme density a
           // short callout keeps the stack visually tied to its actual location.
@@ -1024,7 +989,8 @@ export class Overlay {
         } else {
           this.marks.push(compact)
           this.panel(compact, paper ? '#fcf7ebf5' : '#091521f5', ink)
-          this.text(trim(num), compact.x, compact.y + 0.5, `700 12px ${digits}`, ink)
+          this.icon(symbol, compact.x - compact.w / 2 + 8, compact.y, 11, ink)
+          this.text(text, compact.x + 6, compact.y + 0.5, type, ink)
           continue
         }
       }
@@ -1137,8 +1103,8 @@ export class Overlay {
     if (cam.scale < 1.9 && !close) this.countries(s, o)
     this.garrisons(m, sel, o)
     // On the wide paper map the front figures replace individual counters.
-    const overview = o.theme === 'paper' && o.lens === 'fronts' && o.contacts && cam.scale < 2.8
-    if (!overview || (!o.army && !o.air)) this.units(m, sel, o)
+    const overview = o.theme === 'paper' && o.lens === 'fronts' && cam.scale < 2.8
+    if (!overview) this.units(m, sel, o)
     if (close) this.cities(s, o, true)
     if (cam.scale >= 1.9 || close) this.countries(s, o)
     this.cities(s, o, false)

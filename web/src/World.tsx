@@ -33,21 +33,15 @@ import {
 import { abbreviated, clamp, dateLabel, faction, fmt, lerp, nearest, urlParams } from './data'
 import type { Camera, Lens, Point, Selection, Options } from './data'
 import { label as metricName } from './metrics'
-import {
-  airCounters,
-  counterKey,
-  landCounters,
-  usePlayer,
-  type Player,
-  type Target,
-  layerKeys,
-} from './player'
+import { usePlayer, type Player, type Target } from './player'
+import { forces, Layers, toggleLayer } from './MapLayers'
+import { showStrength, counterSign, DIVISION_ZOOM } from './frontStats'
 import { Ground, hit, worldX } from './renderer'
 import { atProvince, frontCenter, Overlay, pathPos, regionName, type Mark } from './overlay'
 import { color, landscapes, lenses, maxima, heatStops, hex, pigment } from './style'
+import { stage } from './episodes'
 import { loadFonts } from './fonts'
 import { Actor, ActorList, Button, Unit, short, usePopup } from './common'
-import type { Sign } from './symbols'
 
 // World coordinates are map pixels, CSS pixels are used for camera controls.
 // The backing canvases alone have a device-pixel scale.
@@ -62,7 +56,10 @@ function viewport(
   const r = p.repo,
     { w: W, h: H, ids } = r.raster,
     base = new Ground(canvas, r),
-    layer = new Overlay(above, r)
+    layer = new Overlay(above, r, () => {
+      dirty = true
+      paint()
+    })
   let w = box.clientWidth || 1,
     h = box.clientHeight || 1,
     alive = true,
@@ -149,7 +146,7 @@ function viewport(
       pads.push(
         { x: 174, y: 27, w: 348, h: 58 },
         { x: w - 98, y: 27, w: 196, h: 58 },
-        { x: w - 29, y: h / 2, w: 55, h: 195 },
+        { x: w - 33, y: h / 2, w: 66, h: 215 },
         { x: w / 2, y: h - 20, w, h: 40 },
       )
     }
@@ -406,7 +403,7 @@ function viewport(
   })
   size.observe(box)
   const unsub = p.subscribe(() => {
-    if (p.modal || p.playing || p.page !== 'map') hide()
+    if (p.modal || p.playing || p.page !== 'map' || p.options !== lastO || p.m !== lastM) hide()
     if (!tween && p.m !== lastM && !raf) draw()
     else paint()
   })
@@ -441,56 +438,6 @@ const lensIcon: Record<Lens, LucideIcon> = {
   victory: Aperture,
   terrain: Mountain,
 }
-const checks = [
-  'Дивизии',
-  'Авиация',
-  'Флот',
-  'Гарнизоны',
-  'Линии и силы на фронте',
-  'Страны',
-  'Города и столицы',
-  'Высоты и реки',
-  'Координатная сетка',
-  'Границы провинций',
-  'Котлы и морские сражения',
-]
-const symbols: Sign[] = ['soldier', 'plane', 'ship', 'shield']
-export function Layers({ p }: { p: Player }) {
-  const o = p.options
-  const choose = (counter: string) =>
-    p.adjust({
-      counter,
-      contacts: true,
-      ...(counter ? (airCounters.includes(counter) ? { air: true } : { army: true }) : {}),
-    })
-  return (
-    <>
-      <label className="counter-field">
-        Число на фронте
-        <select aria-label="Число на фронте" value={o.counter} onChange={(e) => choose(e.target.value)}>
-          <option value="">Автоматически</option>
-          {[landCounters, airCounters].map((rows, i) => (
-            <optgroup key={i} label={i ? 'Авиация' : 'Армия'}>
-              {rows.map((k) => (
-                <option key={k} value={k}>
-                  {metricName(k)}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </label>
-      <div className="checkgrid">
-        {layerKeys.map((k, i) => (
-          <label key={k}>
-            <input type="checkbox" checked={o[k]} onChange={(e) => p.adjust({ [k]: e.target.checked })} />
-            {checks[i]}
-          </label>
-        ))}
-      </div>
-    </>
-  )
-}
 export function Theme({ p }: { p: Player }) {
   return (
     <div className="theme switcher">
@@ -521,7 +468,7 @@ export function LocateButton({ p, here = p.sel }: { p: Player; here?: Selection 
     />
   )
 }
-function Toolbar({ p }: { p: Player }) {
+function Toolbar({ p, scale }: { p: Player; scale: number }) {
   const a = usePopup(),
     o = p.options,
     paper = o.theme === 'paper'
@@ -546,15 +493,15 @@ function Toolbar({ p }: { p: Player }) {
             <ChevronDown size={14} />
           </Button>
           <hr />
-          {layerKeys.slice(0, 4).map((k, i) => (
+          {forces.map(([k, title, sign]) => (
             <Button
               key={k}
-              tip={checks[i]}
+              tip={k === 'army' ? `${title} · от ${DIVISION_ZOOM}×` : title}
               aria-pressed={o[k]}
               className={'layer ' + (o[k] ? 'enabled' : '')}
-              onClick={() => p.adjust({ [k]: !o[k] })}
+              onClick={() => toggleLayer(p, k)}
             >
-              <Unit type={symbols[i]} />
+              <Unit type={sign} />
             </Button>
           ))}
           <hr />
@@ -591,13 +538,11 @@ function Toolbar({ p }: { p: Player }) {
                 </button>
               </ActorList>
             ) : a.panel === 'layers' ? (
-              <>
-                <div className="eyebrow">Слои карты</div>
-                <Layers p={p} />
+              <Layers p={p}>
                 <button className="action" onClick={() => p.popup('settings')}>
                   Условия привязки к фронту
                 </button>
-              </>
+              </Layers>
             ) : (
               <div className="lensgrid">
                 {(Object.keys(lenses) as Lens[]).map((k) => {
@@ -611,13 +556,7 @@ function Toolbar({ p }: { p: Player }) {
                       onClick={() => {
                         p.adjust({
                           lens: k,
-                          ...(k === 'air'
-                            ? { air: true }
-                            : k === 'navy'
-                              ? { fleet: true }
-                              : k === 'armor' || k === 'density'
-                                ? { army: true }
-                                : {}),
+                          ...(k === 'air' ? { air: true } : k === 'navy' ? { fleet: true } : {}),
                         })
                         a.close()
                       }}
@@ -638,6 +577,9 @@ function Toolbar({ p }: { p: Player }) {
       </div>
       <Theme p={p} />
       <div className="mapzoom floatbar">
+        <span className="zoom-level" title={`Масштаб карты · дивизии видны от ${DIVISION_ZOOM}×`}>
+          {fmt(Math.floor(scale * 100) / 100, scale >= 10 ? 1 : 2)}×
+        </span>
         {(
           [
             ['in', 'Приблизить (+)', Plus],
@@ -739,11 +681,18 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
         ) : (
           <span>{lenses[lens][1]}</span>
         )}
-        {o.contacts && (
+        {showStrength(o, scale) ? (
           <span className="contact-key">
-            <Swords size={13} />
-            {o.counter ? metricName(counterKey(o)) : 'Фронт'}
+            <Unit type={counterSign(o.counter)} size={15} />
+            {metricName(o.counter)}
           </span>
+        ) : (
+          o.contacts && (
+            <span className="contact-key">
+              <Swords size={13} />
+              Линия фронта
+            </span>
+          )
         )}
       </div>
       <span className="ruler" style={{ minWidth: Math.max(44, (value * scale) / r.c.scale) }}>
@@ -755,10 +704,10 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
 function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElement }) {
   const { repo: r, s } = p,
     k = m.sel!,
+    event = m.episode !== undefined ? stage(r, p.m, r.meta.events[m.episode]) : undefined,
     tag = k.kind === 'province' ? r.codes[s.controller[k.id]] : '',
     n = k.kind === 'province' ? atProvince(p.m, k.id, p.options.filter) : undefined
-  const title =
-      m.episode !== undefined ? 'Открыть ход события' : k.kind === 'province' ? r.city(k.id) : p.title(k),
+  const title = event?.title ?? (k.kind === 'province' ? r.city(k.id) : p.title(k)),
     a = k.kind === 'province' ? r.prov[k.id] : undefined
   const info = a
     ? [landscapes[a[8]]?.[0] || r.term(a[8]), regionName(r, a[0]) || r.state(a[3])].join(' · ')
@@ -772,19 +721,52 @@ function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElemen
         : 'Нажмите для разбора'
   return (
     <div
-      className="map-hint"
+      className={'map-hint' + (m.stats ? ' stats-tip' : '')}
       style={{
-        left: clamp(m.x + 18, 6, size.clientWidth - 243),
-        top: m.y > size.clientHeight - 178 ? Math.max(m.y - 154, 4) : m.y + 22,
+        left: clamp(m.x + 18, 6, size.clientWidth - (m.stats ? 292 : 243)),
+        top: m.y > size.clientHeight - 218 ? Math.max(m.y - 200, 4) : m.y + 22,
       }}
     >
       <div className="row">
         <b>{title}</b>
         {a && <small className="num">#{a[0]}</small>}
       </div>
-      <small>{info}</small>
-      {tag && <Actor p={p} code={tag} />}
-      {n && !!(n.divisions + n.planes + n.ships) && (
+      {event ? (
+        <>
+          <div className="event-parties">
+            {event.parties.map((tags, i) => (
+              <div key={i}>
+                {tags.map((code) => (
+                  <Actor key={code} p={p} code={code} dim={18} />
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="event-detail">{event.detail}</div>
+          <small>Нажмите, чтобы открыть событие</small>
+        </>
+      ) : (
+        <>
+          <small>{info}</small>
+          {tag && <Actor p={p} code={tag} />}
+        </>
+      )}
+      {m.stats && (
+        <div className="hint-stats">
+          {m.tag && <Actor p={p} code={p.options.filter || m.tag} />}
+          {m.stats.map(({ key, sign, exact }) => (
+            <div key={key}>
+              <Unit type={sign} size={15} />
+              {metricName(key)}{' '}
+              <b className="num">
+                {p.m.t ? '≈ ' : ''}
+                {exact}
+              </b>
+            </div>
+          ))}
+        </div>
+      )}
+      {!event && n && !!(n.divisions + n.planes + n.ships) && (
         <div className="hintcounts">
           {(
             [
@@ -899,7 +881,7 @@ export function World() {
         <>
           {!p.immersive ? (
             <>
-              <Toolbar p={p} />
+              <Toolbar p={p} scale={scale} />
               <Legend p={p} scale={scale} />
             </>
           ) : (
@@ -919,9 +901,9 @@ export function World() {
               <small>
                 {p.date.slice(11)} {p.approximate ? '≈' : ''}
               </small>
-              {p.options.contacts &&
-                (p.options.army || p.options.air) &&
-                (p.options.counter || !p.options.army) && <span>{metricName(counterKey(p.options))}</span>}
+              {showStrength(p.options, scale) && p.options.counter !== 'soldiers' && (
+                <span>{metricName(p.options.counter)}</span>
+              )}
             </div>
           )}
           {p.path && <Track p={p} />}
