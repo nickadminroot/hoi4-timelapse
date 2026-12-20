@@ -99,6 +99,23 @@ struct Writer {
   map<int, std::pair<int, Template>> designs;
   int model_seq = 0, template_seq = 0, last_run = 0;
   vector<int> lengths;
+  // The same numeric division ID can coexist in different type namespaces.
+  // Keep the first key unchanged. Allocate aliases outside the 32-bit save
+  // range once per campaign, so routes survive changes in roster order.
+  map<int, map<int, int64_t>> division_keys;
+  int64_t next_alias = int64_t{1} << 32;
+  int64_t unit_key(const Unit &u) {
+    if (u.kind != 'D')
+      return u.id;
+    auto &types = division_keys[u.id];
+    auto [it, added] = types.try_emplace(u.id_type, u.id);
+    if (added) {
+      if (types.size() > 1)
+        it->second = next_alias++;
+      db.row("division_ids", it->second, u.id_type, u.id);
+    }
+    return it->second;
+  }
   Revisions<vector<string>> idea_sets, focus_sets;
   Revisions<map<string, Technology>> tech_sets;
   Revisions<vector<DynamicModifier>> modifier_sets;
@@ -433,7 +450,8 @@ struct Writer {
       auto match = [&](double x) {
         return u.front ? std::optional(x) : std::nullopt;
       };
-      db.row("units", n, kind, u.id, u.country, u.logical, u.name,
+      auto key = unit_key(u);
+      db.row("units", n, kind, key, u.country, u.logical, u.name,
              ref(u.province), ref(u.design), u.people, u.required,
              fixed(u.strength), fixed(u.organisation), fixed(u.experience),
              fixed(u.fuel), ref(u.pool), ref(u.base), u.capacity,
@@ -443,10 +461,10 @@ struct Writer {
              u.name_type < 0 ? std::nullopt : std::optional(u.name_type),
              u.name_order < 0 ? std::nullopt : std::optional(u.name_order));
       for (auto &s : u.sources)
-        db.row("personnel", n, u.id, s.tag, s.actual, s.required);
+        db.row("personnel", n, key, s.tag, s.actual, s.required);
       int seq = 0;
       for (auto &i : u.stock)
-        db.row("stock", n, kind, u.id, ++seq, i.model, i.amount);
+        db.row("stock", n, kind, key, ++seq, i.model, i.amount);
     }
     for (auto &[key, t] : f.front_totals)
       db.row("front_totals", n, key.first, key.second, t.divisions, t.people,

@@ -33,6 +33,7 @@ void bind_forces(py::module_ &m) {
   py::class_<Unit>(m, "Unit")
       .def_readonly("kind", &Unit::kind)
       .def_readonly("id", &Unit::id)
+      .def_readonly("id_type", &Unit::id_type)
       .def_readonly("country", &Unit::country)
       .def_readonly("logical", &Unit::logical)
       .def_readonly("name", &Unit::name)

@@ -241,7 +241,7 @@ struct Decoder {
         return;
       switch (k.code) {
       case key::id:
-        u.id = id(v);
+        u.id = nation.id(v, &u.id_type);
         break;
       case key::logical_country:
       case key::tag:

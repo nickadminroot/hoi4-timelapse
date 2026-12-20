@@ -31,6 +31,8 @@ CREATE TABLE pocket_edges(frame INTEGER, pocket INTEGER, border INTEGER, PRIMARY
 CREATE TABLE fronts(frame INTEGER, front INTEGER, a TEXT, b TEXT, length_px INTEGER, PRIMARY KEY(frame,front)) WITHOUT ROWID;
 CREATE TABLE front_edges(frame INTEGER, front INTEGER, border INTEGER, province_a INTEGER, province_b INTEGER,
  PRIMARY KEY(frame,front,border)) WITHOUT ROWID;
+-- Map campaign-local division keys back to the typed IDs in the saves.
+CREATE TABLE division_ids(unit INTEGER PRIMARY KEY, id_type INTEGER, raw_id INTEGER, UNIQUE(id_type,raw_id));
 CREATE TABLE units(frame INTEGER, kind TEXT, unit INTEGER, tag TEXT, logical TEXT, name TEXT, province INTEGER, template INTEGER,
  people INTEGER, required INTEGER, strength REAL, organisation REAL, experience REAL, fuel REAL, pool INTEGER, base INTEGER,
  capacity INTEGER, transferring_to INTEGER, deployment INTEGER, role TEXT, side TEXT, front INTEGER, reason TEXT,

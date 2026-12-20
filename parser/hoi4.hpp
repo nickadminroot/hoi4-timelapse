@@ -75,7 +75,7 @@ struct Personnel {
 };
 struct Unit {
   char kind = 'D';
-  int id = 0;
+  int id = 0, id_type = 0;
   string country, logical, name;
   int name_type = -1, name_order = -1;
   // Volunteers fight for their receiving country. Preserve the original tag.

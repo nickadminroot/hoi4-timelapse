@@ -7,7 +7,7 @@ struct NationReader {
   const Names &names;
   map<int, Character> people{};
   string label(Token v) const;
-  int id(Token v);
+  int id(Token v, int *type = nullptr);
   void characters();
   void finalize(Frame &frame) const;
   void field(Nation &n, Token k, Token v);

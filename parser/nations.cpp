@@ -72,13 +72,17 @@ string NationReader::label(Token v) const {
   auto i = names.find(v.code);
   return i == names.end() ? v.raw() : i->second;
 }
-int NationReader::id(Token v) {
+int NationReader::id(Token v, int *type) {
+  if (type)
+    *type = 0;
   if (!v.object())
     return v.num();
   int n = 0;
   r.each([&](Token k, Token x) {
     if (k.code == key::id)
       n = x.num();
+    if (type && k.code == key::type)
+      *type = x.num();
   });
   return n;
 }

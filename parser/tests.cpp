@@ -75,7 +75,7 @@ string obj(uint16_t key, const string &value) {
 string entry(const string &id, const string &value) {
   return field(str(id), block(value));
 }
-string save(int day, bool complete) {
+string save(int day, bool complete, bool divisions = false) {
   namespace k = key;
   auto eq = [](int64_t amount) {
     return obj(k::equipment, obj(k::id, field(k::id, num(77))) +
@@ -88,6 +88,21 @@ string save(int day, bool complete) {
               obj(k::energy_production_cost, field(k::resource, str("coal")) +
                                                  field(k::amount, fp(300000)) +
                                                  field(k::need, fp(50000))));
+  if (divisions) {
+    auto division = [&](int type) {
+      auto id = obj(k::id, field(k::id, num(42)) + field(k::type, num(type)));
+      auto people = obj(k::value, field(k::tag, str("A")) +
+                                      field(k::value, num(type * 10)));
+      return obj(k::division, id + field(k::location, num(1)) +
+                                  obj(k::army_manpower,
+                                      obj(k::army_manpower_value, people)) +
+                                  obj(k::equipment, eq(type * scale)));
+    };
+    // A new division shares a number with an existing one. Swap their
+    // positions in the next save to check that the exported keys stay stable.
+    auto a = division(7), b = division(11);
+    country += obj(k::units, day == 1 ? a : day == 2 ? b + a : a + b);
+  }
   country += obj(k::equipment_market,
                  obj(k::market_stockpile, obj(k::equipments, eq(700000))));
   country +=
@@ -259,7 +274,7 @@ void national_data() {
   } cleanup{dir};
   for (int i = 1; i <= 3; ++i)
     std::ofstream(dir / (std::to_string(i) + ".hoi4"), std::ios::binary)
-        << sample::save(i, i == 3);
+        << sample::save(i, i == 3, true);
   auto output = dir / "sample.sqlite";
   export_sqlite(dir, output, {}, m, {});
   sqlite3 *raw = nullptr;
@@ -275,6 +290,15 @@ void national_data() {
           q);
   };
   expect("PRAGMA user_version", 5);
+  expect("SELECT count(*) FROM division_ids WHERE raw_id=42 AND "
+         "((id_type=7 AND unit=42) OR (id_type=11 AND unit>4294967295))",
+         2);
+  expect("SELECT count(*) FROM units u JOIN division_ids d USING(unit) "
+         "JOIN stock s USING(frame,kind,unit) JOIN personnel p "
+         "ON p.frame=u.frame AND p.division=u.unit "
+         "WHERE u.kind='D' AND u.people=d.id_type*10 AND p.actual=u.people "
+         "AND s.amount_raw=d.id_type*100000 AND (u.frame>1 OR d.id_type=7)",
+         5);
   expect("SELECT count(*) FROM naval_combats WHERE duration=24 AND battle=77 "
          "AND province=15",
          3);
