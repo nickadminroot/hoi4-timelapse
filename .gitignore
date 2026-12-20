@@ -8,7 +8,19 @@
 *.db-*
 *.sqlite*
 __pycache__/
-*.csv.gz
 /web/node_modules/
 /web/dist/
 /web/test-results/
+
+# Local game data, unfinished recordings and replay libraries
+/parser/tokens*.tsv
+*.tar.zst.part
+SHA256SUMS
+saves.pack
+campaign.json
+*.gz
+*.7z
+.env
+.env.*
+.venv/
+/web/playwright-report/

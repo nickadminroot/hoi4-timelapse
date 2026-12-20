@@ -43,12 +43,8 @@ def table(data: bytes) -> dict[int, str]:
     return rows
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("binary", type=Path)
-    p.add_argument("new_tsv", type=Path, help="Write a new file for review")
-    args = p.parse_args()
-    rows = table(args.binary.read_bytes())
+def write_tokens(binary: Path, output: Path) -> int:
+    rows = table(binary.read_bytes())
     keys = "\n".join(
         Path(__file__).with_name(f).read_text()
         for f in ("keys.hpp", "navy.cpp", "losses.cpp")
@@ -58,13 +54,25 @@ def main():
             key, key
         )
         if rows.get(int(value)) != expected:
-            p.error(
+            raise ValueError(
                 f"Check parser fields before upgrading: {value} no longer means {expected}"
             )
-    with args.new_tsv.open("x", encoding="ascii") as out:
+    with output.open("x", encoding="ascii") as out:
         for k, v in sorted(rows.items()):
             print(k, v, sep="\t", file=out)
-    print(f"Wrote {len(rows)} tokens to {args.new_tsv}")
+    return len(rows)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("binary", type=Path)
+    p.add_argument("new_tsv", type=Path, help="Write a new file for review")
+    args = p.parse_args()
+    try:
+        count = write_tokens(args.binary, args.new_tsv)
+    except (ValueError, OSError) as exc:
+        p.error(str(exc))
+    print(f"Wrote {count} tokens to {args.new_tsv}")
 
 
 if __name__ == "__main__":

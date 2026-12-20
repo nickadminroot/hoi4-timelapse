@@ -10,9 +10,12 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+from parser.refresh_tokens import write_tokens
 
 from .atlas import build_atlas
 from .core import ROOT, packed, snapshot, store
@@ -114,6 +117,30 @@ def geometry(params):
     return {"pocketArea": area, "pocketDistance": gap}
 
 
+@contextmanager
+def _dictionary(game):
+    """Resolve names for this installation only. Never cache an extracted table."""
+    binary = game / "hoi4"
+    if not binary.is_file():
+        local = ROOT / "parser" / "tokens.tsv"
+        if not local.is_file():
+            raise ValueError(
+                "Для импорта нужен файл hoi4 из установки Linux x86-64 "
+                "или локальный parser/tokens.tsv для этой версии игры."
+            )
+        yield local
+        return
+    with TemporaryDirectory() as folder:
+        table = Path(folder) / "tokens.tsv"
+        try:
+            write_tokens(binary, table)
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                f"Не удалось прочитать словарь игры из {binary}. {exc}"
+            ) from exc
+        yield table
+
+
 def _parse(
     dest, src, manifest, game, mods, land, report, scale, pocketArea, pocketDistance
 ):
@@ -142,9 +169,16 @@ def _parse(
     for mod in mods:
         cmd.extend(["--mod", mod])
     report("Чтение сейвов", 0, total)
-    with subprocess.Popen(
-        cmd, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace"
-    ) as p:
+    with (
+        _dictionary(game) as tokens,
+        subprocess.Popen(
+            [*cmd, "--tokens", tokens],
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        ) as p,
+    ):
         message = ""
         for line in p.stderr:
             message = line.strip()[:900]
