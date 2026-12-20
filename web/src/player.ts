@@ -17,6 +17,8 @@ import {
 import type { Camera, Dict, Front, Lens, Moment, Options, Selection } from './data'
 import type { Path } from './overlay'
 import { lenses } from './style'
+import { episodeKey, present, site } from './episodes'
+import type { Occurrence } from './data'
 
 export type Page = 'map' | 'analysis' | 'events' | 'reports'
 export type Popup = '' | 'search' | 'settings' | 'library' | 'calendar' | 'bookmark' | 'help'
@@ -59,6 +61,7 @@ export const layerKeys = [
   'relief',
   'grid',
   'borders',
+  'episodes',
 ] as const
 export const speeds = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 90, 180]
 export type WindowSize = 'all' | 'year' | 'quarter' | 'month' | 'week' | 'life'
@@ -177,6 +180,8 @@ export class Player {
   fly?: (target: Target) => void
   camera?: Camera
   #sub = new Set<() => void>()
+  story = ''
+  episode?: Occurrence
   #rev = 0
   #raf = 0
   #previous = 0
@@ -190,6 +195,16 @@ export class Player {
     this.m = repo.at(repo.clock[frameAt(repo.c) - 1])!
     const q = urlParams()
     this.sel = readSelection(repo) || defaultSelection(this.m)
+    const key = q.get('episode')
+    if (key) {
+      const n = repo.meta.events.findIndex((e) => episodeKey(e) === key && present(e, this.i + 1))
+      if (n !== -1) {
+        this.page = 'events'
+        this.episode = repo.meta.events[n]
+        this.story = 'e' + n
+        this.sel = { kind: 'province', id: site(this.episode, this.i + 1) }
+      }
+    }
     this.compare = actors(repo, this.m, true)
       .filter((k) => faction(k))
       .slice(0, 3)
@@ -208,9 +223,9 @@ export class Player {
         garrisons: false,
       }
     const flags = q.get('layers')
-    if (flags && /^[01]{10}$/.test(flags))
+    if (flags && /^[01]{10,11}$/.test(flags))
       layerKeys.forEach((k, i) => {
-        this.options[k] = flags[i] === '1'
+        if (flags[i] !== undefined) this.options[k] = flags[i] === '1'
       })
     this.options.lens = oneOf(q.get('lens'), Object.keys(lenses) as Lens[], 'fronts')
     this.options.counter = oneOf(q.get('counter'), [...landCounters, ...airCounters], '')
@@ -334,6 +349,10 @@ export class Player {
           ? ''
           : layerKeys.map((k) => +this.options[k]).join(''),
       frame: this.closest + 1,
+      episode:
+        this.page === 'events' && this.episode && present(this.episode, this.closest + 1)
+          ? episodeKey(this.episode)
+          : '',
       sel: selectionKey(this.sel),
       lens: this.options.lens === 'fronts' ? '' : this.options.lens,
       filter: this.options.filter,
@@ -501,6 +520,8 @@ export class Player {
     this.modal = ''
     this.immersive = false
     this.page = page
+    if (page !== 'events') this.episode = undefined
+    this.persist()
     this.emit()
   }
   boardTo(board: Board) {
@@ -512,6 +533,7 @@ export class Player {
     this.sel = sel
     this.modal = ''
     this.page = 'map'
+    this.episode = undefined
     this.board = 'detail'
     if (panel) this.panel = true
     if (sel.kind === 'garrison' || sel.kind === 'front') this.mini = 'soldiers'

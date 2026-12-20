@@ -156,7 +156,18 @@ string save(int day, bool complete) {
   auto occupied = field(k::controller, str("A"));
   auto provinces =
       field(num(1), block(occupied)) + entry("2", complete ? occupied : "");
-  return "HOI4bin" + field(k::date, num(60759360 + day * 24)) +
+  auto ship =
+      obj(11025,
+          field(12458, num(3)) + obj(10400, field(k::id, num(19))) +
+              obj(12779, field(10400, str("Aurora")) + field(10754, str("A")) +
+                             field(61, str("light_cruiser"))));
+  auto convoy = obj(11025, obj(11923, field(k::id, num(41))));
+  auto battle =
+      obj(10518, obj(10522, obj(k::id, field(k::id, num(77))) +
+                                field(10349, num(15)) + field(109, num(24)) +
+                                obj(10485, obj(63, ship + convoy)) +
+                                obj(10486, obj(63, convoy))));
+  return "HOI4bin" + battle + field(k::date, num(60759360 + day * 24)) +
          field(k::checksum, str("sample")) + obj(k::provinces, provinces) +
          obj(k::states, field(num(1), block(state))) +
          obj(k::equipments,
@@ -263,7 +274,14 @@ void national_data() {
     check(sqlite3_step(s) == SQLITE_ROW && sqlite3_column_int(s, 0) == expected,
           q);
   };
-  expect("PRAGMA user_version", 4);
+  expect("PRAGMA user_version", 5);
+  expect("SELECT count(*) FROM naval_combats WHERE duration=24 AND battle=77 "
+         "AND province=15",
+         3);
+  expect("SELECT count(*) FROM naval_members", 3);
+  expect("SELECT count(*) FROM naval_members WHERE attacker AND name='Aurora' "
+         "AND tag='A' AND ship=19 AND member=3 AND definition='light_cruiser'",
+         3);
   expect("SELECT count(*) FROM states WHERE owner='B' AND controller='A'", 3);
   expect("SELECT count(*) FROM overrides", 2);
   expect("SELECT count(*) FROM overrides WHERE province=2 AND controller='B' "

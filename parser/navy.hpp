@@ -31,6 +31,17 @@ struct NavalTaskForce {
   std::int64_t fuel = 0, requested = 0;
 };
 
+// One observation of an active naval combat. Groups include escaped and
+// sunk ships, which may already be absent from the live task force roster.
+struct NavalMember {
+  int number = 0, ship = 0, state = 0, arrival = 0;
+  bool attacker = false, convoy = false;
+  std::string tag, definition, name, sunk_by;
+};
+struct NavalCombat {
+  int id = 0, province = 0, duration = 0;
+  std::vector<NavalMember> members;
+};
 struct SunkShip {
   std::string country, name, definition, killer_country, killer_name,
       killer_definition;
@@ -63,6 +74,7 @@ struct NavyStats {
 };
 
 struct Navy {
+  std::vector<NavalCombat> combats;
   std::vector<Ship> ships;
   std::vector<NavalTaskForce> task_forces;
   std::map<int, int> ship_position; // Base::carrier -> province

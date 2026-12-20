@@ -100,7 +100,7 @@ function viewport(
     }
     if (p.sel.kind === 'province' && r.prov[p.sel.id]) {
       const [, x, y] = r.prov[p.sel.id]
-      return { x, y, scale: 10 }
+      return { x, y, scale: p.episode ? 2 : 10 }
     }
     return view
   }
@@ -111,7 +111,8 @@ function viewport(
     lastM = p.m,
     lastO = p.options,
     lastSel = p.sel,
-    lastPath = p.path
+    lastPath = p.path,
+    lastEpisode = p.episode
   function draw() {
     raf = 0
     if (!alive || !box.clientWidth || !box.clientHeight) {
@@ -132,7 +133,8 @@ function viewport(
       lastM === p.m &&
       lastSel === p.sel &&
       lastO === p.options &&
-      lastPath === p.path
+      lastPath === p.path &&
+      lastEpisode === p.episode
     )
       return
     hidden = false
@@ -142,6 +144,7 @@ function viewport(
     lastSel = p.sel
     lastO = p.options
     lastPath = p.path
+    lastEpisode = p.episode
     if (!p.immersive) {
       pads.push(
         { x: 174, y: 27, w: 348, h: 58 },
@@ -155,7 +158,7 @@ function viewport(
     if (p.immersive || p.options.theme === 'paper')
       pads.push({ x: 86, y: p.immersive ? 35 : 88, w: 176, h: 67 })
     base.paint(p.m, cam, w, h, p.options, p.sel, hover, dpr)
-    layer.paint(p.m, cam, w, h, p.options, p.sel, dpr, pads, p.path)
+    layer.paint(p.m, cam, w, h, p.options, p.sel, dpr, pads, p.path, p.episode)
     if (zoom !== cam.scale) {
       zoom = cam.scale
       update(zoom)
@@ -352,6 +355,17 @@ function viewport(
       m = choose(at, e.altKey || e.button === 2),
       k = m?.sel
     if (!k) return
+    if (m.episode !== undefined) {
+      hide()
+      p.pause()
+      const evt = r.meta.events[m.episode]
+      const end = evt.episode?.end
+      if (end && p.m.clock > r.clock[end - 1]) p.jump(end)
+      p.story = 'e' + m.episode
+      p.open('events')
+      if (k.kind === 'province') place(k.id, cam.scale)
+      return
+    }
     if (k.kind === 'province' && !e.altKey) {
       const tag = r.codes[p.s.controller[k.id]]
       if (tag && (e.button === 2 || e.shiftKey)) {
@@ -438,6 +452,7 @@ const checks = [
   'Высоты и реки',
   'Координатная сетка',
   'Границы провинций',
+  'Котлы и морские сражения',
 ]
 const symbols: Sign[] = ['soldier', 'plane', 'ship', 'shield']
 export function Layers({ p }: { p: Player }) {
@@ -742,7 +757,8 @@ function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElemen
     k = m.sel!,
     tag = k.kind === 'province' ? r.codes[s.controller[k.id]] : '',
     n = k.kind === 'province' ? atProvince(p.m, k.id, p.options.filter) : undefined
-  const title = k.kind === 'province' ? r.city(k.id) : p.title(k),
+  const title =
+      m.episode !== undefined ? 'Открыть ход события' : k.kind === 'province' ? r.city(k.id) : p.title(k),
     a = k.kind === 'province' ? r.prov[k.id] : undefined
   const info = a
     ? [landscapes[a[8]]?.[0] || r.term(a[8]), regionName(r, a[0]) || r.state(a[3])].join(' · ')

@@ -2,6 +2,8 @@ import type { Occurrence } from './data'
 import { short } from './common'
 import type { Player } from './player'
 export const eventTypes: Record<string, string> = {
+  pocket_siege: 'Котёл',
+  naval_battle: 'Морское сражение',
   faction_join: 'Вступление в альянс',
   faction_leave: 'Выход из альянса',
   war_start: 'Начало боевых действий',

@@ -12,6 +12,8 @@ from pathlib import Path
 from .core import rows, store
 from .forces import is_artillery
 from .history import history
+from .episodes import encirclements
+from .naval_events import naval_battles
 from .postings import DEFAULT_RADIUS, Postings, districts, range_km
 
 
@@ -491,6 +493,13 @@ def _tags(db):
     }
 
 
+def add_episodes(db, frames, events):
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 5:
+        events.extend(encirclements(db, frames))
+        events.extend(naval_battles(db, frames))
+        events.sort(key=lambda e: (e["frame"], -e["importance"]))
+
+
 def build_timeline(db, dest: Path, progress=None, *, labels, scale):
     def status(n, total):
         if progress:
@@ -500,6 +509,7 @@ def build_timeline(db, dest: Path, progress=None, *, labels, scale):
     frames, factions = _metadata(db)
     n = len(frames)
     data = history(db, DEFAULT_RADIUS / scale)
+    add_episodes(db, frames, data["events"])
     postings = Postings(districts(db, labels))
     tags, designs = _tags(db), _model_info(db)
     province_state = dict(

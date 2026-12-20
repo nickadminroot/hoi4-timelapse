@@ -8,6 +8,21 @@ namespace navy_key {
 enum : unsigned short {
   id = 11,
   name = 27,
+  sprite = 61,
+  group = 63,
+  duration = 109,
+  state = 439,
+  attacker = 10485,
+  defender = 10486,
+  combat = 10518,
+  naval_combat = 10522,
+  tag = 10754,
+  member = 11025,
+  convoy = 11923,
+  sunk_by = 11986,
+  unique_id = 12458,
+  cached_info = 12779,
+  hours_to_arrive = 15348,
   month = 123,
   type = 225,
   amount = 417,
@@ -73,6 +88,84 @@ int navy_id(Reader &r, Token v, int *type = nullptr) {
       *type = x.num();
   });
   return id;
+}
+
+void naval_member(Reader &r, NavalCombat &battle, bool attack,
+                  const Names &names) {
+  NavalMember u;
+  u.attacker = attack;
+  r.each([&](Token k, Token v) {
+    switch (k.code) {
+    case nk::unique_id:
+      u.number = v.num();
+      break;
+    case nk::ship:
+      u.ship = navy_id(r, v);
+      break;
+    case nk::convoy:
+      u.convoy = true;
+      break;
+    case nk::state:
+      u.state = v.num();
+      break;
+    case nk::hours_to_arrive:
+      u.arrival = v.num();
+      break;
+    case nk::cached_info:
+      if (v.object())
+        r.each([&](Token a, Token b) {
+          if (b.object())
+            return;
+          switch (a.code) {
+          case nk::tag:
+            u.tag = navy_label(b, names);
+            break;
+          case nk::sprite:
+            u.definition = navy_label(b, names);
+            break;
+          case nk::ship:
+            u.name = navy_label(b, names);
+            break;
+          case nk::sunk_by:
+            u.sunk_by = navy_label(b, names);
+            break;
+          }
+        });
+    }
+  });
+  if (!u.convoy && u.definition != "convoy" && (u.ship || !u.name.empty()))
+    battle.members.push_back(std::move(u));
+}
+
+void naval_combat(Reader &r, Navy &out, const Names &names) {
+  NavalCombat battle;
+  r.each([&](Token k, Token v) {
+    switch (k.code) {
+    case nk::id:
+      battle.id = navy_id(r, v);
+      break;
+    case nk::duration:
+      battle.duration = v.num();
+      break;
+    case nk::location:
+      battle.province = v.num();
+      break;
+    case nk::attacker:
+    case nk::defender:
+      if (!v.object())
+        break;
+      r.each([&](Token a, Token b) {
+        if (a.code != nk::group || !b.object())
+          return;
+        r.each([&](Token m, Token n) {
+          if (m.code == nk::member && n.object())
+            naval_member(r, battle, k.code == nk::attacker, names);
+        });
+      });
+    }
+  });
+  if (battle.id && battle.province)
+    out.combats.push_back(std::move(battle));
 }
 
 // Ship and convoy inventories have the same nested equipment list.
@@ -335,7 +428,12 @@ bool read_navy_root_field(Reader &r, Token k, Token v, Navy &out,
                           const Names &names) {
   if (!v.object())
     return false;
-  if (k.code == nk::history) {
+  if (k.code == nk::combat) {
+    r.each([&](Token a, Token b) {
+      if (a.code == nk::naval_combat && b.object())
+        naval_combat(r, out, names);
+    });
+  } else if (k.code == nk::history) {
     r.each([&](Token a, Token b) {
       if (a.code == nk::sunk_ship && b.object())
         read_sinking(r, out, names);

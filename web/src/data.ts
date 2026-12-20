@@ -48,6 +48,7 @@ export type Stamp = {
   fronts: number
 }
 export type Occurrence = {
+  episode?: import('./episodes').Episode
   frame: number
   kind: string
   importance: number
@@ -226,6 +227,7 @@ export type Options = {
   garrisons: boolean
   air: boolean
   fleet: boolean
+  episodes: boolean
   contacts: boolean
   labels: boolean
   cities: boolean
@@ -242,6 +244,7 @@ export const DEFAULT_OPTIONS: Options = {
   garrisons: true,
   air: true,
   fleet: true,
+  episodes: true,
   contacts: true,
   labels: true,
   cities: true,
@@ -617,7 +620,8 @@ export class Replay {
     return new Replay(
       c,
       ...(await Promise.all([
-        get<Meta>('meta'),
+        // Older imports can acquire new journal entries without changing the save data.
+        get<Meta>(`meta?events=${c.events}`),
         get<Atlas>('atlas'),
         get<Labels>('labels'),
         get<Series>('series'),

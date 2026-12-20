@@ -1,4 +1,4 @@
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE frames(frame INTEGER PRIMARY KEY, source TEXT, sha256 TEXT, bytes INTEGER, game_id TEXT, player TEXT,
  version TEXT, save_version INTEGER, checksum TEXT, hours INTEGER, date TEXT, delta_hours INTEGER, run INTEGER);
@@ -119,6 +119,11 @@ CREATE TABLE task_forces(frame INTEGER,force_type INTEGER,task_force INTEGER,tag
  province INTEGER,home_base INTEGER,mission INTEGER,activity TEXT,repair_target INTEGER,fuel REAL,requested REAL,
  PRIMARY KEY(frame,force_type,task_force)) WITHOUT ROWID;
 CREATE TABLE ship_changes(frame INTEGER,tag TEXT,ship INTEGER,old_model INTEGER,model INTEGER,PRIMARY KEY(frame,ship)) WITHOUT ROWID;
+CREATE TABLE naval_combats(frame INTEGER, battle INTEGER, province INTEGER, duration INTEGER,
+ PRIMARY KEY(frame,battle)) WITHOUT ROWID;
+CREATE TABLE naval_members(frame INTEGER, battle INTEGER, attacker INTEGER, member INTEGER, ship INTEGER,
+ tag TEXT, definition TEXT, name TEXT, state INTEGER, hours_to_arrive INTEGER, sunk_by TEXT);
+CREATE INDEX naval_members_frame ON naval_members(frame,battle);
 CREATE TABLE sunk_ships(frame INTEGER,tag TEXT,model INTEGER,name TEXT,definition TEXT,hours INTEGER,province INTEGER,battle INTEGER,
  killer_tag TEXT,killer_name TEXT,killer_definition TEXT);
 CREATE TABLE sunk_convoys(frame INTEGER,owner TEXT,killer TEXT,month INTEGER,convoys INTEGER);

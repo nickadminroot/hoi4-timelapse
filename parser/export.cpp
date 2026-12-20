@@ -332,6 +332,12 @@ struct Writer {
              fixed(t.requested));
     for (auto &s : f.ship_changes)
       db.row("ship_changes", n, s.tag, s.ship, ref(s.old_model), s.model);
+    for (auto &b : f.navy.combats) {
+      db.row("naval_combats", n, b.id, b.province, b.duration);
+      for (auto &u : b.members)
+        db.row("naval_members", n, b.id, u.attacker, u.number, ref(u.ship), u.tag,
+               u.definition, u.name, u.state, u.arrival, u.sunk_by);
+    }
     for (auto &s : f.navy.sunk_ships)
       db.row("sunk_ships", n, s.country, s.model, s.name, s.definition, s.date,
              s.province, s.battle, s.killer_country, s.killer_name,

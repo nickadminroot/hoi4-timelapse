@@ -1,5 +1,18 @@
+import { episodeLabels } from './episodeLabels'
+import { contacts } from './contacts'
 import { abbreviated, clamp, empty, equipment, fmt, lerp, mixTotals } from './data'
-import type { Camera, Counts, Front, Moment, Options, Point, Replay, Selection, Snapshot } from './data'
+import type {
+  Camera,
+  Counts,
+  Front,
+  Moment,
+  Occurrence,
+  Options,
+  Point,
+  Replay,
+  Selection,
+  Snapshot,
+} from './data'
 import { color, include, hex, pigment, tint } from './style'
 import { paperFronts, type Tilt } from './paper'
 import { airCounters, counterKey } from './player'
@@ -24,6 +37,7 @@ export type Mark = {
   sel?: Selection
   type?: string
   tag?: string
+  episode?: number
   tilt?: Tilt
 }
 // The screen-aligned bounds reject most collisions. Also project onto the
@@ -506,7 +520,8 @@ export class Overlay {
       }
     }
   }
-  line(f: Front, m: Moment, selected: boolean, alpha: number, paper = false) {
+  private strokes?: { left: Snapshot; right: Snapshot; lines: ReturnType<typeof contacts> }
+  line(f: Front, selected: boolean, alpha: number, paper = false) {
     const { ctx: c, cam, repo } = this,
       g = frontCenter(repo, f),
       p = this.toScreen(g.x, g.y)
@@ -517,10 +532,6 @@ export class Overlay {
     c.translate(-g.x, -g.y)
     c.lineJoin = c.lineCap = 'round'
     c.globalAlpha = alpha
-    // A soft glow at the two observed coastlines fades while the shader
-    // draws the actual advancing contour between them.
-    const fade = 1 - Math.sin(m.t * Math.PI) ** 2
-    c.globalAlpha *= fade
     if (paper && c.globalAlpha > 0.01) {
       c.lineWidth = (selected ? 4.2 : 2.2) / cam.scale
       c.strokeStyle = selected ? '#632c1788' : '#41281d58'
@@ -650,12 +661,13 @@ export class Overlay {
     const selected = (f: Front) => sel.kind === 'front' && sel.track === f.track
     const score = (f: Front) => f.length + Number(selected(f)) * 20000
     rows.sort((a, b) => score(b) - score(a))
-    for (const f of rows) {
-      const a = l.tracks.get(f.track),
-        b = r.tracks.get(f.track)
-      if (a) this.line(a, m, selected(f), 1 - m.t, paper)
-      if (b && m.t) this.line(b, m, selected(f), m.t, paper)
-    }
+    if (this.strokes?.left !== l || this.strokes.right !== r)
+      this.strokes = { left: l, right: r, lines: contacts(l.data.fronts, r.data.fronts) }
+    const { fixed, leaving, arriving } = this.strokes.lines
+    // Only the moving pieces hand off to the interpolated contour in WebGL.
+    for (const f of fixed) this.line(f, selected(f), 1, paper)
+    for (const f of leaving) this.line(f, selected(f), (1 - m.t) ** 2, paper)
+    if (m.t) for (const f of arriving) this.line(f, selected(f), m.t ** 2, paper)
     if (
       (!o.army && !o.air) ||
       !['fronts', 'alliances', 'political', 'occupation', 'ownership'].includes(o.lens) ||
@@ -1102,6 +1114,7 @@ export class Overlay {
     dpr: number,
     pad: Mark[] = [],
     path?: Path,
+    episode?: Occurrence,
   ) {
     const { canvas, ctx: c } = this,
       wt = Math.round(w * dpr),
@@ -1117,6 +1130,7 @@ export class Overlay {
     this.cam = cam
     this.marks = [...pad]
     const s = m.t < 0.5 ? m.left : m.right
+    const annotations = episodeLabels(this, m, o, episode)
     this.fronts(m, sel, o)
     const close = cam.scale >= 3.5 || ['density', 'armor', 'air', 'navy'].includes(o.lens)
     if (!close) this.cities(s, o, true)
@@ -1142,5 +1156,6 @@ export class Overlay {
       }
       c.stroke()
     }
+    for (const draw of annotations) draw()
   }
 }

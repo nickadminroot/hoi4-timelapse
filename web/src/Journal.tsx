@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  Anchor,
+  Crosshair,
   ArrowDown,
   ArrowUp,
   Bookmark,
@@ -24,9 +26,13 @@ import { dateLabel, fmt, matches, type Occurrence, type Selection } from './data
 import { Button, Field, short, vars } from './common'
 import { eventTypes } from './event'
 import { DownloadLink } from './Timeline'
+import { EpisodeHistory } from './EpisodeHistory'
+import { site, present, location, outcome, results, starts } from './episodes'
 import './journal.css'
 
 const kinds = {
+  pocket: ['Котлы', Crosshair, '#ff9d84'],
+  naval: ['Морские бои', Anchor, '#8ad6ff'],
   war: ['Войны', Swords, '#ff858a'],
   front: ['Фронты', Flag, '#ffbf78'],
   capital: ['Столицы', Crown, '#dfabff'],
@@ -46,6 +52,7 @@ type Story = {
   where: string
   haystack: string
   sel: Selection
+  entry?: Occurrence
   mark?: Note
   extra?: string[]
 }
@@ -60,7 +67,7 @@ function stories(p: Player) {
       frame = e.frame,
       topic = eventTypes[type],
       v = fmt(e.value)
-    const place = e.state ? r.state(e.state) : where(e.province),
+    const place = e.episode ? location(r, e) : e.state ? r.state(e.state) : where(e.province),
       a = name(e.a),
       b = name(e.b),
       tags = Array.from(new Set([e.a, e.b, ...(e.members || []), ...(e.pairs?.flat() || [])].filter(Boolean)))
@@ -72,7 +79,12 @@ function stories(p: Player) {
     let title = `${a} × ${b}`,
       detail = '',
       extra: string[] | undefined
-    if (group === 'faction') {
+    if (e.episode) {
+      const ep = e.episode
+      title =
+        ep.type === 'pocket' ? `${place} · ${e.members?.map(name).join(', ')}` : `${place} · ${a} × ${b}`
+      detail = `${starts(ep)} · ${ep.type === 'naval' ? outcome(ep) : results[ep.reason]}`
+    } else if (group === 'faction') {
       title = b
       detail = e.members?.map(name).join(', ') || a
     } else if (group === 'front') {
@@ -108,6 +120,15 @@ function stories(p: Player) {
       topic,
       detail,
       place,
+      ...(e.episode
+        ? [
+            results[e.episode.reason],
+            outcome(e.episode),
+            ...(e.episode.type === 'naval'
+              ? [e.episode.number, ...e.episode.sunk.map((s) => s.name)]
+              : e.episode.roster.map((u) => u.id)),
+          ]
+        : []),
       stamp(frame).date,
       frame,
       ...tags,
@@ -116,6 +137,7 @@ function stories(p: Player) {
     ].join(' ')
     return {
       key: 'e' + i,
+      entry: e.episode ? e : undefined,
       frame,
       group,
       important: e.importance === 3,
@@ -173,7 +195,19 @@ function go(p: Player, e: Story, open = false) {
     })
   }
 }
-function StoryRow({ e, chosen, p, jump }: { e: Story; chosen: boolean; p: Player; jump: () => void }) {
+function StoryRow({
+  e,
+  chosen,
+  p,
+  jump,
+}: {
+  e: Story
+  chosen: boolean
+  p: Player
+  jump: (story: Story) => void
+}) {
+  const selected: Story =
+    chosen && e.entry ? { ...e, frame: p.i + 1, sel: { kind: 'province', id: site(e.entry, p.i + 1) } } : e
   const [group, Icon, col] = kinds[e.group],
     s = p.repo.meta.frames[e.frame - 1],
     track = e.sel.kind === 'front' ? e.sel.track : 0
@@ -183,7 +217,7 @@ function StoryRow({ e, chosen, p, jump }: { e: Story; chosen: boolean; p: Player
       id={'story-' + e.key}
       style={vars({ '--e': col })}
     >
-      <button className="j-line" onClick={jump} title={`Перейти к сейву №${e.frame}`}>
+      <button className="j-line" onClick={() => jump(e)} title={`Перейти к сейву №${e.frame}`}>
         <time>
           <b>{dateLabel(s.date, 'mini')}</b>
           <span>{s.date.slice(0, 4)}</span>
@@ -205,6 +239,13 @@ function StoryRow({ e, chosen, p, jump }: { e: Story; chosen: boolean; p: Player
       </button>
       {chosen && (
         <div className="j-expanded">
+          {e.entry && (
+            <EpisodeHistory
+              e={e.entry}
+              p={p}
+              jump={(frame, id) => jump({ ...e, frame, sel: { kind: 'province', id } })}
+            />
+          )}
           {e.extra && (
             <div className="j-wars">
               {e.extra.map((a, i) => (
@@ -223,10 +264,10 @@ function StoryRow({ e, chosen, p, jump }: { e: Story; chosen: boolean; p: Player
                   <span className="ellipsis">{e.where}</span>·
                 </>
               )}{' '}
-              №{e.frame} · {s.date.slice(11)}
+              №{selected.frame} · {dateLabel(p.repo.meta.frames[selected.frame - 1].date, 'numbers')}
             </span>
             <div className="row">
-              <DownloadLink p={p} frame={e.frame} compact />
+              <DownloadLink p={p} frame={selected.frame} compact />
               {!!track && (
                 <Button
                   tip="Численность за весь период"
@@ -242,7 +283,7 @@ function StoryRow({ e, chosen, p, jump }: { e: Story; chosen: boolean; p: Player
                 className="box"
                 size={14}
                 icon={LocateFixed}
-                onClick={() => go(p, e, true)}
+                onClick={() => go(p, selected, true)}
               >
                 На карту
               </Button>
@@ -258,7 +299,7 @@ export function Journal() {
     [filter, type] = useState(''),
     [major, toggle] = useState(false),
     [q, search] = useState(''),
-    [pin, point] = useState(''),
+    [pin, point] = useState(p.story),
     [query, show] = useState(false)
   const all = useMemo(() => stories(p), [p, p.bookmarks]),
     list = useMemo(
@@ -268,8 +309,24 @@ export function Journal() {
         ),
       [all, q, filter, major],
     )
+  const here = (e: Story) => e.frame === p.i + 1 || (e.entry && present(e.entry, p.i + 1))
   const chosen =
-    list.find((e) => e.key === pin && e.frame === p.i + 1) || list.find((e) => e.frame === p.i + 1)
+    list.find((e) => e.key === pin && here(e)) || list.find((e) => e.frame === p.i + 1) || list.find(here)
+  useLayoutEffect(() => {
+    if (!p.story) return
+    point(p.story)
+    p.story = ''
+    type('')
+    search('')
+    toggle(false)
+    track(true)
+  }, [p, p.story])
+  useLayoutEffect(() => {
+    if (p.episode === chosen?.entry) return
+    p.episode = chosen?.entry
+    p.persist()
+    p.emit()
+  }, [p, chosen])
   const before = list.findLast((e) => e.frame < p.i + 1),
     after = list.find((e) => e.frame > p.i + 1),
     active = chosen || before || after
@@ -334,7 +391,7 @@ export function Journal() {
               track(true)
             }}
             auto
-            hint="Название, страна, тег, место или год"
+            hint="Место, страна, год, корабль, № боя или дивизии"
           />
         )}
       </header>
@@ -384,14 +441,13 @@ export function Journal() {
                   <span>{dateLabel(p.date, 'short')}</span>
                 </div>
               )}
-              <StoryRow p={p} e={e} chosen={chosen === e} jump={() => jump(e)} />
+              <StoryRow p={p} e={e} chosen={chosen === e} jump={jump} />
             </div>
           ))
         )}
       </div>
       <footer>
-        Дата первого наблюдения в сейве. Исчезновение воюющих пар может быть связано с изменением состава
-        войны.
+        Даты — первое и последнее наблюдения в сейвах. Нажмите на подпись на карте, чтобы открыть ход боя.
       </footer>
     </section>
   )
