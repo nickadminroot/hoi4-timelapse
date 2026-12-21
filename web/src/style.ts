@@ -227,6 +227,7 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
     if (paper) {
       const inactive = !a || (lens === 'fronts' && !a[1])
       let c = inactive ? tint(ivory, 0xcad9bb, (hash(tag) % 14) / 28) : pigment(repo, mixed ? side : tag)
+      if (o.paperColors) c = o.paperColors[mixed ? side : tag] ?? o.paperColors['*'] ?? c
       if (lens === 'occupation') c = tint(c, ivory, 0.57)
       if (!matches && !limit) c = tint(c, 0xdfdbcc, 0.83)
       tones[i] = c

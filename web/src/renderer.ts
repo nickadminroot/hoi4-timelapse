@@ -213,6 +213,7 @@ export class Ground {
       { w } = repo.raster
     const key = [
       o.theme,
+      o.paperColors ? JSON.stringify(o.paperColors) : '',
       o.theme === 'paper' && o.relief,
       o.lens,
       o.filter,

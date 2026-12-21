@@ -221,6 +221,7 @@ export type Lens =
   | 'victory'
   | 'terrain'
 export type Options = {
+  paperColors?: Dict<number>
   theme: 'neon' | 'paper'
   lens: Lens
   army: boolean
