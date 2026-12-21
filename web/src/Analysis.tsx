@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlignStartVertical,
   ArrowLeft,
@@ -14,6 +15,7 @@ import {
   Info,
   ListFilter,
   MapPin,
+  Maximize2,
   Plus,
   Swords,
   X,
@@ -22,7 +24,7 @@ import { dateLabel, faction, fmt, matches, signed, type Replay } from './data'
 import { actors, usePlayer, type WindowSize, type Player, type Subject } from './player'
 import { Actor, ActorList, Button, Field, short, usePopup } from './common'
 import { current, label, metric, metrics, origin, places, series, unit, type Mode, type Row } from './metrics'
-import { Graph, ranges, useInterval } from './Graph'
+import { Graph, ranges, useInterval, type GraphProps } from './Graph'
 import { seriesColors } from './style'
 import './analysis.css'
 
@@ -272,7 +274,89 @@ function TableRow({
     </div>
   )
 }
-export function Analysis() {
+function MapChart({
+  plot,
+  caption,
+  subtitle,
+  multi,
+  target,
+}: {
+  plot: GraphProps
+  caption: string
+  subtitle: string
+  multi: boolean
+  target: HTMLDivElement | null
+}) {
+  const p = usePlayer()
+  const [folded, fold] = useState(false)
+  const panel = useRef<HTMLElement>(null)
+  // Reserve the panel's actual footprint for map labels, including when the legend wraps.
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!el || !target) return
+    const update = () => {
+      const w = el.offsetWidth,
+        h = el.offsetHeight
+      p.reserveChart?.({ x: el.offsetLeft + w / 2, y: target.offsetTop + el.offsetTop + h / 2, w, h })
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    observer.observe(target)
+    return () => {
+      observer.disconnect()
+      p.reserveChart?.()
+    }
+  }, [p, target, folded, !!p.path])
+  if (!target) return null
+  return createPortal(
+    folded ? (
+      <Button
+        className="map-chart floatbar"
+        icon={ChartLine}
+        tip="Показать график на карте"
+        onClick={() => fold(false)}
+      />
+    ) : (
+      <section ref={panel} className="map-chart" aria-label="График на карте">
+        <div className="map-chart-head row">
+          <button
+            className="row"
+            title={`${caption} · ${subtitle}`}
+            aria-label="Открыть большой график"
+            onClick={() => p.open('analysis')}
+          >
+            <ChartLine size={17} className="mint" />
+            <span className="ellipsis">
+              <b className="ellipsis">{caption}</b>
+              <small className="ellipsis">{subtitle}</small>
+            </span>
+            <Maximize2 size={15} />
+          </button>
+          <Button icon={ChevronDown} tip="Свернуть график на карте" size={16} onClick={() => fold(true)} />
+        </div>
+        <Graph {...plot} mini />
+        <div className="map-chart-values">
+          {plot.rows.map((row) => {
+            const value = current(p, row)
+            const name = multi ? label(row.key) : short(row.name)
+            return (
+              <div className="row" key={row.key} title={row.name}>
+                <i className="square" style={{ color: row.color }} />
+                <span className="ellipsis">{name}</span>
+                <b className="num" style={{ color: row.color }}>
+                  {p.approximate && value != null ? '≈ ' : ''}
+                  {fmt(value, plot.places)}
+                </b>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+    ),
+    target,
+  )
+}
+export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
   const p = usePlayer(),
     r = p.repo,
     s = p.scope,
@@ -316,11 +400,15 @@ export function Analysis() {
   const mixedUnits = multi && keys.some((k) => unit(k) !== unit(key)),
     measured = mode === 'index' || mode === 'share' ? '%' : denom || mixedUnits ? '' : unit(key)
   const precision = measured === '%' ? 1 : denom ? 4 : Math.max(mode === 'day' ? 2 : 0, ...keys.map(places))
-  const title = multi ? short(r.name(side)) + ' · ' + keys.length + ' показателя' : label(key)
+  const title = multi
+    ? `${short(r.name(side))} · ${keys.length} ${keys.length < 5 ? 'показателя' : 'показателей'}`
+    : label(key)
   const scopeName = global
     ? 'Страны и альянсы'
     : s.kind === 'front'
-      ? `${p.title(s)} · №${s.track}`
+      ? p.s.tracks.has(s.track)
+        ? `${p.title(s)} · №${s.track}`
+        : p.title(s)
       : `Гарнизон · ${r.zone(s.district)}`
   function select(k: string) {
     overlay([])
@@ -339,14 +427,6 @@ export function Analysis() {
     expand(false)
   }
   function change(sub: Subject) {
-    menu.close()
-    overlay([])
-    hideRows([])
-    divide('')
-    setMode('raw')
-    const tr = sub.kind === 'front' ? sub.track : 0
-    zoom(tr ? 'life' : 'all')
-    mark(tr ? r.series.fronts[tr].points[0][0] - 1 : p.runFirst - 1)
     p.plot(metrics(r, sub).includes(key) ? key : 'soldiers', sub)
   }
   function compare(codes: string[]) {
@@ -377,6 +457,36 @@ export function Analysis() {
     if (hide.includes(k)) hideRows(hide.filter((v) => v !== k))
     else if (visible.length > 1) hideRows([...hide, k])
     else hideRows([])
+  }
+  const plot = {
+    rows: visible,
+    a,
+    b,
+    zero,
+    places: precision,
+    unit: measured,
+    base,
+    onBase: mark,
+    label: title,
+  }
+  if (p.page !== 'analysis') {
+    const caption = title + (denom ? ' / ' + label(denom) : '') + (measured ? ' · ' + measured : '')
+    const subtitle = [
+      global ? (multi ? 'Сравнение показателей' : metric(key).group) : scopeName,
+      mode !== 'raw' && modes[mode][0],
+      span === 'all' ? 'Вся партия' : ranges.find((v) => v.key === span)?.label,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    return (
+      <MapChart
+        plot={plot}
+        caption={caption}
+        subtitle={subtitle}
+        multi={multi}
+        target={p.page === 'map' && !p.immersive ? mapFoot : null}
+      />
+    )
   }
   const baseDate = r.meta.frames[base],
     split = p.split
@@ -611,17 +721,7 @@ export function Analysis() {
             </div>
           </div>
           <div className="plot-box">
-            <Graph
-              rows={visible}
-              a={a}
-              b={b}
-              zero={zero}
-              places={precision}
-              unit={measured}
-              base={base}
-              onBase={mark}
-              label={title}
-            />
+            <Graph {...plot} />
           </div>
           <div className="plot-sizing">
             <div className="plot-table">

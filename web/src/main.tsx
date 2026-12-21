@@ -42,7 +42,7 @@ function switchPage(p: Player, k: Page) {
     return
   }
   if (k === 'reports') p.report(p.sel.kind === 'country' ? p.tab : 'units')
-  else if (k === 'analysis') {
+  else if (k === 'analysis' && !p.plotId) {
     const root = p.subject(),
       key = root.kind === 'world' ? (p.metric in p.repo.fields ? p.metric : 'soldiers') : p.mini
     p.plot(key, root)
@@ -166,6 +166,7 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
     map = p.page === 'map',
     journal = p.page === 'events',
     detail = map && p.panel && !p.immersive
+  const [mapFoot, setMapFoot] = useState<HTMLDivElement | null>(null)
   useEffect(() => keys(p), [p])
   useEffect(() => {
     const stay = () => {
@@ -180,7 +181,7 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
     >
       {!p.immersive && <Top />}
       <main className="stage">
-        <World />
+        <World mapFoot={setMapFoot} />
         {detail && <Board />}
         <Suspense fallback={<Pending />}>
           {journal && (
@@ -188,7 +189,8 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
               <Journal />
             </div>
           )}
-          {p.page === 'analysis' && <Analysis />}
+          {/* Switching views keeps the plot and its time window. Only a new plot resets them. */}
+          {p.plotId > 0 && <Analysis key={p.plotId} mapFoot={mapFoot} />}
           {p.page === 'reports' && <Reports />}
         </Suspense>
       </main>

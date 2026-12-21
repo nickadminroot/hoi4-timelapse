@@ -15,7 +15,7 @@ import {
   urlParams,
 } from './data'
 import type { Camera, Dict, Front, Lens, Moment, Options, Selection } from './data'
-import type { Path } from './overlay'
+import type { Mark, Path } from './overlay'
 import { lenses } from './style'
 import { counterOptions } from './frontStats'
 import { episodeKey, present, site } from './episodes'
@@ -135,6 +135,7 @@ export class Player {
   sel: Selection
   compare: string[]
   scope: Subject
+  plotId = 0
   metric = 'soldiers'
   mini = 'soldiers'
   options: Options = { ...DEFAULT_OPTIONS }
@@ -157,6 +158,7 @@ export class Player {
   immersive = false
   split = false
   fly?: (target: Target) => void
+  reserveChart?: (bounds?: Mark) => void
   camera?: Camera
   #sub = new Set<() => void>()
   story = ''
@@ -537,6 +539,7 @@ export class Player {
     this.select({ kind: 'country', code }, focus)
   }
   plot(key: string, scope: Subject = this.subject()) {
+    this.plotId++
     this.metric = key
     this.scope = scope
     this.open('analysis')

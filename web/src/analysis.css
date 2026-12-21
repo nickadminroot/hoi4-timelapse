@@ -439,3 +439,109 @@
     overflow: visible;
   }
 }
+
+/* Anchor above the map legend, including when its labels wrap. */
+.map-chart {
+  position: absolute;
+  left: 16px;
+  bottom: calc(100% - 20px);
+  pointer-events: auto;
+  color: var(--ink);
+}
+.world:has(.route-panel) .map-chart {
+  bottom: calc(100% + 48px);
+}
+section.map-chart {
+  width: min(clamp(346px, 34cqw, 402px), 100% - 76px);
+  padding: 6px 12px 9px;
+  background: linear-gradient(145deg, #122235f7, #0a1421f7);
+  border: 1px solid #435469ba;
+  border-radius: 11px;
+  box-shadow: var(--shadow);
+  font-size: 12px;
+}
+.map-chart-head {
+  gap: 5px;
+  margin-right: -6px;
+}
+.map-chart-head > .row {
+  flex: 1;
+}
+.map-chart-head svg,
+.map-chart-values b {
+  flex: none;
+}
+.map-chart-head .ellipsis {
+  display: block;
+  flex: 1;
+}
+.map-chart-head b {
+  font-size: 13px;
+  font-weight: 780;
+}
+.map-chart-head small,
+.map-chart-head svg:last-child {
+  color: var(--muted);
+}
+.map-chart-head button:hover svg:last-child {
+  color: var(--mint);
+}
+.map-chart .graph {
+  height: clamp(90px, 13dvh, 148px);
+  margin: 3px 0 7px;
+}
+.map-chart .graph-hint {
+  top: auto;
+  bottom: 16px;
+}
+.map-chart-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 14px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  max-height: 52px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.map-chart-values > .row {
+  gap: 6px;
+  color: #c7d6e5;
+  font-size: 11px;
+}
+.map-chart-values > :only-child {
+  grid-column: 1/-1;
+}
+.map-chart-values b {
+  margin-left: auto;
+  font-size: 14px;
+  white-space: nowrap;
+}
+@container (max-width:760px) {
+  .map-chart {
+    left: 10px;
+  }
+}
+@container (max-width:415px) {
+  .map-chart-values {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-height: 510px) {
+  section.map-chart {
+    padding-block: 2px;
+  }
+  .map-chart .graph.small {
+    margin: 0;
+    height: 72px;
+    min-height: 0;
+  }
+  .map-chart-values,
+  .map-chart-head small.ellipsis {
+    display: none;
+  }
+  .map-chart-head .ctrl {
+    height: 26px;
+  }
+}

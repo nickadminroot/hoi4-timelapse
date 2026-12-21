@@ -102,6 +102,12 @@ function viewport(
     return view
   }
   let cam = (p.camera = fix(initialCamera()))
+  let chart: Mark | undefined
+  p.reserveChart = (bounds) => {
+    chart = bounds
+    dirty = true
+    paint()
+  }
   let hidden = false,
     dirty = true,
     prev = '',
@@ -143,6 +149,7 @@ function viewport(
     lastPath = p.path
     lastEpisode = p.episode
     if (!p.immersive) {
+      if (chart && p.page === 'map') pads.push(chart)
       pads.push(
         { x: 174, y: 27, w: 348, h: 58 },
         { x: w - 98, y: 27, w: 196, h: 58 },
@@ -421,6 +428,7 @@ function viewport(
     size.disconnect()
     unsub()
     p.fly = undefined
+    p.reserveChart = undefined
     base.dispose()
   }
 }
@@ -642,7 +650,7 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
     .sort((a, b) => a.localeCompare(b))
     .slice(0, 3)
   return (
-    <div className="mapfoot">
+    <>
       <div className="legend">
         {heat ? (
           <>
@@ -698,7 +706,7 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
       <span className="ruler" style={{ minWidth: Math.max(44, (value * scale) / r.c.scale) }}>
         {fmt(value)} км
       </span>
-    </div>
+    </>
   )
 }
 function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElement }) {
@@ -843,7 +851,7 @@ function Track({ p }: { p: Player }) {
     </div>
   )
 }
-export function World() {
+export function World({ mapFoot }: { mapFoot: (node: HTMLDivElement | null) => void }) {
   const p = usePlayer(),
     box = useRef<HTMLDivElement>(null),
     base = useRef<HTMLCanvasElement>(null),
@@ -882,7 +890,9 @@ export function World() {
           {!p.immersive ? (
             <>
               <Toolbar p={p} scale={scale} />
-              <Legend p={p} scale={scale} />
+              <div className="mapfoot" ref={mapFoot}>
+                <Legend p={p} scale={scale} />
+              </div>
             </>
           ) : (
             <Button
