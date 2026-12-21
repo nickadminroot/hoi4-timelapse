@@ -274,5 +274,13 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
     attrs[id] = (ctrl & 65535) | (groups[who] << 16)
     shades[id] = c | (bits << 24)
   }
+  if (selected.kind === 'front') {
+    const front = s.tracks.get(selected.track)
+    if (front)
+      for (const [, a, b] of front.edges) {
+        shades[a] |= 32 << 24
+        shades[b] |= 32 << 24
+      }
+  }
   return { attrs, shades }
 }

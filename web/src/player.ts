@@ -16,7 +16,7 @@ import {
 } from './data'
 import type { Camera, Dict, Front, Lens, Moment, Options, Selection } from './data'
 import type { Mark, Path } from './overlay'
-import { lenses } from './style'
+import { color, lenses, plotColors } from './style'
 import { counterOptions } from './frontStats'
 import { episodeKey, present, site } from './episodes'
 import type { Occurrence } from './data'
@@ -110,6 +110,34 @@ export function actors(repo: Replay, m: Moment, local = false) {
         (repo.value(m, b, 'soldiers') || 0) - (repo.value(m, a, 'soldiers') || 0),
     )
 }
+// Rank over the recording, so seeking or opening a link before an alliance
+// formed never changes the comparison. Missing samples remain gaps in Graph.
+export function initialChart(repo: Replay) {
+  const { values } = repo.series
+  for (const metric of ['est_mil_ic', 'soldiers']) {
+    const column = repo.fields[metric]
+    if (column == null) continue
+    for (const alliances of [true, false]) {
+      const ranked = Object.keys(values)
+        .filter((code) => faction(code) === alliances)
+        .map((code) => ({
+          code,
+          peak: values[code].reduce((max, row) => Math.max(max, row?.[column] ?? 0), 0),
+        }))
+        .filter((row) => row.peak > 0)
+        .sort((a, b) => b.peak - a.peak)
+      if (ranked.length >= (alliances ? 2 : 1)) {
+        const codes = ranked.slice(0, 4).map((row) => row.code)
+        // Keep named coalitions' established colours before assigning contrast
+        // colours to custom alliances with similar map colours.
+        const colors = plotColors(repo, [...codes].reverse())
+        codes.sort((a, b) => Number(colors[a] !== color(repo, a)) - Number(colors[b] !== color(repo, b)))
+        return { metric, codes }
+      }
+    }
+  }
+  return { metric: 'soldiers', codes: Object.keys(values).slice(0, 4) }
+}
 export function readLocal<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(`chronos:${key}`)
@@ -136,7 +164,7 @@ export class Player {
   compare: string[]
   scope: Subject
   plotId = 0
-  metric = 'soldiers'
+  metric: string
   mini = 'soldiers'
   options: Options = { ...DEFAULT_OPTIONS }
   playing = false
@@ -186,23 +214,11 @@ export class Player {
         this.sel = { kind: 'province', id: site(this.episode, this.i + 1) }
       }
     }
-    this.compare = actors(repo, this.m, true)
-      .filter((k) => faction(k))
-      .slice(0, 3)
-    if (this.compare.length < 2)
-      this.compare = actors(repo, this.m, true)
-        .filter((k) => !faction(k))
-        .slice(0, 3)
-    this.scope = this.subject()
-    if (q.get('theme') === 'paper')
-      this.options = {
-        ...this.options,
-        theme: 'paper',
-        labels: false,
-        grid: false,
-        cities: false,
-        garrisons: false,
-      }
+    const chart = initialChart(repo)
+    this.compare = chart.codes
+    this.metric = chart.metric
+    this.scope = { kind: 'world', codes: this.compare }
+    if (q.get('theme') === 'paper') this.options.theme = 'paper'
     const flags = q.get('layers')
     if (flags && /^[01]{10,12}$/.test(flags)) {
       layerKeys.forEach((k, i) => {
@@ -377,11 +393,7 @@ export class Player {
   theme(theme: Options['theme']) {
     if (theme === this.options.theme) return
     const { garrisons, labels, cities, grid } = this.options
-    const next =
-      theme === 'paper'
-        ? { garrisons: false, labels: false, cities: false, grid: false }
-        : { garrisons: true, labels: true, cities: true, grid: true }
-    this.adjust({ theme, ...next, ...this.savedLayers })
+    this.adjust({ theme, ...this.savedLayers })
     this.savedLayers = { garrisons, labels, cities, grid }
   }
   radius(km: number) {

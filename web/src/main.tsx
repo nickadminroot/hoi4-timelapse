@@ -42,11 +42,7 @@ function switchPage(p: Player, k: Page) {
     return
   }
   if (k === 'reports') p.report(p.sel.kind === 'country' ? p.tab : 'units')
-  else if (k === 'analysis' && !p.plotId) {
-    const root = p.subject(),
-      key = root.kind === 'world' ? (p.metric in p.repo.fields ? p.metric : 'soldiers') : p.mini
-    p.plot(key, root)
-  } else p.open(k)
+  else p.open(k)
 }
 function Top() {
   const p = usePlayer(),
@@ -190,7 +186,7 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
             </div>
           )}
           {/* Switching views keeps the plot and its time window. Only a new plot resets them. */}
-          {p.plotId > 0 && <Analysis key={p.plotId} mapFoot={mapFoot} />}
+          <Analysis key={p.plotId} mapFoot={mapFoot} />
           {p.page === 'reports' && <Reports />}
         </Suspense>
       </main>

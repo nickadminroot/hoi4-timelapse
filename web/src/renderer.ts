@@ -84,12 +84,41 @@ export function selectionId(s: Selection) {
   return s.kind === 'country' ? s.code : s.kind === 'province' ? s.id : -1
 }
 export const worldX = (x: number, w: number) => ((x % w) + w) % w
-export function hit(repo: Replay, cam: Camera, w: number, h: number, x: number, y: number) {
-  const r = repo.raster,
-    i = Math.floor(worldX(cam.x + (x - w / 2) / cam.scale, r.w)),
-    j = Math.floor(cam.y + (y - h / 2) / cam.scale)
-  if (j < 0 || j >= r.h) return -1
-  return j * r.w + i
+// Match the cubic province coverage in atlas.frag, including the map seam.
+function kernel(x: number) {
+  const y = 1 - x
+  return [0.14 * y ** 3, 0.72 + x * x * (0.74 * x - 1.32), 0.72 + y * y * (0.74 * y - 1.32), 0.14 * x ** 3]
+}
+export function hit(base: Ground, t: number, cam: Camera, w: number, h: number, x: number, y: number) {
+  const r = base.repo.raster,
+    u = worldX(cam.x + (x - w / 2) / cam.scale, r.w) - 0.5,
+    v = cam.y + (y - h / 2) / cam.scale - 0.5
+  if (v < -0.5 || v >= r.h - 0.5) return -1
+  const a = Math.floor(u),
+    b = Math.floor(v),
+    wx = kernel(u - a),
+    wy = kernel(v - b)
+  const sample = (i: number, j: number) => {
+    const index = clamp(b + j, 0, r.h - 1) * r.w + worldX(a + i, r.w)
+    const id = r.ids[index]
+    const owner = base.pal[id * 4 + (t * 255 >= base.movement.pixels[index] ? 2 : 0)] & 65535
+    return { id, owner }
+  }
+  const candidates = [sample(0, 0), sample(1, 0), sample(0, 1), sample(1, 1)].map((cell) => ({
+    ...cell,
+    total: 0,
+    mass: 0,
+  }))
+  for (let j = 0; j < 4; j++)
+    for (let i = 0; i < 4; i++) {
+      const { id, owner } = sample(i - 1, j - 1)
+      for (const c of candidates)
+        if (c.owner === owner) {
+          c.total += wx[i] * wy[j]
+          if (c.id === id) c.mass += wx[i] * wy[j]
+        }
+    }
+  return candidates.sort((a, b) => b.total - a.total || b.mass - a.mass)[0].id
 }
 export class Ground {
   gl: WebGL2RenderingContext
@@ -187,7 +216,7 @@ export class Ground {
       o.theme === 'paper' && o.relief,
       o.lens,
       o.filter,
-      sel.kind === 'country' ? sel.code : '',
+      sel.kind === 'country' ? sel.code : sel.kind === 'front' ? sel.track : '',
     ].join('/')
     const reset = key !== this.key
     this.#full = reset

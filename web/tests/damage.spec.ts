@@ -5,7 +5,7 @@ import type { Rect } from '../src/advance'
 test('offscreen changes, high density displays and full redraw thresholds', () => {
   const view = { x: 100, y: 100, scale: 1 }
   expect(visibleRects([[20, 20, 2, 5]], 256, view, 100, 80, 2)).toEqual([])
-  expect(visibleRects([[94, 95, 4, 10]], 256, view, 100, 80, 2)).toEqual([[85, 67, 14, 26]])
+  expect(visibleRects([[94, 95, 4, 10]], 256, view, 100, 80, 2)).toEqual([[83, 65, 18, 30]])
   expect(visibleRects([[50, 60, 90, 80]], 256, view, 100, 80, 2)).toBeNull()
 })
 
@@ -30,8 +30,8 @@ test('every changed texel and its neighbors are redrawn through the date line', 
         }
         for (const [u, v, a, b] of rects)
           for (let repeat = -2; repeat <= 3; repeat++) {
-            for (let i = u - 1; i <= u + a; i++)
-              for (let j = v - 1; j <= v + b; j++) {
+            for (let i = u - 2; i <= u + a + 1; i++)
+              for (let j = v - 2; j <= v + b + 1; j++) {
                 const dx = Math.floor(((i + repeat * 256 + 0.5 - x) * scale + w / 2) * dpr),
                   dy = Math.floor(((j + 0.5 - view.y) * scale + h / 2) * dpr)
                 if (dx < 0 || dy < 0 || dx >= Math.round(w * dpr) || dy >= Math.round(h * dpr)) continue

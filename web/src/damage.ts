@@ -16,14 +16,13 @@ export function visibleRects(
     wrap = scale * worldWidth
   const width = Math.round(w * dpr),
     height = Math.round(h * dpr)
-  // The atlas shader samples four neighbors per pixel. Cover a full neighboring
-  // texel on either side and a physical pixel of coordinate rounding.
+  // Cover the cubic filter’s two-texel radius plus one physical pixel of rounding.
   for (const [x, y, a, b] of changed) {
-    const y0 = Math.max(0, Math.floor((y - 1 - cam.y) * scale + (h * dpr) / 2) - 1)
-    const y1 = Math.min(height, Math.ceil((y + b + 1 - cam.y) * scale + (h * dpr) / 2) + 1)
+    const y0 = Math.max(0, Math.floor((y - 2 - cam.y) * scale + (h * dpr) / 2) - 1)
+    const y1 = Math.min(height, Math.ceil((y + b + 2 - cam.y) * scale + (h * dpr) / 2) + 1)
     if (y1 <= y0) continue
-    const start = (x - 1 - cam.x) * scale + (w * dpr) / 2 - 1,
-      span = (a + 2) * scale + 2
+    const start = (x - 2 - cam.x) * scale + (w * dpr) / 2 - 1,
+      span = (a + 4) * scale + 2
     for (let left = start - Math.ceil((start + span) / wrap - 1) * wrap; left < width; left += wrap) {
       let x0 = Math.max(0, Math.floor(left)),
         x1 = Math.min(width, Math.ceil(left + span)),

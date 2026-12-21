@@ -67,8 +67,12 @@ test('map and analysis share the same series, calculation, range and comparison 
   page: p,
 }) => {
   const chart = p.getByRole('region', { name: 'График на карте' })
-  await expect(chart).toHaveCount(0)
+  await expect(chart).toContainText('Военная выработка за всё время · IC')
+  await expect(chart).toContainText('Вся партия')
+  await expect(chart.locator('.map-chart-values .num')).toHaveCount(4)
   await button(p, 'Графики').click()
+  await expect(p.locator('.plot-name')).toContainText('Военная выработка за всё время')
+  await button(p, 'На фронте').click()
   await button(p, 'Наложить · Дивизии').click()
   await button(p, 'Разделить на другой показатель').click()
   await p.locator('.ratio-panel button').filter({ hasText: 'Танки' }).first().click()
@@ -106,7 +110,6 @@ test('map and analysis share the same series, calculation, range and comparison 
 test('map chart follows playback independently of the inspector and folds away', async ({ page: p }) => {
   const chart = p.locator('section.map-chart')
   await p.keyboard.press('2')
-  await button(p, 'По странам').click()
   await p.locator('.metrics input').fill('Военная выработка')
   await p
     .locator('.metric-key')
@@ -222,7 +225,7 @@ test('switch to a second campaign after navigating events and graph', async ({ p
   await expect(p.locator('.current')).toContainText('Испания и Китай')
   await expect(p.locator('.b-heading')).not.toContainText('Восточный фронт')
   await expect(p.locator('.plot-table')).toHaveCount(0)
-  await expect(p.locator('.map-chart')).toHaveCount(0)
+  await expect(p.locator('.map-chart')).toContainText('Военная выработка за всё время')
   await expect
     .poll(() => p.evaluate(() => Number(new URLSearchParams(location.hash.slice(1)).get('x'))))
     .toBeGreaterThan(3900)
@@ -389,8 +392,19 @@ test('configure independent front labels in both styles and restore them from th
   const layers = button(p, 'Настроить слои'),
     check = (name: string) => p.getByRole('checkbox', { name, exact: true })
   await layers.click()
-  await expect(check('Дивизии')).not.toBeChecked()
-  await expect(check('Силы сторон')).toBeChecked()
+  for (const name of [
+    'Дивизии',
+    'Авиация',
+    'Флот',
+    'Гарнизоны',
+    'Названия стран',
+    'Города и столицы',
+    'Границы провинций',
+    'Координатная сетка',
+  ])
+    await expect(check(name)).not.toBeChecked()
+  for (const name of ['Силы сторон', 'Линии фронта', 'Котлы и морские бои', 'Рельеф и реки'])
+    await expect(check(name)).toBeChecked()
   await check('Линии фронта').uncheck()
   await check('Авиация').uncheck()
   await button(p, 'Настроить подписи').click()

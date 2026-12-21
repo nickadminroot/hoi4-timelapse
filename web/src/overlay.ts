@@ -542,7 +542,7 @@ export class Overlay {
     c.scale(cam.scale, cam.scale)
     c.translate(-g.x, -g.y)
     c.lineJoin = c.lineCap = 'round'
-    c.globalAlpha = alpha
+    c.globalAlpha = alpha * clamp((3 - cam.scale) / 1.5, 0, 1)
     if (paper && c.globalAlpha > 0.01) {
       c.lineWidth = (selected ? 4.2 : 2.2) / cam.scale
       c.strokeStyle = selected ? '#632c1788' : '#41281d58'
@@ -615,7 +615,9 @@ export class Overlay {
       r = m.right,
       paper = o.theme === 'paper'
     const selected = (f: Front) => sel.kind === 'front' && sel.track === f.track
-    if (o.contacts) {
+    // Vector strokes keep subpixel fronts visible on overview maps. At detail
+    // scales the atlas draws the entire stroke on the interpolated contour.
+    if (o.contacts && cam.scale < 3) {
       if (this.strokes?.left !== l || this.strokes.right !== r)
         this.strokes = { left: l, right: r, lines: contacts(l.data.fronts, r.data.fronts) }
       const { fixed, leaving, arriving } = this.strokes.lines
