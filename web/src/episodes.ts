@@ -150,7 +150,6 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
       sign: 'sunk',
       value: `${losses[0]} : ${losses[1]}` + (losses[2] ? ` +${losses[2]}` : ''),
     })
-  const title = finished ? 'Итог морского боя' : 'Морской бой'
   const detail = finished
     ? outcome(ep)
     : !sample
@@ -161,7 +160,7 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
     ...timing,
     parties,
     sign: 'battle' as const,
-    title,
+    title: 'Морской бой',
     detail,
     values,
     losses,

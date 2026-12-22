@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Replay, Moment, Occurrence } from '../src/data'
-import { episodeKey } from '../src/episodes'
+import { episodeBadge } from '../src/eventBadge'
+import { episodeKey, stage } from '../src/episodes'
 import { incidents, incidentBadge } from '../movie/events'
 
 const battle = (province: number) =>
@@ -49,8 +50,23 @@ test('the studio keeps both flags, separates participants from losses and honour
   expect(read(2).rows[1][1]).toBe('35')
   expect(read(2).rows[2]).toContain('Потоплено 1 : 4')
   expect(read(3).rows[1]).toEqual(read(2).rows[1])
-  expect(read(3).rows[2]).toContain('Потоплено 1 : 7')
-  expect(read(3, 300).title).toContain('22 июн')
+  expect(read(3).title).toBe('')
+  expect(read(3, 300).rows[2]).toEqual([{ icon: 'sunk' }, 'Потоплено 1 : 7 · 22 июн'])
+})
+
+test('the naval result itself replaces the heading, with or without confirmed sinkings', () => {
+  const result = stage(repo, moment(3), b)!
+  if (!('losses' in result)) throw Error('Expected a naval battle')
+  const live = episodeBadge(b, stage(repo, moment(2), b)!)
+  expect(live.title).toBe('Морской бой')
+  expect(episodeBadge(b, result)).toMatchObject({
+    title: '',
+    rows: [live.rows[0], [{ icon: 'sunk' }, 'Потоплено 1 : 7']],
+  })
+  expect(episodeBadge(b, { ...result, losses: [0, 0, 0] })).toMatchObject({
+    title: '',
+    rows: [live.rows[0], ['Без потоплений']],
+  })
 })
 
 test('reports without a combat roster reveal only confirmed losses up to this date', () => {

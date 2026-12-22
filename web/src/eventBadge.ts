@@ -12,8 +12,7 @@ type Flag = (tag: string) => HTMLImageElement | undefined
 // sinkings are different observations from a reported zero.
 export function episodeBadge(e: Occurrence, v: Stage, date = '', sides?: string[]): Badge {
   const ep = e.episode!
-  const heading = (text: string) => (date ? `${text} · ${date}` : text)
-  const title = heading(v.title)
+  const dated = (text: string) => (date ? `${text} · ${date}` : text)
   const rows: Row[] = sides?.length ? [[sides.join(' / ')]] : []
   const a = { flags: v.parties[0] }
   if ('losses' in v) {
@@ -24,19 +23,22 @@ export function episodeBadge(e: Occurrence, v: Stage, date = '', sides?: string[
     const lost: Row = [a, fmt(l), { icon: 'sunk' }, fmt(r), b]
     // Keep the strength and sinking rows in exactly the same order when
     // the result appears. Log-only encounters have no known force counts.
+    let title = dated('Потоплено кораблей')
     if (v.ships) {
+      title = v.finished ? '' : v.title
       rows.push(forces)
-      if (l || r || other) rows.push([{ icon: 'sunk' }, `Потоплено ${l} : ${r}`])
-      else if (v.finished) rows.push(['Без потоплений'])
+      if (l || r || other) rows.push([{ icon: 'sunk' }, dated(`Потоплено ${l} : ${r}`)])
+      else if (v.finished) rows.push([dated('Без потоплений')])
     } else rows.push(lost)
     if (other) rows.push([{ icon: 'unknown' }, `Ещё ${other} без указания стороны`])
     return {
       icon: 'anchor',
-      title: v.ships ? title : heading('Потоплено кораблей'),
+      title,
       rows,
       small: v.finished || !v.ships ? lost : forces,
     }
   }
+  const title = dated(v.title)
   if (!v.finished) {
     const [units, men] = v.values
     const row: Row = [a, `${units.value} див.`, { icon: 'soldier' }, men.value]
@@ -64,7 +66,7 @@ export function episodeBadge(e: Occurrence, v: Stage, date = '', sides?: string[
   const icons: Record<string, Sign> = { destroyed: 'lost', uncertain: 'unknown', joined: 'division' }
   return {
     icon: icons[ep.reason] ?? 'escaped',
-    title: mixed ? heading(`Вышло ${fmt(ep.out)} из ${fmt(ep.roster.length)} див.`) : title,
+    title: mixed ? dated(`Вышло ${fmt(ep.out)} из ${fmt(ep.roster.length)} див.`) : title,
     rows,
     small,
   }
@@ -81,7 +83,7 @@ export function cityBadge(name: string, tag: string, country: string): Badge {
 }
 
 const ink = '#fffef8',
-  shade = '#1c1917e0'
+  outline = '#201d1b94'
 const family = '"Roboto Condensed Variable", sans-serif'
 const paths = new Map<Sign, Path2D>()
 function symbol(c: CanvasRenderingContext2D, sign: Sign, x: number, y: number, w: number) {
@@ -89,21 +91,23 @@ function symbol(c: CanvasRenderingContext2D, sign: Sign, x: number, y: number, w
   if (!path) paths.set(sign, (path = new Path2D(signs[sign])))
   c.save()
   c.translate(x - w / 2, y - (w * 10) / 24)
-  c.scale(w / 24, w / 24)
-  c.lineJoin = 'round'
-  c.lineWidth = 3.2
-  c.strokeStyle = shade
+  // Keep the same stroke and shadow as the neighbouring glyphs at any icon size.
+  const unit = w / 24
+  c.scale(unit, unit)
+  c.lineWidth /= unit
   c.stroke(path)
-  c.shadowColor = 'transparent'
   c.fillStyle = sign === 'lost' || sign === 'sunk' ? '#ffb7a3' : sign === 'escaped' ? '#adffdf' : ink
   c.fill(path, 'evenodd')
   c.restore()
 }
 
-function letters(c: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, scale: number) {
-  c.lineJoin = 'round'
-  c.lineWidth = 1.3 * scale
-  c.strokeStyle = '#201d1b94'
+// Canvas centres the font box. Align the visible digits with the flags and silhouettes.
+function baselineOffset(c: CanvasRenderingContext2D) {
+  const digit = c.measureText('0')
+  return (digit.actualBoundingBoxAscent - digit.actualBoundingBoxDescent) / 2
+}
+
+function letters(c: CanvasRenderingContext2D, text: string, x: number, y: number, w: number) {
   c.strokeText(text, x, y, w)
   c.fillStyle = ink
   c.fillText(text, x, y, w)
@@ -114,7 +118,7 @@ function drawFlag(c: CanvasRenderingContext2D, flag: Flag, tag: string, x: numbe
   if (!im) {
     c.save()
     c.font = `700 ${14 * scale}px ${family}`
-    letters(c, tag, x, y, 29 * scale, scale)
+    letters(c, tag, x, y + baselineOffset(c), 29 * scale)
     c.restore()
     return
   }
@@ -127,13 +131,13 @@ function drawFlag(c: CanvasRenderingContext2D, flag: Flag, tag: string, x: numbe
   y = Math.round(y * ratio - h / 2)
   c.save()
   c.resetTransform()
-  c.fillStyle = '#201e1b'
+  c.fillStyle = outline
   c.fillRect(x - 1, y - 1, w + 2, h + 2)
   c.shadowColor = 'transparent'
   c.imageSmoothingQuality = 'high'
   c.drawImage(im, x, y, w, h)
   c.lineWidth = 1
-  c.strokeStyle = '#fffdee97'
+  c.strokeStyle = '#fffdee66'
   c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
   c.restore()
 }
@@ -151,7 +155,7 @@ function measure(c: CanvasRenderingContext2D, row: Row, scale: number) {
       const prev = list[i - 1]
       const flag = typeof cell !== 'string' && 'flags' in cell
       if (i) width += (flag && typeof prev !== 'string' && 'flags' in prev ? 3 : 7) * scale
-      const w = typeof cell === 'string' ? c.measureText(cell).width : (flag ? 30 : 22) * scale
+      const w = typeof cell === 'string' ? c.measureText(cell).width : (flag ? 30 : 20) * scale
       width += w
       return { cell, x: width - w / 2, w }
     })
@@ -205,10 +209,14 @@ export function drawBadge(
   c.shadowOffsetX = pixel
   c.shadowOffsetY = 1.4 * pixel
   c.shadowBlur = 2.4 * pixel
+  c.lineJoin = 'round'
+  c.lineWidth = 1.3 * scale
+  c.strokeStyle = outline
   if (pulse.ring) {
     c.globalAlpha = pulse.ring
     const r = pulse.radius * scale
-    c.strokeStyle = '#fffef5'
+    c.save()
+    c.strokeStyle = ink
     c.lineCap = 'butt'
     c.lineWidth = r * 0.115
     c.beginPath()
@@ -220,24 +228,26 @@ export function drawBadge(
       c.lineTo(p.x + x, p.y + y)
     }
     c.stroke()
-    symbol(c, icon, p.x, p.y, (icon === 'division' ? 15 : 18) * scale)
+    c.restore()
+    symbol(c, icon, p.x, p.y, (icon === 'division' ? 15 : 16) * scale)
   }
   if (label) {
     const { box, title, rows, line, heading, font } = label
     c.font = font
     c.textAlign = 'center'
     c.textBaseline = 'middle'
+    const offset = baselineOffset(c)
     const top = box.y - box.h / 2 + line / 2
     if (title) {
       c.globalAlpha = pulse.text
-      letters(c, title, box.x, top + pulse.lift * scale, box.w, scale)
+      letters(c, title, box.x, top + offset + pulse.lift * scale, box.w)
     }
     c.globalAlpha = pulse.body
     for (const [i, row] of rows.entries()) {
       const y = top + heading + i * line
       for (const { cell, x, w } of row.cells) {
         const cx = box.x - row.width / 2 + x
-        if (typeof cell === 'string') letters(c, cell, cx, y, w + 1, scale)
+        if (typeof cell === 'string') letters(c, cell, cx, y + offset, w + 1)
         else if ('icon' in cell) symbol(c, cell.icon, cx, y, w)
         else drawFlag(c, flag, cell.flags[0], cx, y, scale)
       }
