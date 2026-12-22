@@ -7,6 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from replay.atlas import _leaders
 from replay.camps import CAMPS, _history, _naval_history, at, solve
 from replay.details import detail
 from replay.library import Library
@@ -31,6 +32,20 @@ def snapshot(frame, countries, wars=(), groups=None, original=None, subjects=Non
 
 
 class CampHistory(unittest.TestCase):
+    def test_leader_changes_and_older_databases(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        self.assertEqual(_leaders(db), {})
+        db.executescript("""
+            CREATE TABLE faction_leaders(frame INTEGER, faction INTEGER, tag TEXT);
+            INSERT INTO faction_leaders VALUES
+                (1,1,'BBB'), (2,1,'BBB'), (1,2,'CCC'), (3,1,'AAA'), (5,1,'BBB');
+        """)
+        self.assertEqual(
+            _leaders(db),
+            {"F:1": [[1, "BBB"], [3, "AAA"], [5, "BBB"]], "F:2": [[1, "CCC"]]},
+        )
+
     def test_indirect_prewar_chain_and_unrelated_wars(self):
         tags = "abcdefxy"
         history = _history(

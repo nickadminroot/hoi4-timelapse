@@ -282,9 +282,13 @@ void national_data() {
       fs::remove_all(path, ec);
     }
   } cleanup{dir};
+  auto alliance = sample::obj(
+      key::faction,
+      sample::obj(key::id, sample::field(key::id, sample::num(1))) +
+          sample::obj(key::members, sample::str("B") + sample::str("A")));
   for (int i = 1; i <= 3; ++i)
     std::ofstream(dir / (std::to_string(i) + ".hoi4"), std::ios::binary)
-        << sample::save(i, i == 3, true);
+        << sample::save(i, i == 3, true) << alliance;
   auto output = dir / "sample.sqlite";
   export_sqlite(dir, output, {}, m, {});
   sqlite3 *raw = nullptr;
@@ -300,6 +304,7 @@ void national_data() {
           q);
   };
   expect("PRAGMA user_version", 6);
+  expect("SELECT count(*) FROM faction_leaders WHERE faction=1 AND tag='B'", 3);
   expect(
       "SELECT count(*) FROM land_combat WHERE battle=6 AND province=2 AND "
       "duration=7 AND attacker AND tags='A' AND ground_str=2 AND air_org=0.5",

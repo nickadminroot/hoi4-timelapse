@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { campAt, camps, changes, groupFrame, groupReplay, type CampPlan } from '../src/camps'
-import type { Frame, Meta, Series } from '../src/data'
+import { DEFAULT_OPTIONS, type Frame, type Meta, type Replay, type Series, type Snapshot } from '../src/data'
+import { fields, pigment } from '../src/style'
 
 const [a, b] = camps
 function recording() {
@@ -136,4 +137,101 @@ test('an independent war or a three-sided conflict never collapses to a single f
     ['AAA', 'BBB'],
     ['XXX', 'YYY'],
   ])
+})
+
+// Two camps, a separate three-way war (including a local alliance) and a neutral.
+function localWar() {
+  const { meta, plan, series } = recording()
+  const codes = ['', 'AAA', 'CCC', 'XXX', 'YYY', 'ZZZ', 'WWW', 'NNN', 'F:3', ...camps]
+  const index = Object.fromEntries(codes.map((code, i) => [code, i]))
+  const provinces = codes.slice(1, 8).map((_, i) => [i + 1, 0, 0, 1, 0, 1, 0, 0, 'plains'])
+  const pairs = [
+    ['F:3', 'YYY'],
+    ['YYY', 'ZZZ'],
+    ['ZZZ', 'F:3'],
+  ]
+  for (const [i, [a, b]] of pairs.entries()) {
+    series.fronts[i + 2] = { a, b, points: [[2, 10, { [a]: {}, [b]: {} }]] } as Series['fronts'][number]
+  }
+  const repo = {
+    meta,
+    series,
+    plan,
+    codes,
+    index,
+    atlas: {
+      provinces,
+      colors: { AAA: 0x666057, BBB: 0x7d0d18, XXX: 0xc8641f, YYY: 0xf2cd5e, ZZZ: 0xcc0000 },
+      leaders: { 'F:3': [[1, 'XXX']] },
+    },
+    prov: [null, ...provinces],
+  } as unknown as Replay
+  const controller = codes.map((_, i) => i)
+  const snapshot = (frame: number) => {
+    const fight = Number(frame === 2 || frame === 3)
+    const data = {
+      frame,
+      nations: {
+        AAA: ['AAA', 0],
+        CCC: ['CCC', 0],
+        NNN: ['NNN', 0],
+        XXX: ['F:3', fight],
+        WWW: ['F:3', fight],
+        YYY: ['YYY', fight],
+        ZZZ: ['ZZZ', Number(frame === 2)],
+      },
+      fronts: [],
+      stacks: [],
+    } as unknown as Frame
+    return {
+      data,
+      localSides: groupFrame(data, meta, plan),
+      controller,
+      owner: controller,
+    } as unknown as Snapshot
+  }
+  return { repo, snapshot }
+}
+
+test('independent opponents have stable map and legend colours only while fighting, in either direction', () => {
+  const { repo, snapshot } = localWar()
+  for (const theme of ['paper', 'neon'] as const) {
+    for (const lens of ['fronts', 'alliances'] as const) {
+      const colours = (i: number) => {
+        const s = snapshot(i)
+        const { shades, attrs } = fields(repo, s, { ...DEFAULT_OPTIONS, theme, lens }, { kind: 'summary' })
+        expect(Object.keys(s.data.coalitions)).toEqual([...camps])
+        if (s.localSides!.size) expect(attrs[3] >>> 16).toBe(repo.index['F:3'])
+        return Array.from(shades.slice(1), (c) => c & 0xffffff)
+      }
+      const peace = colours(1),
+        war = colours(2)
+      expect(war.slice(0, 5)).toEqual([0x666057, 0x7d0d18, 0xc8641f, 0xf2cd5e, 0xcc0000])
+      expect(new Set(war).size).toBe(6)
+      expect(war[5]).toBe(war[2])
+      expect(colours(3)).toEqual(war.map((c, i) => (i === 4 ? peace[i] : c)))
+      expect(colours(4)).toEqual(peace)
+      expect(colours(2)).toEqual(war)
+    }
+  }
+})
+
+test('the studio keeps local fronts visible with a background colour and honours explicit inks', () => {
+  const { repo, snapshot } = localWar()
+  const { shades } = fields(
+    repo,
+    snapshot(2),
+    {
+      ...DEFAULT_OPTIONS,
+      lens: 'political',
+      theme: 'paper',
+      paperColors: { '*': 0xededed, YYY: 0x112233, [a]: 0x123456, [b]: 0xabcdef },
+    },
+    { kind: 'summary' },
+  )
+  expect(shades[1] & 0xffffff).toBe(0x123456)
+  expect(shades[2] & 0xffffff).toBe(0xabcdef)
+  expect(shades[3] & 0xffffff).toBe(pigment(repo, 'F:3'))
+  expect(shades[4] & 0xffffff).toBe(0x112233)
+  expect(shades[7] & 0xffffff).toBe(0xededed)
 })

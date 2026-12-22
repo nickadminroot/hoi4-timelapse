@@ -394,8 +394,6 @@
   margin: 10px 0;
   padding-right: 6px;
 }
-.camp-preview .first { color: #4af0cc; }
-.camp-preview .second { color: #ff627e; }
 .camp-roster h3 {
   position: sticky;
   top: 0;
@@ -418,5 +416,6 @@
 .camp-changes button:hover:not(:disabled) { background: var(--hover); }
 .camp-changes .muted { min-width: 86px; }
 .camp-changes .actor { flex: 1; }
-.camp-swatch { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+.camp-swatch { width: 10px; height: 10px; border-radius: 2px; background: currentColor; box-shadow: 0 0 0 1px #ffffff40; }
+.camp-roster h3 span { gap: 7px; }
 .camp-changes p { margin-top: 12px; }

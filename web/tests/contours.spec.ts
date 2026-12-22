@@ -160,16 +160,31 @@ test('Chronicle keeps the same base tint for urban land and its surroundings', a
   expect(shades[0]).toBe(shades[1])
 })
 
-test('renamed paper factions inherit only unambiguous template colours', async () => {
+test('an alliance inherits the current leader’s exact game colour, including cosmetics and black', async () => {
   const { pigment } = await import('../src/style')
   const factions: Record<string, { name: string; color: number }> = {
     'F:2': { name: 'faction_template_allies', color: 0xa05b6c },
     'F:8': { name: '123', color: 0xa05b6c },
   }
-  const repo = { meta: { factions } } as unknown as Replay
-  expect(pigment(repo, 'F:8')).toBe(pigment(repo, 'F:2'))
-  factions['F:3'] = { name: 'faction_template_axis', color: 0xa05b6c }
-  expect(pigment(repo, 'F:8')).not.toBe(pigment(repo, 'F:2'))
+  const repo = {
+    meta: { factions },
+    atlas: {
+      colors: { A: 0x665057, B: 0x665058, special: 0x000000 },
+      leaders: {
+        'F:2': [
+          [1, 'A'],
+          [3, 'B'],
+        ],
+      },
+    },
+  } as unknown as Replay
+  const at = (frame: number, cosmetic = '') =>
+    ({ data: { frame, nations: { B: ['F:2', 1, 0, 0, cosmetic] } } }) as unknown as Snapshot
+  expect(pigment(repo, 'F:2', at(2))).toBe(0x665057)
+  expect(pigment(repo, 'F:2', at(3))).toBe(0x665058)
+  expect(pigment(repo, 'F:2', at(4, 'special'))).toBe(0)
+  expect(pigment(repo, 'F:2', at(1))).toBe(0x665057)
+  expect(pigment(repo, 'F:8')).toBe(0xa05b6c)
 })
 
 test('river pen changes keep a single continuous path across the seam', () => {

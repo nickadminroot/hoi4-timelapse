@@ -23,7 +23,7 @@ import { actors, usePlayer, type Player, type Board as BoardType, type Tab } fro
 import { Graph } from './Graph'
 import { ChartScaleControl } from './ChartScaleControl'
 import { chartWindow } from './chartWindow'
-import { color, landscapes, frontColors } from './style'
+import { color, landscapes, frontColors, paletteKey } from './style'
 import { atProvince, regionName } from './overlay'
 import { byLand, metrics, display, label, origin, places, series } from './metrics'
 import { advantage, chartLabel, frontNumber, inverse, rowLabel, rowSign } from './frontDisplay'
@@ -65,7 +65,7 @@ const quick = [
   'controlled',
 ]
 function Dot({ code, p }: { p: Player; code: string }) {
-  return <i className="square" style={{ color: color(p.repo, code) }} />
+  return <i className="square" style={{ color: color(p.repo, code, p.s) }} />
 }
 export function First({ p, track, children }: { p: Player; track: number; children?: ReactNode }) {
   const t = p.repo.series.fronts[track],
@@ -118,7 +118,7 @@ function Title({ p, sub, text, extra }: { p: Player; sub: ReactNode; text: React
   )
 }
 function FrontReadout({ p, f, field }: { p: Player; f: Front; field: string }) {
-  const colors = frontColors(p.repo, f.track)
+  const colors = frontColors(p.repo, f.track, p.s)
   const current = (code: string) => frontValue(p, f, code, field, p.repo.value(p.m, code, field, f.track))
   return (
     <div className="b-loss-sources">
@@ -166,8 +166,8 @@ function MiniChart({ p }: { p: Player }) {
     keys = track || sel.kind === 'garrison' ? metrics(p.repo, p.subject()) : quick
   const field = keys.includes(p.mini) ? p.mini : keys[0],
     scope = p.subject()
-  const pair = track ? p.codes().join('/') : ''
-  const rows = useMemo(() => series(p, scope, field), [p, p.stateID, field, p.repo.radius, pair])
+  const palette = paletteKey(p.repo, p.s, p.codes())
+  const rows = useMemo(() => series(p, scope, field), [p, p.stateID, field, p.repo.radius, palette])
   const scale = p.scales.detail
   const range = chartWindow(p.repo.clock, rows, scale, p.m.clock)
   const expand = () => {
@@ -432,7 +432,7 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
   const { primary, rows } = p.frontLayout
   const r = p.repo,
     codes = [f.a, f.b],
-    cols = frontColors(r, f.track),
+    cols = frontColors(r, f.track, p.s),
     colors = codes.map((c) => cols[c])
   const [a, b] = codes.map((c) => r.value(p.m, c, primary, f.track)),
     share = advantage(primary, a, b)

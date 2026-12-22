@@ -18,7 +18,7 @@ import {
 import type { Camera, Dict, Front, Lens, Moment, Options, Selection } from './data'
 import type { Mark, Path } from './overlay'
 import { chartScale, type ChartScale } from './chartWindow'
-import { color, lenses, plotColors } from './style'
+import { lenses } from './style'
 import { counterOptions } from './frontStats'
 import { frontDisplay, type FrontDisplay } from './frontDisplay'
 import { episodeKey, present, site } from './episodes'
@@ -115,10 +115,6 @@ export function initialChart(repo: Replay) {
       if (ranked.length >= (alliances ? 2 : 1)) {
         const codes = ranked.slice(0, 4).map((row) => row.code)
         if (repo.plan && alliances) return { metric, codes: codes.sort() }
-        // Keep named coalitions' established colours before assigning contrast
-        // colours to custom alliances with similar map colours.
-        const colors = plotColors(repo, [...codes].reverse())
-        codes.sort((a, b) => Number(colors[a] !== color(repo, a)) - Number(colors[b] !== color(repo, b)))
         return { metric, codes }
       }
     }

@@ -207,6 +207,26 @@
 .legend button:hover {
   text-decoration: underline;
 }
+.legend .local-wars {
+  position: relative;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.local-wars button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.local-wars .flyout {
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: grid;
+  gap: 10px;
+  color: #e4eef8;
+  max-height: 36vh;
+  overflow: auto;
+  pointer-events: auto;
+}
 .contact-key svg {
   color: var(--amber);
 }

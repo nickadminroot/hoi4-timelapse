@@ -31,14 +31,14 @@ import {
   X,
 } from 'lucide-react'
 import { abbreviated, clamp, dateLabel, faction, fmt, lerp, nearest, urlParams } from './data'
-import type { Camera, Lens, Point, Selection, Options } from './data'
+import type { Camera, Front, Lens, Point, Selection, Options } from './data'
 import { label as metricName } from './metrics'
 import { usePlayer, type Player, type Target } from './player'
 import { forces, Layers, toggleLayer } from './MapLayers'
 import { showStrength, counterSign, DIVISION_ZOOM } from './frontStats'
 import { Ground, hit, worldX } from './renderer'
 import { atProvince, frontCenter, Overlay, pathPos, regionName, type Mark } from './overlay'
-import { color, landscapes, lenses, maxima, heatStops, hex, pigment } from './style'
+import { landscapes, lenses, maxima, heatStops, hex, pigment } from './style'
 import { stage } from './episodes'
 import { loadFonts } from './fonts'
 import { Actor, ActorList, Button, Unit, short, usePopup } from './common'
@@ -632,6 +632,46 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
     </>
   )
 }
+function LocalWars({ p }: { p: Player }) {
+  const menu = usePopup()
+  const entries = new Map<string, { tag: string; front?: Front }>()
+  for (const [tag, side] of p.s.localSides!) if (!entries.has(side)) entries.set(side, { tag })
+  for (const front of p.s.data.fronts) {
+    for (const side of [front.a, front.b]) {
+      const entry = entries.get(side)
+      if (entry && (!entry.front || entry.front.length < front.length)) entry.front = front
+    }
+  }
+  const buttons = [...entries].map(([side, { tag, front }]) => {
+    const name = short(p.repo.name(side, p.s))
+    return (
+      <button
+        key={side}
+        title={front ? `Показать фронт · ${p.repo.title(front, p.s)}` : `Показать на карте · ${name}`}
+        onClick={() => {
+          menu.close()
+          if (front) p.select({ kind: 'front', track: front.track }, true)
+          else p.show(tag, true)
+        }}
+      >
+        <i className="square" style={{ background: hex(pigment(p.repo, side, p.s)) }} />
+        {name}
+      </button>
+    )
+  })
+  return (
+    <div className="local-wars" ref={menu.ref}>
+      <Swords size={13} aria-label="Отдельные войны" />
+      {buttons.slice(0, 3)}
+      {buttons.length > 3 && (
+        <button aria-expanded={!!menu.panel} onClick={() => menu.toggle('wars')}>
+          Ещё {buttons.length - 3}
+        </button>
+      )}
+      {menu.panel && buttons.length > 3 && <div className="flyout">{buttons.slice(3)}</div>}
+    </div>
+  )
+}
 function Legend({ p, scale }: { p: Player; scale: number }) {
   const r = p.repo,
     o = p.options,
@@ -675,14 +715,15 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
           <>
             {sides.map((k) => (
               <button key={k} onClick={() => p.show(k)}>
-                <i className="square" style={{ background: paper ? hex(pigment(r, k)) : color(r, k) }} />
+                <i className="square" style={{ background: hex(pigment(r, k, p.s)) }} />
                 {short(r.name(k, p.s))}
               </button>
             ))}
+            {!!p.s.localSides?.size && <LocalWars p={p} />}
             {lens === 'fronts' && (
               <span>
                 <i className="square" style={{ background: paper ? '#eeeece' : '#828f9f' }} />
-                {r.plan ? 'Вне лагерей' : 'Нейтральные'}
+                Нейтральные
               </span>
             )}
           </>

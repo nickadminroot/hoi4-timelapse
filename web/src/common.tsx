@@ -44,7 +44,7 @@ export function Unit({ type, size = 18 }: { type: Sign; size?: number }) {
 }
 export function Flag({ code, p, dim = 21 }: { p: Player; code: string; dim?: number }) {
   const src = p.repo.flag(code, p.s),
-    col = color(p.repo, code)
+    col = color(p.repo, code, p.s)
   return src ? (
     <img src={src} width={dim} className="flag" alt="" />
   ) : (

@@ -32,7 +32,8 @@ float lattice(vec2 p,float period) {
   return (1.-smoothstep(.2,1.,min(d.x,d.y))) + .85*(1.-smoothstep(0.,2.4,max(d.x,d.y)));
 }
 float hostile(Field a,Field b) {
-  if(a.country==b.country || a.side==b.side)return 0.;
+  // Two opponents in a three-way war may share an inferred camp.
+  if(a.country==b.country)return 0.;
   vec2 z=texelFetch(enemies,ivec2(a.country,b.country),0).rg;
   return mix(z.r,z.g,t);
 }

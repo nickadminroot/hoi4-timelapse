@@ -241,7 +241,7 @@ export function episodeLabels(view: Overlay, m: Moment, o: Options, selected?: O
             c.lineWidth = 1
             c.strokeStyle = '#fff9e568'
             c.strokeRect(px + 0.5, py + 0.5, flagW - 1, flagH - 1)
-          } else view.icon('shield', fx + flagW / 2, top, icon, color(r, tag), 2, '#11141eb0')
+          } else view.icon('shield', fx + flagW / 2, top, icon, color(r, tag, m.left), 2, '#11141eb0')
           fx += flagW - 4
         }
         if (group.extra) view.text('+' + group.extra, fx + 7, top, body, accent, 'left', 0)

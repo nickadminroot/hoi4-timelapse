@@ -144,10 +144,7 @@ int palette(string type, double x, double y, double z) {
   }
   return (int(x) * 256 + int(y)) * 256 + int(z);
 }
-void read_colors(Map &m, const Layers &l) {
-  auto file = l.get("common/countries/colors.txt", false);
-  if (file.empty())
-    return;
+void read_colors(Map &m, const Path &file) {
   auto w = words(contents(file));
   int depth = 0;
   string tag;
@@ -346,7 +343,10 @@ Map load_map(const Path &game, const vector<Path> &mods) {
   if (m.provinces.empty())
     throw std::runtime_error("Empty province table");
   read_states(m, l);
-  read_colors(m, l);
+  auto countries = l.files("common/countries");
+  for (auto name : {"colors.txt", "cosmetic.txt"})
+    if (countries.contains(name))
+      read_colors(m, countries.at(name));
   // Optional script hints. A malformed mod definition should not prevent
   // reading a save or using its map. No script or Lua code is executed.
   for (auto dir :

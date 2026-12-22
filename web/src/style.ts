@@ -1,46 +1,6 @@
 import { clamp, faction, lerp } from './data'
 import type { Dict, Options, Replay, Snapshot, Selection, Lens } from './data'
 
-export const coalitions: Dict<string> = {
-  faction_template_axis: '#4af0cc',
-  faction_template_allies: '#649dff',
-  faction_template_comintern: '#ff6b73',
-  faction_template_usa_commonwealth: '#ac97ff',
-  faction_template_chinese_united_front: '#ffbd62',
-  faction_template_co_prosperity_sphere: '#ed8eee',
-}
-const colors: Dict<string> = {
-  GER: '#50ebcf',
-  SOV: '#ff727b',
-  JAP: '#ed8eee',
-  ENG: '#649dff',
-  USA: '#ab94ff',
-  FRA: '#65cfff',
-  ITA: '#a3df6d',
-  POL: '#ff9fad',
-  FIN: '#a3ccff',
-  CHI: '#ffbd62',
-  ROM: '#f4d96e',
-  HUN: '#f39059',
-  BUL: '#ffb387',
-  CAN: '#c1a5ff',
-  YUG: '#9c9cef',
-  SPR: '#ffb356',
-  D01: '#ff6b73',
-  AUS: '#abd6e6',
-  ETH: '#f4ca58',
-  D04: '#c1b0fa',
-  MAN: '#a4d768',
-  TUR: '#ff8c51',
-  RAJ: '#ffe07c',
-  BRA: '#93d46b',
-  NOR: '#6bd4fb',
-  GRE: '#599fef',
-  SWE: '#94e8ff',
-  MEX: '#57e7bd',
-  AST: '#70eee8',
-  HOL: '#ffa85d',
-}
 export const accent = '#51edc7'
 export const seriesColors = [
   accent,
@@ -68,117 +28,52 @@ const hash = (s: string) => {
   for (const c of s) h = (h * 47 + c.charCodeAt(0)) % 65521
   return h
 }
-function uniqueColor(code: string, rgbCode?: number) {
-  if (rgbCode) {
-    const v = rgb(rgbCode),
-      m = Math.max(...v),
-      lo = Math.min(...v)
-    if (m - lo > 16) {
-      const [r, g, b] = v.map((c) => Math.round(96 + ((c - lo) / (m - lo)) * 142))
-      return hex(pack(r, g, b))
-    }
+// Exact game colours for territories and swatches. Cosmetic tags override
+// temporary civil-war tags. Old recordings may lack both palettes and leaders.
+const ivory = 0xf2eece
+function leader(repo: Replay, code: string, s?: Snapshot) {
+  if (!faction(code)) return code
+  const history = repo.atlas.leaders?.[code]
+  const frame = s?.data.frame
+  const tag = frame ? history?.findLast(([at]) => at <= frame)?.[1] : history?.[0]?.[1]
+  return repo.meta.factions[code]?.leader ?? tag
+}
+export function pigment(repo: Replay, code: string, s?: Snapshot) {
+  const tag = leader(repo, code, s),
+    palette = repo.atlas.colors
+  if (tag) {
+    const nation = s?.data.nations[tag]
+    if (nation?.[4] && palette[nation[4]] != null) return palette[nation[4]]
+    if (palette[tag] != null) return palette[tag]
+    if (nation?.[5] && palette[nation[5]] != null) return palette[nation[5]]
+    if (nation?.[2] != null && nation[2] !== 0xb8b8b8) return nation[2]
   }
-  return [
-    '#e1b36a',
-    '#78d9c5',
-    '#98a4fd',
-    '#e97eb2',
-    '#fab472',
-    '#a4c578',
-    '#65baf4',
-    '#dd8df2',
-    '#ff8989',
-    '#89d4f5',
-    '#fcb646',
-  ][hash(code) % 11]
+  return repo.meta.factions[code]?.color ?? value(seriesColors[hash(code) % seriesColors.length])
 }
-export function color(repo: Replay, code: string) {
-  if (code === 'F:A') return '#4af0cc'
-  if (code === 'F:B') return '#ff5274'
-  const f = repo.meta.factions[code]
-  if (f)
-    return coalitions[f.name] || (f.name.includes('сопроцветания') ? '#ee8fe7' : uniqueColor(code, f.color))
-  return colors[code] || uniqueColor(code, repo.atlas.colors[code])
+// Lighten dark inks for thin strokes and text on navy. Never substitute
+// another hue to increase the distance from a neighbouring series.
+export function color(repo: Replay, code: string, s?: Snapshot) {
+  const ink = pigment(repo, code, s),
+    [r, g, b] = rgb(ink)
+  const luma = 0.25 * r + 0.65 * g + 0.1 * b
+  return hex(luma < 162 ? tint(ink, 0xffffff, (162 - luma) / (255 - luma)) : ink)
 }
-export function mapColor(repo: Replay, s: Snapshot, tag: string, lens: Lens) {
-  const n = s.data.nations[tag]
-  if (!n) return neutral
-  if (repo.plan && (lens === 'fronts' || lens === 'alliances'))
-    return faction(n[0]) ? color(repo, n[0]) : neutral
-  if (lens === 'fronts' && !n[1]) return neutral
-  return color(repo, ['fronts', 'alliances'].includes(lens) ? n[0] : tag)
-}
-// Цвета печатной карты привязаны к шаблону альянса. Идентификаторы F:…
-// выдаются заново при каждом импорте, а в модах бывают свои альянсы.
-const pigments: Dict<number> = {
-  faction_template_axis: 0x747c60,
-  faction_template_allies: 0x789bd0,
-  faction_template_comintern: 0xbb806a,
-  faction_template_usa_commonwealth: 0x8a83ab,
-  faction_template_chinese_united_front: 0xd2ac61,
-  faction_template_co_prosperity_sphere: 0xab6672,
-}
-const countries: Dict<number> = {
-  GER: 0x747c60,
-  SOV: 0xbb806a,
-  ENG: 0x789bd0,
-  FRA: 0x759fc5,
-  ITA: 0x92a675,
-  USA: 0x8a83ab,
-  CHI: 0xd2ac61,
-  JAP: 0xab6672,
-  FIN: 0x80a5a7,
-}
-const ivory = 0xf2ebd5
-export function pigment(repo: Replay, code: string) {
-  if (code === 'F:A') return 0x539987
-  if (code === 'F:B') return 0xc36976
-  const f = repo.meta.factions[code]
-  if (f) {
-    if (pigments[f.name]) return pigments[f.name]
-    if (f.name.includes('сопроцветания')) return pigments.faction_template_co_prosperity_sphere
-    // A renamed faction can retain the source colour of its template. Only
-    // inherit the print palette when this campaign gives an unambiguous match.
-    const matches = Object.values(repo.meta.factions).filter(
-      (other) => other.color === f.color && pigments[other.name] !== undefined,
-    )
-    if (f.color && matches.length === 1) return pigments[matches[0].name]
-  } else if (countries[code]) return countries[code]
-  const original = f?.color || repo.atlas.colors[code] || value(color(repo, code))
-  const [r, g, b] = rgb(original),
-    gray = 0.27 * r + 0.62 * g + 0.11 * b
-  // Keep unfamiliar countries legible, including very dark or fluorescent mod colours.
-  const mid = lerp(153, gray, 0.44),
-    channel = (x: number) => clamp(mid + (x - gray) * 0.56, 59, 223)
-  return pack(channel(r) + 5, channel(g) + 2, channel(b))
-}
-export function frontColors(repo: Replay, track: number) {
-  const sides = [...new Set(repo.frontIdentities(track).values())]
-  const colors = plotColors(
-    repo,
-    sides.map((aliases) => aliases[0]),
-  )
-  for (const [first, ...others] of sides) for (const c of others) colors[c] = colors[first]
-  return colors
-}
-export function plotColors(repo: Replay, codes: string[]) {
-  const used: string[] = [],
-    map: Dict<string> = {}
-  const distance = (c: string) => {
-    const [r, g, b] = rgb(value(c))
-    return Math.min(
-      ...used.map((t) => {
-        const [u, v, w] = rgb(value(t))
-        return Math.hypot(r - u, g - v, b - w)
-      }),
-    )
+export function frontColors(repo: Replay, track: number, s?: Snapshot) {
+  const result: Dict<string> = {}
+  const active = s?.tracks.get(track)
+  for (const aliases of new Set(repo.frontIdentities(track).values())) {
+    const current = aliases.find((code) => active?.a === code || active?.b === code) ?? aliases[0]
+    const ink = color(repo, current, s)
+    for (const code of aliases) result[code] = ink
   }
-  for (const tag of codes) {
-    const c = color(repo, tag)
-    map[tag] = distance(c) < 64 ? [...seriesColors].sort((a, b) => distance(b) - distance(a))[0] : c
-    used.push(map[tag])
-  }
-  return map
+  return result
+}
+export function plotColors(repo: Replay, codes: string[], s?: Snapshot) {
+  return Object.fromEntries(codes.map((tag) => [tag, color(repo, tag, s)]))
+}
+// Keep expensive series cached during playback until a displayed side changes.
+export function paletteKey(repo: Replay, s: Snapshot, codes: string[]) {
+  return codes.map((code) => `${code}:${pigment(repo, code, s)}`).join('/')
 }
 export const landscapes: Dict<[string, string]> = {
   ocean: ['Море', '#3474ac'],
@@ -231,6 +126,7 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
     groups: number[] = []
   const paper = o.theme === 'paper',
     lens = o.lens,
+    mixed = lens === 'fronts' || lens === 'alliances',
     limit = maxima[lens],
     values = new Float32Array(n)
   if (limit)
@@ -240,22 +136,29 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
   for (let i = 0; i < repo.codes.length; i++) {
     const tag = repo.codes[i],
       a = s.data.nations[tag],
-      side = a?.[0] || tag
-    const mixed = ['fronts', 'alliances'].includes(lens)
-    const group = mixed && faction(side) && (repo.plan || a?.[1] || lens !== 'fronts') ? side : tag
-    groups[i] = repo.index[group] || i
+      side = a?.[0] || tag,
+      local = s.localSides?.get(tag),
+      group = mixed ? (local ?? side) : tag
+    const inactive = !a || (repo.plan && mixed ? !local && !faction(side) : lens === 'fronts' && !a[1])
+    groups[i] = inactive ? i : repo.index[group] || i
     const matches = include(o.filter, tag, side)
     if (paper) {
-      const inactive = !a || (repo.plan && mixed ? !faction(side) : lens === 'fronts' && !a[1])
-      let c = inactive ? tint(ivory, 0xcad9bb, (hash(tag) % 14) / 28) : pigment(repo, mixed ? side : tag)
-      if (o.paperColors) c = o.paperColors[mixed ? side : tag] ?? o.paperColors['*'] ?? c
+      let c: number
+      if (inactive) c = tint(ivory, 0xcad9bb, (hash(tag) % 14) / 28)
+      else c = pigment(repo, o.paperColors ? (local ?? group) : group, s)
+      // In the studio an explicit ink wins, but the default background for
+      // unnamed countries should not hide an independent war.
+      if (o.paperColors) {
+        const chosen = o.paperColors[group] ?? o.paperColors[local ?? side]
+        c = chosen ?? (local ? c : (o.paperColors['*'] ?? c))
+      }
       if (lens === 'occupation') c = tint(c, ivory, 0.57)
       if (!matches && !limit) c = tint(c, 0xdfdbcc, 0.83)
       tones[i] = c
       continue
     }
-    let c = value(mapColor(repo, s, tag, lens))
-    if (c === value(neutral)) c = tint(c, 0x475363, (hash(tag) % 15) / 48)
+    let c = inactive ? value(neutral) : pigment(repo, group, s)
+    if (inactive) c = tint(c, 0x475363, (hash(tag) % 15) / 48)
     if (lens === 'occupation') c = tint(c, 0x6d758b, 0.57)
     if (!matches && !limit) c = tint(c, 0x454d61, 0.81)
     tones[i] = c
@@ -266,7 +169,7 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
       own = s.owner[id],
       who = lens === 'ownership' ? own : ctrl,
       tag = repo.codes[who]
-    let c = tones[who] || (paper ? ivory : 0x67788b),
+    let c = tones[who] ?? (paper ? ivory : 0x67788b),
       bits = 0
     if (limit) {
       const a = s.areas[state]
@@ -283,7 +186,7 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
     } else if (lens === 'terrain') c = value(landscapes[terrain]?.[1] || neutral)
     else if (lens === 'occupation' && ctrl && own && ctrl !== own) {
       bits |= 1
-      c = paper ? pigment(repo, tag) : value(color(repo, tag))
+      c = pigment(repo, tag, s)
     }
     if (block) bits |= 2
     if (idx && (tag === idx || s.data.nations[tag]?.[0] === idx)) bits |= 4

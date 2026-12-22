@@ -14,6 +14,7 @@ CREATE TABLE states(frame INTEGER, state INTEGER, owner TEXT, controller TEXT, P
 -- HOI4bin uses the state owner as its default, so these can include the owner.
 CREATE TABLE overrides(frame INTEGER, province INTEGER, controller TEXT, PRIMARY KEY(frame,province)) WITHOUT ROWID;
 CREATE TABLE factions(frame INTEGER, faction INTEGER, name TEXT, icon TEXT, rgb INTEGER, PRIMARY KEY(frame,faction)) WITHOUT ROWID;
+CREATE TABLE faction_leaders(frame INTEGER, faction INTEGER, tag TEXT, PRIMARY KEY(frame,faction)) WITHOUT ROWID;
 CREATE TABLE countries(frame INTEGER, tag TEXT, original TEXT, cosmetic TEXT, capital INTEGER, faction INTEGER,
  side TEXT, fighting INTEGER, rgb INTEGER, PRIMARY KEY(frame,tag)) WITHOUT ROWID;
 CREATE TABLE wars(frame INTEGER, a TEXT, b TEXT, start_hours INTEGER, casualties_a INTEGER, casualties_b INTEGER, a_started INTEGER, unknown_a INTEGER, unknown_b INTEGER);

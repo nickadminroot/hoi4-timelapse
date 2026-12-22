@@ -75,7 +75,7 @@ export type Link = { frame: number; kind: string; from: number; to: number }
 export type Meta = {
   frames: Stamp[]
   land: string
-  factions: Dict<{ name: string; color: number }>
+  factions: Dict<{ name: string; color: number; leader?: string }>
   tags: string[]
   events: Occurrence[]
   links: Link[]
@@ -236,6 +236,7 @@ export type Atlas = {
   provinces: Province[]
   borders: Dict<number[]>
   colors: Dict<number>
+  leaders?: Dict<[frame: number, tag: string][]>
 }
 export type Labels = {
   countries: Dict<string>
@@ -499,6 +500,7 @@ const groundless = (n: Counts, fields: Series) => {
   return reset
 }
 export class Snapshot {
+  readonly localSides?: Map<string, string>
   garrisons = new Map<string, Garrison>()
   origin: Stack[]
   radius = -1
@@ -559,7 +561,7 @@ export class Snapshot {
     readonly data: Frame,
     repo: Replay,
   ) {
-    if (repo.plan) groupFrame(data, repo.meta, repo.plan)
+    if (repo.plan) this.localSides = groupFrame(data, repo.meta, repo.plan)
     this.i = data.frame - 1
     this.stamp = repo.meta.frames[this.i]
     this.tracks = new Map(data.fronts.map((f) => [f.track, f]))
@@ -712,7 +714,7 @@ export class Replay {
       ...(await Promise.all([
         // Older imports can acquire new journal entries without changing the save data.
         get<Meta>(`meta?events=${c.events}`),
-        get<Atlas>('atlas'),
+        get<Atlas>('atlas?palette=2'),
         get<Labels>('labels'),
         get<Series>('series?combat=2'),
         raw(),

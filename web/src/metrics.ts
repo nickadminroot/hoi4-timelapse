@@ -397,7 +397,7 @@ export function series(
         : sides
           ? [...new Set(sides.values())].map((group) => group.find((c) => active.includes(c)) ?? group[0])
           : p.codes(scope),
-    colors = track ? frontColors(r, track) : plotColors(r, codes),
+    colors = track ? frontColors(r, track, p.s) : plotColors(r, codes, p.s),
     stamps = r.meta.frames
   const rows: Row[] = codes.map((code) => ({
     key: sides?.get(code)?.[0] ?? code,

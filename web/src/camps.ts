@@ -139,9 +139,13 @@ function frontSide(plan: CampPlan, frame: number, a: string, b: string) {
   return (code: string) => (left === right ? code : (campAt(plan, code, frame) ?? code))
 }
 export function groupFrame(d: Frame, meta: Meta, plan: CampPlan) {
+  // Outside the two camps keep the actual belligerents for the map. A local
+  // alliance can fight as one side without becoming a third campaign total.
+  const localSides = new Map<string, string>()
   d.coalitions = {}
   for (const [tag, nation] of Object.entries(d.nations)) {
     const side = campAt(plan, tag, d.frame)
+    if (!side && nation[1]) localSides.set(tag, nation[0])
     nation[0] = side ?? tag
     if (side) d.coalitions[side] = meta.factions[side].name
   }
@@ -157,16 +161,41 @@ export function groupFrame(d: Frame, meta: Meta, plan: CampPlan) {
     for (const part of f.sections || []) if (part.side) part.side = side(part.side)
   }
   for (const u of d.stacks) u[2] = byFront.get(u[3])?.(u[2]) ?? campAt(plan, u[2], d.frame) ?? u[1]
+  return localSides
+}
+
+// A synthetic camp has no in-game leader. Pick one opponent for the
+// recording, counting soldiers only during that country's opposing periods.
+export function opposition(plan: CampPlan, series: Series) {
+  const soldiers = series.fields.indexOf('soldiers')
+  let best = -1,
+    leader: string | undefined
+  for (const code of plan.actors) {
+    if (code === plan.anchor) continue
+    let total = -1
+    for (const [start, end, side] of plan.spans[code] ?? []) {
+      if (side !== camps[1]) continue
+      total = Math.max(0, total)
+      for (let i = start - 1; i < end; i++) total += series.values[code]?.[i]?.[soldiers] ?? 0
+    }
+    if (total > best) {
+      best = total
+      leader = code
+    }
+  }
+  return leader
 }
 
 // Apply once to the newly decoded timeline. Disk snapshots stay untouched.
 export function groupReplay(meta: Meta, series: Series, plan: CampPlan, country: string) {
   curves(meta, series, plan)
   const names = campNames(plan.anchor, country)
-  meta.tags = [...meta.tags.filter((k) => !k.startsWith('F:')), ...camps]
+  // Original IDs and names are still needed by fronts in independent wars.
+  meta.tags = [...meta.tags, ...camps]
   meta.factions = {
-    'F:A': { name: names['F:A'], color: 0x4af0cc },
-    'F:B': { name: names['F:B'], color: 0xff5274 },
+    ...meta.factions,
+    'F:A': { name: names['F:A'], leader: plan.anchor, color: 0xb8b8b8 },
+    'F:B': { name: names['F:B'], leader: opposition(plan, series), color: 0xb8b8b8 },
   }
   for (const track of Object.values(series.fronts)) {
     for (const point of track.points) {

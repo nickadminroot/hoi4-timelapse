@@ -11,7 +11,8 @@ type Location = Point & { angle: number; size: number }
 function onSide(repo: Replay, s: Snapshot, side: string, x: number, y: number) {
   const { w, ids } = repo.raster,
     id = ids[Math.floor(y) * w + (((Math.floor(x) % w) + w) % w)]
-  return s.data.nations[repo.codes[s.controller[id]]]?.[0] === side
+  const tag = repo.codes[s.controller[id]]
+  return (s.localSides?.get(tag) ?? s.data.nations[tag]?.[0]) === side
 }
 const cache = new WeakMap<Front, Map<string, Location & { zoom: number; digits: number }>>()
 

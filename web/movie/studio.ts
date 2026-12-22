@@ -30,7 +30,7 @@ import { locateFigure } from '../src/paper'
 import { motionWindow, trajectory, type Pose } from '../src/paperMotion'
 import { captures } from '../src/captures'
 import { Ground } from '../src/renderer'
-import { pigment } from '../src/style'
+import { hex, pigment } from '../src/style'
 import { signs } from '../src/symbols'
 import { type FilmSide, type FrontSpec, filmDisplay, frontSummary } from './fronts'
 import { advantage, chartLabel, frontNumber, rowLabel, rowSign } from '../src/frontDisplay'
@@ -192,9 +192,9 @@ function symbol(path: Path2D, x: number, y: number, size: number, color: string,
   ctx.restore()
 }
 const smooth = (x: number) => x * x * (3 - 2 * x)
-const tint = (k: string) =>
-  plan.colors?.[k] ? parseInt(plan.colors[k].replace('#', ''), 16) : pigment(repo, k)
-const color = (k: string) => '#' + (options.paperColors?.[k] ?? tint(k)).toString(16).padStart(6, '0')
+const tint = (k: string, snap?: Snapshot) =>
+  plan.colors?.[k] ? parseInt(plan.colors[k].replace('#', ''), 16) : pigment(repo, k, snap)
+const color = (k: string) => hex(options.paperColors?.[k] ?? tint(k))
 function clockAt(s: Shot, t: number) {
   let prev = 0,
     n = s.from
@@ -229,7 +229,6 @@ let regional: Plot | undefined
 let trend: (Plot & { key: string }) | undefined
 async function prepare(s: Shot) {
   options.paperColors = { '*': 0xe3d9bb }
-  for (const k of Object.keys(s.legend)) options.paperColors[k] = tint(k)
   events = incidents(repo, s, (t) => clockAt(s, t))
   anchors.clear()
   taken.clear()
@@ -427,15 +426,33 @@ function comparison({ title, sides }: Summary, spec: FrontSpec, m: Moment, used:
   }
   frontChart(sides, m, l, r, y + h + 15)
 }
-function dateAndLegend(s: Shot, clock: number, used: Rect[]) {
-  const date = dateLabel(repo.date(clock))
+// Only add independent sides controlling land in this view. Keep the script's
+// names and order, and avoid repeating an alliance for each of its members.
+function localLegend(s: Shot, snap: Snapshot, [cx, cy, scale]: View) {
+  const local = snap.localSides
+  if (!local?.size) return []
+  const visible = new Set<string>()
+  for (const [id, x, y] of repo.atlas.provinces) {
+    if (Math.abs(y - cy) * scale > H / 2) continue
+    const dx = x - cx
+    if (Math.abs(dx - Math.round(dx / repo.raster.w) * repo.raster.w) * scale > W / 2) continue
+    const tag = repo.codes[snap.controller[id]],
+      side = local.get(tag)
+    if (side && !(side in s.legend) && !(tag in s.legend)) visible.add(side)
+  }
+  return [...visible].sort().map((side) => [side, repo.name(side, snap)])
+}
+function dateAndLegend(s: Shot, m: Moment, cam: View, used: Rect[]) {
+  const date = dateLabel(repo.date(m.clock))
   label(date, margin, margin + 26, 54, 700, 'left', 470, 8, serif)
   used.push({ x: margin, y: margin - 5, w: 430, h: 60 })
-  for (const [j, [k, text]] of Object.entries(s.legend).entries()) {
+  const entries = [...Object.entries(s.legend), ...localLegend(s, m.left, cam)]
+  for (const [j, [k, text]] of entries.entries()) {
     const y = margin + 86 + 36 * j
+    if (!(k in s.legend) && y + 20 > H - margin - (s.plot?.length ? 205 + 30 * s.plot.length : 0)) break
     box(margin, y - 13, 34, 24, paper)
     box(margin + 2, y - 11, 30, 20, ink)
-    box(margin + 3, y - 10, 28, 18, color(k))
+    box(margin + 3, y - 10, 28, 18, hex(tint(k, m.left)))
     label(text, margin + 44, y, 28, 650, 'left', 360, 6)
     used.push({ x: margin, y: y - 16, w: 46 + Math.min(360, width(text, 28, 650)), h: 32 })
   }
@@ -702,7 +719,7 @@ function drawEvents(s: Shot, cam: View, m: Moment, sec: number, used: Rect[], fi
 function labels(s: Shot, cam: View, moment: Moment, t: number) {
   const used: Rect[] = [],
     summary = s.front && frontSummary(repo, moment, s.front)
-  dateAndLegend(s, moment.clock, used)
+  dateAndLegend(s, moment, cam, used)
   if (s.plot?.length) chart(s, moment, used)
   if (summary) comparison(summary, s.front!, moment, used)
   caption(s, t, used)
@@ -747,6 +764,10 @@ async function draw(index: number, t: number) {
   await Promise.all([repo.fetch(i), repo.fetchWindow(i)])
   const moment = repo.at(clock)!,
     cam = cameraAt(s, t)
+  for (const k of Object.keys(s.legend)) options.paperColors![k] = tint(k, moment.left)
+  for (const side of moment.left.localSides?.values() ?? []) {
+    if (plan.colors?.[side]) options.paperColors![side] = tint(side, moment.left)
+  }
   ground.paint(moment, { x: cam[0], y: cam[1], scale: cam[2] }, W, H, options, { kind: 'summary' }, -1, 1)
   if (ground.gl.isContextLost()) throw Error('WebGL context lost')
   ctx.drawImage(atlas, 0, 0)

@@ -108,6 +108,20 @@ def _points(db, ids, w, h, types):
     return result
 
 
+def _leaders(db):
+    # Older databases did not preserve the order of faction members.
+    if not db.execute("PRAGMA table_info(faction_leaders)").fetchone():
+        return {}
+    changes = {}
+    for frame, faction, tag in db.execute(
+        "SELECT frame,faction,tag FROM faction_leaders ORDER BY frame,faction"
+    ):
+        history = changes.setdefault(f"F:{faction}", [])
+        if not history or history[-1][1] != tag:
+            history.append([frame, tag])
+    return changes
+
+
 def build_atlas(db, game: Path, mods: list[Path], dest: Path, warnings: list[str]):
     files = _map_files([game, *mods])
     meta = dict(db.execute("SELECT key,value FROM metadata"))
@@ -169,5 +183,6 @@ def build_atlas(db, game: Path, mods: list[Path], dest: Path, warnings: list[str
             "provinces": provinces,
             "borders": edges,
             "colors": dict(db.execute("SELECT tag,rgb FROM colors")),
+            "leaders": _leaders(db),
         },
     )

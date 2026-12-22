@@ -27,7 +27,7 @@ import { current, label, metric, metrics, origin, places, series, unit, type Mod
 import { Graph, type GraphProps } from './Graph'
 import { ChartScaleControl } from './ChartScaleControl'
 import { chartWindow } from './chartWindow'
-import { seriesColors } from './style'
+import { paletteKey, seriesColors } from './style'
 import './analysis.css'
 
 const modes: Record<Mode, [string, string]> = {
@@ -390,7 +390,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     () => [key, ...extra.filter((k) => k !== key && fields.includes(k))],
     [key, extra, fields],
   )
-  const pair = track ? codes.join('/') : ''
+  const palette = paletteKey(r, p.s, codes)
   const rows = useMemo(
     () =>
       multi
@@ -405,7 +405,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
             }
           })
         : series(p, s, key, mode, base, denom),
-    [p, r.radius, key, keys, multi, s, mode, base, denom, side, pair],
+    [p, r.radius, key, keys, multi, s, mode, base, denom, side, palette],
   )
   const visible = useMemo(() => rows.filter((x) => !hide.includes(x.key)), [rows, hide])
   const mixedUnits = multi && keys.some((k) => unit(k) !== unit(key)),

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Check, ChevronRight } from 'lucide-react'
 import { api, dateLabel, faction, request, saveParams } from './data'
 import { Actor, short } from './common'
-import { campAt, campNames, camps, changes, type CampPlan } from './camps'
+import { campAt, campNames, camps, changes, opposition, type CampPlan } from './camps'
+import { color, hex, pigment } from './style'
 import type { Player } from './player'
 
 export function CampSettings({ p }: { p: Player }) {
@@ -69,7 +70,7 @@ export function CampSettings({ p }: { p: Player }) {
         </div>
         <p className="muted camp-note">
           {on
-            ? 'Плеер определяет стороны по всей цепочке войн и союзов. Будущие участники видны с начала партии или с момента появления страны. Смена лагеря действует с первого сейва, где она подтверждается.'
+            ? 'Плеер определяет стороны по всей цепочке войн и союзов. Будущие участники видны с начала партии или с момента появления страны. Смена лагеря действует с первого подтверждающего сейва. Участники отдельных войн получают свои цвета на время боёв.'
             : 'Состав меняется по мере вступления стран в игровые альянсы и выхода из них. В режиме «Два лагеря» можно сравнить будущих союзников и противников с начала партии.'}
         </p>
         {on && plan?.anchor && (
@@ -145,6 +146,8 @@ function Roster({
   canJump: boolean
 }) {
   const names = campNames(plan.anchor, short(p.repo.name(plan.anchor)))
+  const opponent = useMemo(() => opposition(plan, p.repo.series), [plan, p.repo])
+  const leaders = { 'F:A': plan.anchor, 'F:B': opponent }
   const other = plan.actors.filter((tag) => !plan.spans[tag]).sort(byName)
   const steps = changes(plan, p.repo.meta)
   function go(frame: number) {
@@ -170,9 +173,13 @@ function Roster({
             <button key={day + tag} disabled={!canJump} className="row" onClick={() => go(day)}>
               <span className="muted">{dateLabel(p.repo.meta.frames[day - 1].date, 'short')}</span>
               <HistoricalActor p={p} plan={plan} tag={tag} frame={day} />
-              <i className={'camp-swatch ' + (from === camps[0] ? 'first' : 'second')} title={names[from]} />
+              <i
+                className="camp-swatch"
+                style={{ color: hex(pigment(p.repo, leaders[from] ?? from, p.s)) }}
+                title={names[from]}
+              />
               <ArrowRight size={14} />
-              <span className={side === camps[0] ? 'first' : 'second'}>{names[side]}</span>
+              <span style={{ color: color(p.repo, leaders[side] ?? side, p.s) }}>{names[side]}</span>
               {canJump && <ChevronRight size={15} />}
             </button>
           ))}
@@ -187,14 +194,19 @@ function Roster({
         </div>
       ) : (
         <div className="camp-roster">
-          {camps.map((side, i) => {
+          {camps.map((side) => {
+            const tag = leaders[side] ?? side
             const tags = plan.actors.filter((tag) => campAt(plan, tag, frame) === side).sort(byName)
             return (
               <section key={side}>
-                <h3 className={'row between ' + (i ? 'second' : 'first')}>
-                  <span>{names[side]}</span>
+                <h3 className="row between" style={{ color: color(p.repo, tag, p.s) }}>
+                  <span className="row gap">
+                    <i className="camp-swatch" style={{ color: hex(pigment(p.repo, tag, p.s)) }} />
+                    {names[side]}
+                  </span>
                   <b>{tags.length}</b>
                 </h3>
+                {leaders[side] && <span className="muted">Цвет · {p.repo.name(tag, p.s)}</span>}
                 {tags.map((tag) => (
                   <Actor key={tag} p={p} code={tag} />
                 ))}

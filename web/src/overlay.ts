@@ -13,7 +13,7 @@ export type RoutePoint = { frame: number; province: number; tag: string }
 export type Path = { kind: string; points: RoutePoint[]; first: number; last: number; name: string }
 const font = '"Manrope Variable", sans-serif',
   digits = '"Roboto Condensed Variable", sans-serif'
-const printedInk = (repo: Replay, code: string) => hex(tint(pigment(repo, code), 0x111416, 0.51))
+const printedInk = (repo: Replay, code: string, s: Snapshot) => hex(tint(pigment(repo, code, s), 0x111416, 0.51))
 const icons = Object.fromEntries(Object.entries(signs).map(([k, v]) => [k, new Path2D(v)])) as Record<
   Sign,
   Path2D
@@ -605,10 +605,10 @@ export class Overlay {
       }
     }
   }
-  plaque(m: Mark, caption: string, main: StatLine, detail: StatLine | undefined, selected: boolean) {
+  plaque(s: Snapshot, m: Mark, caption: string, main: StatLine, detail: StatLine | undefined, selected: boolean) {
     const { x, y, w, h } = m,
       c = this.ctx,
-      ink = color(this.repo, m.tag!),
+      ink = color(this.repo, m.tag!, s),
       left = x - w / 2,
       top = y - h / 2
     if (!main.main) {
@@ -790,7 +790,7 @@ export class Overlay {
         if (near && full) {
           const x = clamp(near.x, mbox.x - mbox.w / 2, mbox.x + mbox.w / 2),
             y = clamp(near.y, mbox.y - high / 2 + 8, mbox.y + high / 2 - 8)
-          c.strokeStyle = color(repo, side)
+          c.strokeStyle = color(repo, side, m.left)
           c.lineWidth = 1
           c.beginPath()
           c.moveTo(near.x, near.y)
@@ -803,7 +803,7 @@ export class Overlay {
           c.fill()
         }
         mbox.stats = cells
-        this.plaque(mbox, name, full ? main : small, detail, pick)
+        this.plaque(m.left, mbox, name, full ? main : small, detail, pick)
         c.restore()
       }
     }
@@ -896,7 +896,7 @@ export class Overlay {
         type: 'garrison',
       }
       if (!this.fits(box, 5) || (!pick && used.some((b) => overlaps(b, box, 17)))) continue
-      const ink = paper ? printedInk(repo, code) : color(repo, code)
+      const ink = paper ? printedInk(repo, code, m.left) : color(repo, code, m.left)
       if (paper) this.panel(box, pick ? '#ffe7b3' : '#fcf7ebe3', ink + 'bf', 3)
       else this.panel(box, pick ? '#293445' : '#0a1626e0', pick ? '#ffdf8b' : ink + '80', 4)
       this.icon('shield', box.x - 24, box.y, 13, ink)
@@ -955,7 +955,7 @@ export class Overlay {
       const tag = u?.[1] || repo.codes[active.controller[id]],
         group = u?.[2] || tag
       const code = ['fronts', 'alliances'].includes(o.lens) ? group : tag
-      const ink = paper ? printedInk(repo, code) : color(repo, code)
+      const ink = paper ? printedInk(repo, code, m.left) : color(repo, code, m.left)
       rows.push({ ...pt, id, tag, v, picks, symbol, num, score, ink })
     }
     rows.sort((a, b) => b.score - a.score)

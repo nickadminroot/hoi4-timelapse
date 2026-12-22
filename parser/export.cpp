@@ -429,8 +429,12 @@ struct Writer {
     for (auto &[id, s] : f.overrides)
       db.row("overrides", n, id, s);
     auto colors = f.palette(m);
-    for (auto &a : f.factions)
+    for (auto &a : f.factions) {
       db.row("factions", n, a.id, a.name, a.icon, a.rgb);
+      // The save lists the leader first. Sorting the members loses this.
+      if (!a.members.empty())
+        db.row("faction_leaders", n, a.id, a.members.front());
+    }
     for (auto &[tag, c] : f.countries) {
       db.row("countries", n, tag, c.original, c.cosmetic, c.capital,
              ref(c.faction), c.side(tag), c.fighting, colors.at(tag));
