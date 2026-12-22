@@ -11,15 +11,17 @@ export function statLine(
     paper = false,
     main = false,
     approx = false,
-  }: { compact?: boolean; paper?: boolean; main?: boolean; approx?: boolean } = {},
+    plain = false,
+  }: { compact?: boolean; paper?: boolean; main?: boolean; approx?: boolean; plain?: boolean } = {},
 ) {
   const c = view.ctx
-  const type =
-    main && paper
+  const type = plain
+    ? `620 ${size}px "Roboto Condensed Variable", sans-serif`
+    : main && paper
       ? `740 ${size}px "Manrope Variable", sans-serif`
       : `${main ? 680 : 630} ${size}px "Roboto Condensed Variable", sans-serif`
-  const icon = Math.round(size * (main ? 0.84 : 1.08)),
-    gap = main ? 6 : 5,
+  const icon = plain ? 0 : Math.round(size * (main ? 0.84 : 1.08)),
+    gap = plain ? 0 : main ? 6 : 5,
     spacing = Math.round(size * 0.95)
   const qualifier = `750 ${Math.max(10, Math.round(size * 0.66))}px "Roboto Condensed Variable", sans-serif`
   let width = 0
@@ -46,11 +48,11 @@ export function drawLine(view: Overlay, line: StatLine, center: number, y: numbe
   const { width, items, type, icon, qualifier, paper, main, size } = line
   const left = center - width / 2,
     c = view.ctx
-  const halo = paper ? Math.max(2, size * 0.095) : 0,
+  const halo = !icon ? 0 : paper ? Math.max(2, size * 0.095) : 0,
     outline = main ? '#38251970' : '#33261ee3'
   for (const item of items) {
     if (paper) c.shadowColor = '#211c16c2'
-    view.icon(item.sign, left + item.x, y, icon, ink, halo, outline)
+    if (icon) view.icon(item.sign, left + item.x, y, icon, ink, halo, outline)
     if (item.hint)
       view.text(item.hint, left + item.q, y - size * 0.1, qualifier, ink, 'left', halo, 0, outline)
     view.text(

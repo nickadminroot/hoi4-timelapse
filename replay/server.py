@@ -11,6 +11,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .clashes import clashes
 from .core import packed, snapshot
 from .details import detail
 from .library import DIST, Library, profile_paths
@@ -189,6 +190,10 @@ class Player(BaseHTTPRequestHandler):
         if len(parts) not in (2, 3) or not (c := self.server.library.get(parts[0])):
             return self.reject("Партия не найдена", 404)
         what = parts[1]
+        if len(parts) == 2 and what == "clashes":
+            with self.server.slots:
+                data = clashes(c.database)
+            return self.send_json(data, cache=CACHE)
         if len(parts) == 2 and what in (
             "meta",
             "atlas",

@@ -3,6 +3,7 @@ import { drawLine, statLine, type StatLine } from './statLine'
 import { clamp, empty, lerp } from './data'
 import type { Counts, Front, Moment, Options, Point, Replay, Snapshot } from './data'
 import type { Mark, Overlay } from './overlay'
+import { motionWindow, readingAngle, trajectory } from './paperMotion'
 
 export type Tilt = { u: number; v: number; w: number; h: number }
 type Line = Point & { angle: number; dx: number; dy: number; span: number; main: Front['edges'] }
@@ -14,9 +15,8 @@ function onSide(repo: Replay, s: Snapshot, side: string, x: number, y: number) {
 }
 const cache = new WeakMap<Front, Map<string, Location & { zoom: number; digits: number }>>()
 
-// Work in map coordinates at each observed date. Tween the two solutions
-// instead of re-running the discrete placement search while a front moves.
-function locate(
+// Only search discrete placements at observed dates, in map coordinates.
+export function locateFigure(
   repo: Replay,
   s: Snapshot,
   f: Front,
@@ -36,7 +36,7 @@ function locate(
     owns = (x: number, y: number) => onSide(repo, s, side, x, y)
   // Orient the fitted line by the order of the provinces on each contact.
   // Keep almost vertical labels reading in the same direction on both sides.
-  const angle = g.angle < -0.44 * Math.PI ? g.angle + Math.PI : g.angle
+  const angle = readingAngle(g.angle)
   const u = Math.cos(angle),
     v = Math.sin(angle)
   const sign = (u * g.dy - v * g.dx < 0 ? -1 : 1) * (side === f.a ? 1 : -1)
@@ -65,7 +65,7 @@ function locate(
     const fs = Math.max(12, size * ratio),
       base = (1 - fs / size) * 16
     if (base >= cost) break
-    for (const distance of [1.15, 1.55, 2, 2.55, 3.2, 4, 5]) {
+    for (const distance of [1.95, 2.35, 2.8, 3.4, 4, 5, 1.5, 1.15, 0.6, 0, -0.6, -1.15]) {
       const normal = (sign * distance * fs) / zoom
       for (const step of [0, 0.65, -0.65, 1.3, -1.3, 2, -2, 3, -3]) {
         const shift = (step * fs) / zoom
@@ -73,7 +73,7 @@ function locate(
           g.x - v * normal + u * shift,
           g.y + u * normal + v * shift,
           fs,
-          base + (distance - 1.15) + Math.abs(step) * 1.15,
+          base + Math.abs(distance - 1.95) + Math.abs(step) * 1.6,
         )
       }
     }
@@ -101,6 +101,9 @@ function locate(
 type Figure = Mark & {
   main: StatLine
   detail?: StatLine
+  detailSize: number
+  expansion: number
+  normal?: number
   angle: number
   size: number
   tilt: Tilt
@@ -116,24 +119,40 @@ function figure(
   angle: number,
   cells: Stat[],
   compact: boolean,
-  expanded: boolean,
+  expansion: number,
   stretch = 1,
 ): Figure {
-  const main = statLine(view, [cells[0]], size, { compact, paper: true, main: true })
+  // Roboto Condensed has tabular figures in canvas. Measure at a fixed
+  // size and scale the entire line so fractional zoom and changing totals
+  // cannot round the advances, icon or spacing differently on each frame.
+  const value = (compact ? cells[0].short : cells[0].exact).replace(/[\u202f\u00a0 ](?=\d{3}(?:\D|$))/g, '.')
+  const main = statLine(view, [{ ...cells[0], exact: value }], 32, {
+    compact: false,
+    main: true,
+    plain: cells[0].key === 'soldiers',
+  })
+  main.paper = true
   const detail =
-    expanded && cells.length > 1
-      ? statLine(view, cells.slice(1), clamp(size * 0.62, 13, 20), { paper: true })
-      : undefined
+    expansion && cells.length > 1 ? statLine(view, cells.slice(1), 16, { paper: true }) : undefined
+  const detailSize = clamp(size * 0.62, 13, 20)
   const u = Math.cos(angle),
     v = Math.sin(angle)
-  const tw = Math.max(main.width, detail?.width || 0) * stretch + 5,
-    th = size + 3 + (detail ? detail.size + 4 : 0)
+  const tw =
+      Math.max(
+        ((main.width * size) / main.size) * 1.1,
+        detail ? (detail.width * detailSize) / detail.size : 0,
+      ) *
+        stretch +
+      5,
+    th = size + 3 + (detail ? (detailSize + 4) * expansion : 0)
   return {
     x,
     y,
     angle,
     main,
     detail,
+    detailSize,
+    expansion,
     stats: cells,
     size,
     stretch,
@@ -160,28 +179,16 @@ function place(
     cam: { scale: zoom },
   } = view
   const n = (compact ? cells[0].short : cells[0].exact).replace(/[\u202f\u00a0 ]/g, '').length
-  const p = locate(repo, s, f, g, side, zoom, n + 1.25 + 0.45 * Math.floor((n - 1) / 3))
+  const p = locateFigure(repo, s, f, g, side, zoom, n + 1.25 + 0.45 * Math.floor((n - 1) / 3))
   const { x, y } = view.toScreen(p.x, p.y),
     { size, angle } = p
-  const box = figure(view, f, side, x, y, size, angle, cells, compact, false),
+  const box = figure(view, f, side, x, y, size, angle, cells, compact, 0),
     { u, v, w } = box.tilt
   // Check both rows against the territory of the same side. Prefer a single
   // number over moving the totals far from a pocket just to fit the details.
   if (large && cells.length > 1 && size >= 16) {
     for (const ratio of [1, 0.86]) {
-      const full = figure(
-        view,
-        f,
-        side,
-        x,
-        y,
-        size * ratio,
-        angle,
-        cells,
-        compact,
-        true,
-        ratio === 1 ? 1 : 0.92,
-      )
+      const full = figure(view, f, side, x, y, size * ratio, angle, cells, compact, 1, ratio === 1 ? 1 : 0.92)
       for (const normal of [0, 0.85, -0.85, 1.7, -1.7, 2.55, -2.55, 3.4, -3.4]) {
         for (const along of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
           const ox = (along * u - normal * v) * size,
@@ -228,7 +235,7 @@ function place(
   if (inside(0, 0, 0)) {
     for (const width of [0.87, 0.74, 0.67]) {
       const fs = width < 0.7 ? Math.max(10, size * 0.82) : size,
-        condensed = figure(view, f, side, x, y, fs, angle, cells, compact, false, width)
+        condensed = figure(view, f, side, x, y, fs, angle, cells, compact, 0, width)
       for (const offset of [0, 0.2, -0.2, 0.4, -0.4])
         for (const shift of [0, 0.15, -0.15, 0.32, -0.32, 0.5, -0.5, 1, -1]) {
           const ox = (u * shift - v * offset) * size,
@@ -242,28 +249,56 @@ function place(
             return condensed
         }
     }
-    const last = figure(view, f, side, x, y, Math.max(10, size * 0.82), angle, cells, compact, false, 0.74)
+    const last = figure(view, f, side, x, y, Math.max(10, size * 0.82), angle, cells, compact, 0, 0.74)
     if (view.fits(last, 3)) return last
   }
 }
 
-// Solve collisions at the two saved dates independently. If the order by
-// length changes, a shorter front must not shove another label mid-tween.
+type Layout = Map<string, { n: Counts; box?: Figure }>
+const layouts = new WeakMap<Overlay, WeakMap<Snapshot, { key: string; labels: Layout }>>()
+
+// Solve collisions once per observed date. Keep only the latest viewport
+// per save, and let the replay evict its snapshots normally.
 export function paperFronts(
   view: Overlay,
   m: Moment,
   rows: Front[],
   selected: (f: Front) => boolean,
   geometry: (repo: Replay, f: Front) => Line,
+  section: (f: Front) => Front,
   totals: (s: Snapshot, f: Front, side: string) => Counts,
   o: Options,
 ) {
+  const { cam, repo } = view
+  const marks = view.marks
+  const pads = marks.filter((m) => m.episode == null)
+  const padCount = pads.length
+  const settings = JSON.stringify([
+    cam.x,
+    cam.y,
+    cam.scale,
+    view.w,
+    view.h,
+    pads,
+    repo.radius,
+    o.filter,
+    o.counter,
+    o.extra,
+    o.compact,
+    o.frontScope,
+  ])
+  let cache = layouts.get(view)
+  if (!cache) layouts.set(view, (cache = new WeakMap()))
   const layout = (s: Snapshot) => {
-    const pads = view.marks.length,
-      labels = new Map<string, { n: Counts; box?: Figure }>()
+    const key = settings + '/' + s.data.fronts.find(selected)?.track
+    const hit = cache.get(s)
+    if (hit?.key === key) return hit.labels
+    view.marks = [...pads]
+    const labels: Layout = new Map()
     const score = (f: Front) => f.length + Number(selected(f)) * 20000
     for (const f of [...s.data.fronts].sort((a, b) => score(b) - score(a))) {
-      const g = geometry(view.repo, f),
+      const local = section(f),
+        g = geometry(view.repo, local),
         span = g.span * view.cam.scale,
         p = view.toScreen(g.x, g.y)
       const size = frontSize(o, span, selected(f), view.cam.scale)
@@ -271,73 +306,78 @@ export function paperFronts(
       for (const side of [f.a, f.b]) {
         const n = totals(s, f, side)
         if (!n.divisions && !n.planes) continue
-        const box = visible ? place(view, s, f, side, g, stats(o, n), o.compact, size === 'large') : undefined
+        const box = visible
+          ? place(view, s, local, side, g, stats(o, n), o.compact, size === 'large')
+          : undefined
         labels.set(`${f.track}/${side}`, { n, box })
-        if (box) view.marks.push(box)
+        if (box) {
+          const { u, v } = box.tilt
+          box.normal = Math.sign((box.y - p.y) * u - (box.x - p.x) * v)
+          view.marks.push(box)
+        }
       }
     }
-    view.marks.length = pads
+    cache.set(s, { key, labels })
     return labels
   }
-  const left = layout(m.left),
-    right = m.t ? layout(m.right) : left
-  for (const f of rows)
-    for (const side of [f.a, f.b]) {
-      const key = `${f.track}/${side}`,
-        a = left.get(key),
-        b = right.get(key)
-      const p = a?.box || b?.box,
-        q = b?.box || p
-      if (!p || !q) continue
-      const next = m.right.tracks.get(f.track),
-        changed = next && next.a !== side && next.b !== side
-      let alpha = a?.box ? (b?.box || changed ? 1 : 1 - m.t) : m.t
-      // A fitted axis has two equivalent directions. Take the shorter turn,
-      // fading the glyphs at the instant the direction of reading flips.
-      const turn = Math.round((q.angle - p.angle) / Math.PI) * Math.PI
-      if (turn) alpha *= clamp(Math.abs(m.t - 0.5) * 6, 0, 1)
+  const frames = motionWindow(repo, m).map((s) => s && layout(s))
+  view.marks = pads
+  for (const f of rows) {
+    const next = m.right.tracks.get(f.track)
+    const sides = next && next !== f ? new Set([f.a, f.b, next.a, next.b]) : [f.a, f.b]
+    for (const side of sides) {
+      const key = `${f.track}/${side}`
+      const a = frames[3]?.get(key),
+        b = frames[4]?.get(key)
+      const p = a?.box,
+        q = b?.box
+      const alpha = p ? (q ? 1 : 1 - m.t) : q ? m.t : 0
       if (alpha < 0.01) continue
-      const angle = lerp(p.angle, q.angle - turn, m.t) + (m.t > 0.5 ? turn : 0)
-      const { cam, repo } = view,
-        world = repo.raster.w * cam.scale
-      const dx = q.x - p.x - world * Math.round((q.x - p.x) / world)
-      const x = p.x + m.t * dx,
-        y = lerp(p.y, q.y, m.t)
-      const box = m.t
-        ? figure(
-            view,
-            f,
-            side,
-            x,
-            y,
-            lerp(p.size, q.size, m.t),
-            angle,
-            stats(o, a?.n || empty, (changed ? a : b)?.n || empty, m.t),
-            o.compact,
-            !!(m.t < 0.5 ? p : q).detail,
-            lerp(p.stretch, q.stretch, m.t),
-          )
-        : p
-      if (m.t) {
-        if (!view.fits(box, 1)) continue
-        // A disappearing pocket can move the anchor across the sea or a third
-        // country. Fade at the shore rather than assigning troops to a neutral.
-        const wx = cam.x + (x - view.w * 0.5) / cam.scale,
-          wy = cam.y + (y - view.h * 0.5) / cam.scale
-        let coverage = 0
-        for (const offset of [0, -0.2, 0.2, -0.4, 0.4]) {
-          const distance = (offset * box.tilt.w) / cam.scale
-          const a = wx + box.tilt.u * distance,
-            b = wy + box.tilt.v * distance
-          if (onSide(repo, m.left, side, a, b) || onSide(repo, m.right, side, a, b)) coverage++
-          else if (offset === 0) break
-        }
-        if (!coverage) continue
-        alpha *= Math.min(1, 0.25 * coverage)
+      const pose = trajectory(
+        frames.map((labels) => labels?.get(key)?.box),
+        repo.clock,
+        m,
+        repo.raster.w * cam.scale,
+      )
+      // Positions use the neighbourhood, numbers only the two observations.
+      // A change of party on the same front is not a drop in strength to zero.
+      const previous = m.left.tracks.get(f.track)
+      const entered = previous && previous.a !== side && previous.b !== side
+      const left = next && next.a !== side && next.b !== side
+      const cells = stats(o, (entered ? b : a)?.n || empty, (left ? a : b)?.n || empty, m.t)
+      const expansion = lerp(p?.expansion ?? q!.expansion, q?.expansion ?? p!.expansion, m.t)
+      const box = figure(
+        view,
+        f,
+        side,
+        pose.x,
+        pose.y,
+        pose.size,
+        pose.angle,
+        cells,
+        o.compact,
+        expansion,
+        pose.stretch,
+      )
+      if (!view.fits(box, 1)) continue
+      // Keep a coast or a small notch under one glyph from blinking the
+      // whole number. A route through open water must still disappear.
+      const wx = cam.x + (box.x - view.w / 2) / cam.scale,
+        wy = cam.y + (box.y - view.h / 2) / cam.scale
+      let coverage = 0
+      for (const k of [0, -0.2, 0.2, -0.4, 0.4]) {
+        const d = (k * box.tilt.w) / cam.scale
+        const x = wx + d * box.tilt.u,
+          y = wy + d * box.tilt.v
+        if (onSide(repo, m.left, side, x, y) || onSide(repo, m.right, side, x, y)) coverage++
       }
+      if (!coverage) continue
       view.marks.push(box)
-      drawNumber(view, box, alpha, selected(f))
+      drawNumber(view, box, alpha * Math.min(1, coverage / 3), selected(f))
     }
+  }
+  marks.push(...pads.slice(padCount))
+  view.marks = marks
 }
 function drawNumber(view: Overlay, box: Figure, alpha: number, selected: boolean) {
   const c = view.ctx
@@ -350,11 +390,19 @@ function drawNumber(view: Overlay, box: Figure, alpha: number, selected: boolean
     px = box.size * Math.hypot(transform.c, transform.d)
   c.shadowBlur = px * (selected ? 0.21 : 0.17)
   c.shadowOffsetY = px * 0.065
-  drawLine(view, box.main, 0, box.detail ? -(box.detail.size + 4) / 2 : 0, '#fff')
+  c.save()
+  const scale = box.size / box.main.size
+  c.translate(0, box.detail ? -((box.detailSize + 4) * box.expansion) / 2 : 0)
+  c.scale(scale * 1.1, scale)
+  drawLine(view, box.main, 0, 0, '#fff')
+  c.restore()
   if (box.detail) {
     c.shadowBlur = px * 0.1
     c.shadowOffsetY = 1
-    drawLine(view, box.detail, 0, (box.size + 4) / 2, '#fff9e8')
+    c.globalAlpha = alpha * box.expansion
+    c.translate(0, (box.size + 4) / 2)
+    c.scale(box.detailSize / box.detail.size, box.detailSize / box.detail.size)
+    drawLine(view, box.detail, 0, 0, '#fff9e8')
   }
   c.restore()
 }

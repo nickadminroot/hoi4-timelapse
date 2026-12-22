@@ -1,5 +1,5 @@
 import { controlNet, provinceAt, wrap } from './contours'
-import { timeline, windows, phaseTime, handover, momentum } from './flow'
+import { timeline, windows, phaseTime, handover, momentum, activeReports, battleLight } from './flow'
 import { Advance, type Rect } from './advance'
 import { type Camera, type Moment, type Options, type Replay, type Selection, type Snapshot } from './data'
 import { fields, maxima } from './style'
@@ -51,6 +51,9 @@ export class Ground {
   #before?: Snapshot
   #after?: Snapshot
   #intervals = new Map<number, Snapshot>()
+  #reports: [number, number][] = []
+  #light: Uint8Array
+  #lit = false
   #previousMotion: Rect[] = []
   #hours = [1, 1, 1]
   loc: Record<string, WebGLUniformLocation | null> = {}
@@ -90,6 +93,7 @@ export class Ground {
     this.pal = new Uint32Array(256 * rows * 4)
     this.outer = new Uint32Array(this.pal.length)
     this.war = new Uint8Array(n * n * 2)
+    this.#light = new Uint8Array(rows * 256)
     const states = Uint32Array.from({ length: 256 * rows }, (_, i) => repo.prov[i]?.[3] || 0)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     const tex = (
@@ -132,11 +136,13 @@ export class Ground {
     tex('before', w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
     tex('after', w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
     tex('outerPalette', 256, rows, gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null)
+    tex('fighting', 256, rows, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
     for (const k of [
       'before',
       'change',
       'after',
       'phaseTime',
+      'hours',
       'world',
       'view',
       'show',
@@ -274,6 +280,8 @@ export class Ground {
     gl.activeTexture(gl.TEXTURE8)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, this.rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, this.outer)
     if (changed) movement.changedBorders(l.controller, changes, n, dirty, moving)
+    this.#reports = activeReports(repo, l, r)
+    for (const [id] of this.#reports) moving[id] = dirty[id] = 1
     this.#changed = movement.affected(dirty).concat(this.#previousMotion)
     this.#next = movement.affected(moving)
     this.#previousMotion = this.#next
@@ -303,10 +311,17 @@ export class Ground {
     }
     gl.viewport(0, 0, wt, ht)
     this.#prepare(m, o, sel)
+    if (this.#lit || this.#reports.length) {
+      battleLight(this.#reports, m.clock, this.#light)
+      gl.activeTexture(gl.TEXTURE9)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, this.rows, gl.RED, gl.UNSIGNED_BYTE, this.#light)
+      this.#lit = !!this.#reports.length
+    }
     gl.uniform4f(loc.view, cam.x - (w * 0.5) / cam.scale, cam.y - (h * 0.5) / cam.scale, cam.scale * dpr, ht)
     gl.uniform4f(loc.show, +o.relief, +o.borders, +o.contacts, +o.grid)
     gl.uniform1i(loc.paper, +(o.theme === 'paper'))
     gl.uniform2f(loc.selected, sel.kind === 'province' ? sel.id : -1, hover)
+    gl.uniform3fv(loc.hours, this.#hours)
     gl.uniform3fv(loc.phaseTime, phaseTime(this.#hours, m.t))
     gl.uniform1f(loc.t, m.t)
     gl.uniform1f(loc.dpr, dpr)

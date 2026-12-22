@@ -48,6 +48,8 @@ export function controlNet(r: Raster, provinces: Province[]) {
       l = i % w ? i - 1 : i + w - 1,
       b = i >= w ? i - w : i
     data[j] = height?.[i] ?? 100
+    // Low alpha codes mark a river, 255 is reserved for a tiny island.
+    if (r.rivers && r.rivers[i] <= 12) data[j + 3] = 88 + 10 * r.rivers[i]
     data[j + 1] = land[id] !== land[ids[l]] || land[id] !== land[ids[b]] ? 0 : 255
     // Seed both cells touching each edge, including north-south and wrap.
     if (id !== ids[l]) data[j + 2] = data[4 * l + 2] = 255
@@ -97,7 +99,7 @@ export function provinceAt(r: Raster, provinces: Province[], data: Uint8Array, x
     for (let i = 0; i < 6; i++) {
       const index = clamp(v + j - 2, 0, h - 1) * w + wrap(u + i - 2, w),
         id = ids[index]
-      const weight = wx[i] * wy[j] * (data[4 * index + 3] ? 8 : 1)
+      const weight = wx[i] * wy[j] * (data[4 * index + 3] === 255 ? 8 : 1)
       dry += provinces[id]?.[5] ? weight : -weight
       votes.set(id, (votes.get(id) || 0) + weight)
     }

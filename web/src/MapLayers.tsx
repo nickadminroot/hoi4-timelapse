@@ -238,7 +238,11 @@ export function Layers({ p, children }: { p: Player; children?: ReactNode }) {
       <div className="layer-title">Значки на карте</div>
       <div className="layer-grid">
         {forces.map(([k, title, sign]) => toggle(k, title, <Unit type={sign} size={16} />))}
-        {toggle('episodes', 'Котлы и морские бои', <Unit type="ring" size={16} />)}
+        {toggle(
+          'episodes',
+          p.options.theme === 'paper' ? 'Котлы, бои и взятие городов' : 'Котлы и морские бои',
+          <Unit type="ring" size={16} />,
+        )}
       </div>
       <div className="layer-title">География</div>
       <div className="layer-grid">

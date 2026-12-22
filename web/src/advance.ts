@@ -127,9 +127,172 @@ function bounds(runs: Run[], w: number, rects: Rect[]) {
   return { left, top, height, width: right - left }
 }
 
+// Two consecutive transfers share actual border pixels. Both intervals
+// must find the same crossing in the middle of that edge, regardless of
+// which other frames are in memory. Never join by centroid across water.
+type Crossings = Map<string, number[]>
+function crossing(edges: Crossings, local: number, neighbor: number, i: number) {
+  const key = `${local}/${neighbor}`
+  const list = edges.get(key)
+  if (list) list.push(i)
+  else edges.set(key, [i])
+}
+
+// Propagate from the path of the leading column as well as from the old
+// line. An equal-time contour of the former is a tapered wedge. Later the
+// slower, broad advance catches it from behind. Both stay inside the same
+// connected land transfer, including around lakes and neutral enclaves.
+function columns({
+  runs,
+  stride,
+  start,
+  end,
+  lead,
+  axis,
+  width,
+  height,
+  entry,
+  exit,
+  incoming,
+  outgoing,
+}: {
+  runs: Run[]
+  stride: number
+  start: Int32Array
+  end: Int32Array
+  lead: Int32Array
+  axis: Int32Array
+  width: number
+  height: number
+  entry: number
+  exit: number
+  incoming: Crossings
+  outgoing: Crossings
+}) {
+  const size = stride * (height + 2)
+  const middle = (width + 1) / 2 + Math.floor((height + 1) / 2) * stride
+  const sq = (a: number, b: number) =>
+    ((a % stride) - (b % stride)) ** 2 + (Math.floor(a / stride) - Math.floor(b / stride)) ** 2
+  const centers = (edges: Crossings) => {
+    const points = new Set<number>()
+    for (const list of edges.values()) {
+      let x = 0,
+        y = 0
+      for (const i of list) {
+        x += i % stride
+        y += Math.floor(i / stride)
+      }
+      x /= list.length
+      y /= list.length
+      const dist = (i: number) => ((i % stride) - x) ** 2 + (Math.floor(i / stride) - y) ** 2
+      points.add(list.reduce((best, i) => (dist(i) < dist(best) ? i : best)))
+    }
+    return points
+  }
+  const sources = centers(incoming),
+    through = centers(outgoing)
+  const targets: { i: number; score: number }[] = []
+  lead.fill(WALL, 0, size)
+  axis.fill(WALL, 0, size)
+  for (const run of runs) {
+    for (let i = run.offset; i < run.offset + run.end - run.start; i++) {
+      lead[i] = FAR
+      // A recent approach gets a head start of about half a province.
+      // Distant sectors can still launch from their own existing line.
+      axis[i] = sources.has(i) ? HALF : start[i] === HALF ? HALF + 66 : FAR
+      if (end[i] !== HALF || (!through.has(i) && start[i] < 45)) continue
+      const central = 1 / (1 + sq(i, middle) / 90)
+      targets.push({ i, score: start[i] + (through.has(i) ? 122 : 0) + 23 * central })
+    }
+  }
+  if (!targets.length) return 0
+  if (sources.size) propagate(axis, runs, stride, size, false)
+  else axis = start
+  targets.sort((a, b) => b.score - a.score)
+  const tips: number[] = []
+  const steps = [1, -1, stride, -stride, stride - 1, stride + 1, -stride - 1, -stride + 1]
+  // Time per pixel of lateral expansion. Narrower along a continuing axis.
+  const lateral = 0.183 + 0.041 * exit
+  for (const { i: tip } of targets) {
+    const spacing = Math.min(36, 14 + start[tip] * 0.055)
+    if (!through.has(tip) && tips.some((k) => sq(k, tip) < spacing * spacing)) continue
+    tips.push(tip)
+    // Descend the incoming geodesic. Prefer a straight continuation
+    // through the interior when several routes have similar lengths.
+    const path = [tip]
+    let previous = 0,
+      i = tip
+    while (axis[i] > HALF) {
+      let next = i,
+        best = -Infinity
+      for (const delta of steps) {
+        const j = i + delta
+        if (axis[j] >= axis[i]) continue
+        const diag = Math.abs(delta) !== 1 && Math.abs(delta) !== stride
+        if (
+          diag &&
+          axis[i + Math.sign(delta) * stride] === WALL &&
+          axis[i + delta - Math.sign(delta) * stride] === WALL
+        )
+          continue
+        const alignment = previous === delta ? 1 : 0
+        const descent = (axis[i] - axis[j]) / (diag ? 14 : 10)
+        const score = descent + Math.min(40, end[j]) * 0.009 + 0.1 * alignment
+        if (score > best) {
+          next = j
+          best = score
+        }
+      }
+      if (next === i) break
+      previous = next - i
+      i = next
+      path.push(i)
+    }
+    const launch = sources.has(i) ? -0.248 : -0.075 - 0.09 * entry
+    const reach = through.has(tip) ? 0.565 : 0.5 - 0.075 * exit
+    const depth = axis[tip] - axis[i] + HALF
+    for (const p of path) {
+      const t = (axis[p] - axis[i] + HALF) / depth
+      const time = launch + (reach - launch) * t
+      lead[p] = Math.min(lead[p], Math.round(((time + 1) * 10) / lateral))
+    }
+  }
+  propagate(lead, runs, stride, size, false)
+  return lateral / 10
+}
+
+// Two columns can meet behind a small ridge of late arrival times. The
+// ridge would turn into a spurious pocket between observations. Flood
+// *backwards* from all surviving defenders, in decreasing time order.
+// Cap each knot by the latest escape route through an adjacent land cell.
+// A pocket in the save has its own seed, even if only one province remains.
+function retreat(runs: Run[], stride: number, end: Int32Array, time: Int32Array, next: Int32Array) {
+  const heads = new Int32Array(256)
+  const enqueue = (i: number, t: number) => {
+    next[i] = heads[t]
+    heads[t] = i
+    time[i] = -t
+  }
+  for (const run of runs) {
+    for (let i = run.offset; i < run.offset + run.end - run.start; i++)
+      if (end[i] === HALF) enqueue(i, time[i])
+  }
+  const neighbors = [1, -1, stride, -stride]
+  for (let t = 255; t > 0; t--) {
+    while (heads[t]) {
+      const i = heads[t]
+      heads[t] = next[i]
+      for (const step of neighbors) {
+        const j = i + step
+        if (end[j] !== WALL && time[j] > 0) enqueue(j, Math.min(time[j], Math.max(1, t - 3)))
+      }
+    }
+  }
+}
+
 /** Estimate the time the front crosses each changed land pixel between two saves. */
 export class Advance {
-  /** R8 threshold for t >= pixels[y*w + x] / 255. Reused across updates. */
+  /** R8 time. With momentum the range is extended to [-0.45, 1.45]. */
   readonly pixels: Uint8Array
   private readonly ids: Uint16Array | Uint32Array
   private readonly w: number
@@ -138,6 +301,8 @@ export class Advance {
   private readonly starts: Uint32Array
   private readonly boxes: Rect[]
   private incoming = new Int32Array(0)
+  private leading = new Int32Array(0)
+  private axes = new Int32Array(0)
   private outgoing = new Int32Array(0)
 
   constructor(ids: Uint16Array | Uint32Array, w: number, h: number) {
@@ -251,12 +416,21 @@ export class Advance {
         if (last && last.end === start && start % this.w !== 0) last.end = end
         else runs.push({ start, end, parent: 0, offset: 0 })
       }
-      for (const group of components(runs, this.w)) this.solve(group, from, to, rects, tempo)
+      const id = this.ids[runs[0].start]
+      const links = tempo?.links(from[id], to[id])
+      for (const group of components(runs, this.w)) this.solve(group, from, to, rects, tempo, links)
     }
     return rects
   }
 
-  private solve(runs: Run[], from: Uint32Array, to: Uint32Array, rects: Rect[], tempo?: Momentum) {
+  private solve(
+    runs: Run[],
+    from: Uint32Array,
+    to: Uint32Array,
+    rects: Rect[],
+    tempo?: Momentum,
+    links?: ReturnType<Momentum['links']>,
+  ) {
     const { w, ids, pixels } = this
     const id = ids[runs[0].start]
     const a = from[id],
@@ -268,6 +442,8 @@ export class Advance {
       const capacity = Math.max(size, this.incoming.length * 2)
       this.incoming = new Int32Array(capacity)
       this.outgoing = new Int32Array(capacity)
+      this.leading = new Int32Array(capacity)
+      this.axes = new Int32Array(capacity)
     }
     const start = this.incoming,
       end = this.outgoing
@@ -278,14 +454,18 @@ export class Advance {
     let hasStart = false,
       hasEnd = false,
       separate = false
-    function contact(i: number, neighbour: number) {
+    const incoming: Crossings = new Map(),
+      outgoing: Crossings = new Map()
+    function contact(i: number, neighbour: number, cell: number) {
       const oldFront = from[neighbour] === b,
         newFront = to[neighbour] === a
       if (oldFront) {
+        if (links?.previous.has(neighbour)) crossing(incoming, cell, neighbour, i)
         start[i] = HALF
         hasStart = true
       }
       if (newFront) {
+        if (links?.following.has(neighbour)) crossing(outgoing, cell, neighbour, i)
         end[i] = HALF
         hasEnd = true
       }
@@ -305,11 +485,11 @@ export class Advance {
         const north = p >= w ? ids[p - w] : localId
         const south = p < ids.length - w ? ids[p + w] : localId
         start[i] = end[i] = FAR
-        if (north !== localId) contact(i, north)
-        if (south !== localId) contact(i, south)
+        if (north !== localId) contact(i, north, localId)
+        if (south !== localId) contact(i, south, localId)
       }
-      contact(first, west)
-      contact(last, east)
+      contact(first, west, ids[r.start])
+      contact(last, east, ids[r.end - 1])
     }
     // Two territories can trade places. With only a shared border, both
     // distance fields would be identical, switching everything halfway.
@@ -348,7 +528,27 @@ export class Advance {
       }
       depth += HALF
     }
-    const curve = tempo && arrivalCurve(...tempo(a, b, left, top, width, height))
+    const [entry, exit] = tempo?.(a, b, left, top, width, height) ?? [0, 0]
+    const curve = tempo && arrivalCurve(entry, exit)
+    // Encircled pockets and landings only have one observed line. The
+    // geodesic solution also handles a component covering every longitude.
+    const lead =
+      tempo && hasStart && hasEnd && !wrap
+        ? columns({
+            runs,
+            stride,
+            start,
+            end,
+            lead: this.leading,
+            axis: this.axes,
+            width,
+            height,
+            entry,
+            exit,
+            incoming,
+            outgoing,
+          })
+        : 0
     // The ratio d_old / (d_old + d_new) follows the local thickness of
     // the front, so a narrow tip can advance alongside a deep breakthrough.
     for (const r of runs) {
@@ -356,11 +556,28 @@ export class Advance {
       for (let p = r.start; p < r.end; p++, i++) {
         const d = hasStart ? start[i] : depth - end[i]
         const total = depth || d + end[i]
-        // Reserve 15% on either end for continuous pushes over two joins.
-        // The raw solver remains usable independently of the cinematic clock.
         const f = d / total
-        const time = curve ? (arrival(curve, f, p % w, Math.floor(p / w), w, total / 10) + 0.15) / 1.3 : f
-        pixels[p] = Math.max(1, Math.min(254, Math.round(255 * time)))
+        let time = f
+        if (curve) {
+          time = arrival(curve, f, p % w, Math.floor(p / w), w, total / 10)
+          if (lead) {
+            const spear = this.leading[i] * lead - 1
+            const flank = 0.275 + 0.98 * time
+            // Smooth minimum where the flanks join the column.
+            const gap = Math.max(0, 0.22 - Math.abs(spear - flank))
+            time = Math.min(flank, spear) - (gap * gap) / 0.88
+          }
+          time = (time + 0.45) / 1.9
+        }
+        const encoded = Math.max(1, Math.min(254, Math.round(255 * time)))
+        if (lead) this.leading[i] = encoded
+        else pixels[p] = encoded
+      }
+    }
+    if (lead) {
+      retreat(runs, stride, end, this.leading, this.axes)
+      for (const r of runs) {
+        for (let i = r.offset, p = r.start; p < r.end; p++, i++) pixels[p] = -this.leading[i]
       }
     }
   }

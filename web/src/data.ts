@@ -531,6 +531,9 @@ export class Snapshot {
   }
 }
 
+type ClashData = [frame: number, province: number, elapsed: number][]
+const noClashes: readonly [number, number][] = []
+
 export class Replay {
   prov: Province[] = []
   stateCities: number[][] = []
@@ -542,9 +545,13 @@ export class Replay {
   duration: number
   #cache = new Map<number, Snapshot>()
   #pending = new Map<number, Promise<Snapshot>>()
+  #clashes: [number, number][][] = []
   #tracks = new Map<number, Map<number, [number, number, Dict<Counts>]>>()
   radius = -1
   #groups = new Map<string, Map<number, Counts>>()
+  clashesAt(i: number): readonly [province: number, hour: number][] {
+    return this.#clashes[i] ?? noClashes
+  }
   district(p: number) {
     const pr = this.prov[p]
     return pr?.[5] ? this.labels.zone?.[p] || -pr[3] || 0 : 0
@@ -605,12 +612,23 @@ export class Replay {
     readonly raster: Raster,
     readonly flags: Flags,
     initial: Frame,
+    clashes: ClashData = [],
   ) {
     this.clock = runTime(meta.frames)
     this.duration = this.clock.at(-1)!
     for (const tag of meta.tags) this.index[tag] = this.codes.push(tag) - 1
     series.fields.forEach((k, i) => (this.fields[k] = i))
     for (const row of atlas.provinces) this.prov[row[0]] = row
+    // Offsets start at the preceding save, even after a rollback or repeated date.
+    for (const row of Array.isArray(clashes) ? clashes : []) {
+      if (!Array.isArray(row)) continue
+      const [frame, province, elapsed] = row,
+        i = frame - 1,
+        left = meta.frames[i - 1],
+        right = meta.frames[i]
+      if (left && right && left.run === right.run && elapsed > 0 && elapsed <= right.hours - left.hours)
+        (this.#clashes[i] ??= []).push([province, this.clock[i - 1] + elapsed])
+    }
     this.cities = Object.keys(labels.cities)
       .map(Number)
       .filter((id) => this.prov[id]?.[3])
@@ -639,6 +657,10 @@ export class Replay {
         raw(),
         get<Flags>('flags'),
         get<Frame>(`frame/${frameAt(c)}`),
+        get<ClashData>('clashes').catch(() => {
+          signal.throwIfAborted()
+          return []
+        }),
       ])),
     )
     await replay.fetchWindow(frameAt(c) - 1)

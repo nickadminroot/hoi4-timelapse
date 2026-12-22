@@ -1,4 +1,5 @@
 import type { Sign } from './symbols'
+import { eventHold, eventHours } from './eventPulse'
 import { clamp, fmt, type Occurrence, type Replay, type Moment } from './data'
 
 type Sample = { frame: number; province: number }
@@ -76,7 +77,7 @@ export function present(e: Occurrence, frame: number) {
 }
 // Use the replay clock for every animation, including rewinds and frame jumps.
 // Only resolved episodes have an afterimage, and never on the next branch.
-export function stage(r: Replay, m: Moment, e: Occurrence) {
+export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * eventHours) {
   const ep = e.episode
   if (!ep || !e.province || m.left.i + 1 < e.frame || r.meta.frames[e.frame - 1].run !== m.left.stamp.run)
     return
@@ -85,7 +86,7 @@ export function stage(r: Replay, m: Moment, e: Occurrence) {
     end = ep.end ? r.clock[ep.end - 1] : Infinity
   const age = now - start,
     closing = now - end
-  if (closing >= 60 || (!ep.end && m.left.i + 1 > lastFrame(e))) return
+  if (closing >= linger || (!ep.end && m.left.i + 1 > lastFrame(e))) return
   const i = Math.max(
     0,
     ep.samples.findLastIndex((s) => s.frame <= m.left.i + 1),
@@ -100,7 +101,17 @@ export function stage(r: Replay, m: Moment, e: Occurrence) {
   }
   const intro = ease((finished ? closing : age) / 12)
   const opacity = 1 - ease((closing - 32) / 28)
-  const timing = { province, next: b?.province ?? province, t: b ? m.t : 0, finished, opacity, intro }
+  const t = b ? clamp((now - r.clock[a.frame - 1]) / (r.clock[b.frame - 1] - r.clock[a.frame - 1]), 0, 1) : 0
+  const timing = {
+    province,
+    next: b?.province ?? province,
+    t,
+    finished,
+    opacity,
+    intro,
+    age,
+    closing,
+  }
   const values: { sign: Sign; value: string }[] = []
   if (ep.type === 'pocket') {
     const sample = ep.samples[i]
@@ -126,7 +137,10 @@ export function stage(r: Replay, m: Moment, e: Occurrence) {
     losses = finished || !sample ? ep.lost : sample.lost
   if (!finished && sample) values.push({ sign: 'ship', value: forces(sample.count) })
   if (finished || !sample || losses.some(Boolean))
-    values.push({ sign: 'sunk', value: `${losses[0]} : ${losses[1]}` + (losses[2] ? ` +${losses[2]}` : '') })
+    values.push({
+      sign: 'sunk',
+      value: `${losses[0]} : ${losses[1]}` + (losses[2] ? ` +${losses[2]}` : ''),
+    })
   const title = finished ? 'Итог морского боя' : 'Морской бой'
   const detail = finished
     ? outcome(ep)
@@ -135,4 +149,27 @@ export function stage(r: Replay, m: Moment, e: Occurrence) {
       : `${forces(sample.count)} кораблей` + (losses.some(Boolean) ? ` · потери ${navalLosses(losses)}` : '')
   const parties = [e.a, e.b].map((leader, j) => (ep.parties[j]?.length ? ep.parties[j] : [leader]))
   return { ...timing, parties, sign: 'battle' as const, title, detail, values }
+}
+
+// Keep the map caption short. The roster, full breakdown and original
+// observations remain available in the hover hint and chronicle.
+export function eventCaption(ep: Episode, frame: number) {
+  const done = ep.end !== null && frame >= ep.end
+  if (ep.type === 'naval') {
+    const s = ep.samples[0]
+    if (done) return ep.lost.some(Boolean) ? `Потоплено ${navalLosses(ep.lost)}` : 'Без потоплений'
+    return s ? `Морской бой · ${forces(s.count)}` : 'Морской бой'
+  }
+  if (done) {
+    if (ep.reason === 'destroyed')
+      return ep.samples.some((s) => s.ring) ? 'Котёл ликвидирован' : 'Группа уничтожена'
+    if (ep.reason === 'escaped') return `Вышло ${fmt(ep.out)} див.`
+    if (!ep.samples.some((s) => s.ring) && ep.reason === 'relieved') return 'Сухопутная связь восстановлена'
+    return results[ep.reason] ?? 'Исход не установлен'
+  }
+  // Announce the observed initial strength once. The live count belongs to
+  // the tooltip, so reinforcements cannot rewrite a headline mid-fade.
+  const sample = ep.samples[0]
+  const n = sample.people ? fmt(sample.people) : `${fmt(sample.count)} див.`
+  return sample.ring ? `${n} в окружении` : `Отрезаны по суше · ${n}`
 }

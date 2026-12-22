@@ -55,11 +55,14 @@ test('a rapid advance at 22× is a single filled contour and survives a backward
       borders: false,
     }
     const pixels = new Uint8Array(width * height * 4)
+    const wash: number[] = []
     function paint(i: number, t: number) {
       const moment = { left: snaps[i], right: snaps[i + 1], clock: i + t, t }
       ground.paint(moment, { x: 32, y: 10, scale: 22 }, width, height, options, { kind: 'summary' }, -1, 1)
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
       const crossings = []
+      let light = 0
+      const gaps = []
       for (let y = 0; y < height; y++) {
         let lastRed = -1,
           firstBlue = width,
@@ -71,24 +74,46 @@ test('a rapid advance at 22× is a single filled contour and survives a backward
             b = pixels[j + 2]
           if (r > b + 65) lastRed = x
           if (b > r + 65) firstBlue = Math.min(x, firstBlue)
-          if (g > 150) ink = x
+          // Green is low on both sides, intermediate in the white wash
+          // ahead of the advance and highest in the narrow contour itself.
+          if (g > 190) ink = x
+          if (g > 82 && b > r + 65) light++
         }
-        if (firstBlue <= lastRed || firstBlue - lastRed > 6 || ink < lastRed - 1 || ink > firstBlue + 1)
+        gaps.push(firstBlue - lastRed)
+        if (firstBlue <= lastRed || ink < lastRed - 1 || ink > firstBlue + 1)
           throw Error(
             `Broken contour on row ${y}, step ${i}+${t}, red ${lastRed}, blue ${firstBlue}, stroke ${ink}`,
           )
         crossings.push(ink)
       }
+      // A narrow wedge has a sloping flank. A horizontal cut through it
+      // is longer than a cut normal to the curve by sqrt(1 + (dx/dy)^2).
+      for (let y = 2; y < height - 2; y++) {
+        const slope = (crossings[y + 2] - crossings[y - 2]) / 4
+        if (gaps[y] / Math.hypot(1, slope) > 6) throw Error(`Gap on row ${y} at ${i}+${t}`)
+      }
+      wash.push(light)
       return crossings
     }
     const x = [0, 0.1, 0.27, 0.5, 0.71, 0.91, 1].map((t) => paint(3, t))
     const match = JSON.stringify(x.at(-1)) === JSON.stringify(paint(4, 0))
     const repeat = JSON.stringify(x[2]) === JSON.stringify(paint(3, 0.27))
     ground.dispose()
-    return { match, repeat, progress: x.map((y) => y[22]), err: gl.getError() }
+    return {
+      wash,
+      match,
+      repeat,
+      spear: x.map((y) => Math.max(...y) - Math.min(...y)),
+      progress: x.map((y) => y[22]),
+      err: gl.getError(),
+    }
   })
   expect(check.match && check.repeat).toBeTruthy()
   expect(check.err).toBe(0)
+  expect(check.wash[3]).toBeGreaterThan(3000)
+  expect(check.wash[3]).toBeGreaterThan(check.wash[6])
+  expect(check.spear[3]).toBeGreaterThan(2 * check.spear[0])
+  expect(check.spear[6]).toBeLessThan(check.spear[3] / 2)
   for (let i = 1; i < check.progress.length; i++)
     expect(check.progress[i]).toBeGreaterThan(check.progress[i - 1])
 })

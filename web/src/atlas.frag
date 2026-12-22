@@ -5,13 +5,13 @@ precision highp int;
 
 out vec4 outPixel;
 uniform usampler2D provinces; // id per pixel
-uniform highp sampler2D ground; // elevation, shelf distance, edge hint, interior anchor
+uniform highp sampler2D ground; // elevation, shelf distance, edge hint, river or interior anchor
 uniform usampler2D palette;  // previous and next [country | side, RGB | flags]
 uniform usampler2D states;
 uniform highp sampler2D before,change,after;
 uniform usampler2D outerPalette;
-uniform vec3 phaseTime;
-uniform sampler2D enemies;
+uniform vec3 phaseTime, hours;
+uniform sampler2D enemies, fighting;
 uniform vec4 view;           // world origin xy, pixels per world unit, physical height
 uniform vec4 show;           // relief, borders, contacts, grid
 uniform vec2 world;
@@ -90,34 +90,36 @@ Field field(uint ref){
   uint a=k<2u?pair.x:pair.z, shade=k<2u?pair.y:pair.w;
   return Field(id,a&65535u,a>>16,shade>>24,unpackRGB(shade));
 }
-// A single phase for all interior samples. No independent clocks at
-// province centres. Neighbours on either side of a save affect the same
-// travelling wave, without changing the source controller in the interior.
-float phase(float arrival,float time){
-  return smoothstep(-.56,.56,time-(1.3*arrival-.15));
+// Compute the current and leading edges of the *same* travelling wave.
+// Project less than a quarter of an interval. The difference in occupation
+// grows in width where the motion is fast, and goes to zero at rest. Both
+// kernels have compact support before eviction of the neighbouring fields.
+vec2 phase(float arrival,float time,float hours){
+  float lead=clamp(7./max(hours,1.),.075,.215);
+  return smoothstep(vec2(-.28),vec2(.28),time+vec2(0.,lead)-(1.9*arrival-.45));
 }
-void territory(inout Votes v,ivec2 p,uint id,uvec4 pair,vec3 w){
+void territory(inout Votes v, inout vec4 loss,ivec2 p,uint id,uvec4 pair,vec3 w){
   uvec4 other=texelFetch(outerPalette,loc(id),0);
   uvec4 tags=uvec4(other.x,pair.x,pair.z,other.z)&65535u;
   uint ref=id<<2;
-  if(all(equal(tags,tags.yyyy))){vote(v,tags.y,w,ref+1u);return;}
   bool transfer=(other.y&0x80000000u)!=0u;
   if(transfer){
-    // Administrative transfer. Colour fades across the entire region and
-    // never creates a fake beachhead, moving battle or pocket.
+    // Administrative changes have no moving battle or beachhead.
     if(t<.5)vote(v,tags.y,w,ref+1u);
     else vote(v,tags.z,w,ref+2u);
     return;
   }
-  float past=1.,now=0.,future=0.;
-  if(tags.x!=tags.y&&(other.y&0x40000000u)==0u)past=phase(texelFetch(before,p,0).r,phaseTime.x);
-  if(tags.y!=tags.z)now=phase(texelFetch(change,p,0).r,phaseTime.y);
-  if(tags.z!=tags.w&&(other.w&0x40000000u)==0u)future=phase(texelFetch(after,p,0).r,phaseTime.z);
-  float left=(1.-now)*(1.-future);
-  if(past<1.)vote(v,tags.x,w*(1.-past)*left,ref);
-  vote(v,tags.y,w*past*left,ref+1u);
-  if(now>0.)vote(v,tags.z,w*now*(1.-future),ref+2u);
-  if(future>0.)vote(v,tags.w,w*future,ref+3u);
+  vec2 past=vec2(1.),now=vec2(0.),future=vec2(0.);
+  if(tags.x!=tags.y&&(other.y&0x40000000u)==0u)past=phase(texelFetch(before,p,0).r,phaseTime.x,hours.x);
+  if(tags.y!=tags.z)now=phase(texelFetch(change,p,0).r,phaseTime.y,hours.y);
+  if(tags.z!=tags.w&&(other.w&0x40000000u)==0u)future=phase(texelFetch(after,p,0).r,phaseTime.z,hours.z);
+  vec2 left=(1.-now)*(1.-future);
+  vec4 current=vec4((1.-past.x)*left.x,past.x*left.x,now.x*(1.-future.x),future.x);
+  vec4 soon=vec4((1.-past.y)*left.y,past.y*left.y,now.y*(1.-future.y),future.y);
+  for(int i=0;i<4;i++)if(current[i]>0.){
+    vote(v,tags[i],w*current[i],ref+uint(i));
+    loss+=vec4(equal(v.ids,uvec4(tags[i])))*w.x*max(0.,current[i]-soon[i]);
+  }
 }
 void main(){
   float zoom=view.z/dpr;
@@ -137,11 +139,15 @@ void main(){
   Votes emptyVotes=Votes(uvec4(NONE),vec4(0),vec4(0),vec4(0),uvec4(0),vec4(0));
   Votes nations=emptyVotes, districts=emptyVotes;
   vec3 land=vec3(0.);
+  vec4 loss=vec4(0.);
+  float wash=0., pressure=0., flowing=0.;
   vec4 surface=vec4(0.);
+  float channel=0.;
   // Hydrography is separate from political influence, so changing flags at
   // a port cannot move the shoreline. Mountains use the elevation spline.
   for(int j=0;j<4;j++)for(int i=0;i<4;i++){
-    vec2 s=texelFetch(ground,at(p+ivec2(i-1,j-1)),0).rg;
+    vec4 s=texelFetch(ground,at(p+ivec2(i-1,j-1)),0);
+    channel+=(s.a<.99?s.a:0.)*wx[i]*wy[j];
     surface+=vec4(s.x*255.*vec3(wx[i]*wy[j],dx[i]*wy[j],wx[i]*dy[j]),s.y*wx[i]*wy[j]);
   }
   if(edge){
@@ -165,7 +171,7 @@ void main(){
         float sx=knot(wx,i);
         ivec2 pos=at(p+ivec2(i-2,j-2));
         uint id=texelFetch(provinces,pos,0).r;
-        float anchor=texelFetch(ground,pos,0).a;
+        float anchor=step(.99,texelFetch(ground,pos,0).a);
         vec3 w=vec3(sx*sy,knot(dx,i)*sy,sx*gy)*(1.+7.*anchor);
         if(!any(equal(candidates,uvec4(id)))){
           if(candidates.y==NONE)candidates.y=id;
@@ -198,6 +204,14 @@ void main(){
       bool dry=(pal.y&0x08000000u)!=0u;
       land+=dry?w:-w;
       if(!dry)continue;
+      if(show.z>.5&&heatmap<.5){
+        pressure+=w.x*texelFetch(fighting,loc(id),0).r;
+        // Fade suppression across joins as the moving area changes saves.
+        bool moving=((pal.x^pal.z)&65535u)!=0u && (aux.y&0x80000000u)==0u;
+        bool moved=((aux.x^pal.x)&65535u)!=0u && (aux.y&0x40000000u)==0u;
+        bool pending=((aux.z^pal.z)&65535u)!=0u && (aux.w&0x40000000u)==0u;
+        flowing+=w.x*(moving?1.:max(moved?1.-smoothstep(0.,.55,t):0.,pending?smoothstep(.45,1.,t):0.));
+      }
       if((((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)!=0u)anyMotion=true;
       else vote(nations,pal.x&65535u,w,(id<<2)+1u);
     }
@@ -210,9 +224,9 @@ void main(){
           uvec4 pal=texelFetch(palette,loc(id),0), aux=texelFetch(outerPalette,loc(id),0);
           if((pal.y&0x08000000u)==0u||(((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)==0u)continue;
           float sx=knot(wx,i);
-          float anchor=texelFetch(ground,pos,0).a;
+          float anchor=step(.99,texelFetch(ground,pos,0).a);
           vec3 w=vec3(sx*sy,knot(dx,i)*sy,sx*gy)*(1.+7.*anchor);
-          territory(nations,pos,id,pal,w);
+          territory(nations,loss,pos,id,pal,w);
         }
       }
     }
@@ -242,6 +256,14 @@ void main(){
   if(edge&&!wet){
     int leader=winner(nations);
     Field controller=field(nations.refs[leader]);
+    if(show.z>.5&&!geographic){
+      // Only lighten the defending side, between the leading edge and
+      // the exact colour boundary. Never show a second parallel outline.
+      float weight=max(.001,land.x*.5+.5);
+      float changeAhead=loss[leader]/weight;
+      float defend=(nations.score[leader]-loss[leader])/weight;
+      wash=smoothstep(.025,.19,changeAhead)*(1.-smoothstep(.44,.62,defend));
+    }
     // The winning country controls both the fill and the outline. A
     // reference can also point to the *same province* in an outer save.
     // Reading its current palette in that case cuts squares into the front.
@@ -260,8 +282,14 @@ void main(){
         inner=max(inner,weight*(1.-smoothstep(.02,.82,d)));
         if(show.z>.5){
           float power=weight*hostile(controller,other);
+          // A timed combat report lights only the engaged segment, including
+          // on a stationary front. It never changes the controller vote.
+          float fire=power*smoothstep(0.,.7,pressure)*(1.-smoothstep(.65,1.8,d/sw));
+          wash=max(wash,.68*fire*(1.-smoothstep(.05,.75,flowing)));
           float emphasis=testFlag(controller,32u)*testFlag(other,32u);
-          line=max(line,power*(1.-smoothstep(.48,1.55,d-emphasis*.42)));
+          // Leave a pair of light banks visible around the blue river pen.
+          float bank=show.x*smoothstep(.012,.14,channel)*smoothstep(1.,3.,zoom)*(.51+.045*zoom);
+          line=max(line,power*(1.-smoothstep(.41,1.47,d-emphasis*.42-bank)));
           halo=max(halo,power*(1.-smoothstep(.6,2.8,d))*(.28+.24*emphasis));
         }
       }
@@ -331,7 +359,8 @@ void main(){
     outColor=mix(outColor,vec3(.13,.24,.28),coast*.59);
     if(float(id)==selected.x)outColor=mix(outColor,vec3(1.,.76,.28),.62+province*.34);
     if(float(id)==selected.y)outColor=mix(outColor,vec3(1.,.82,.5),.24);
-    outColor=mix(outColor,ink,halo);
+    outColor=mix(outColor,ink,halo*.56*(1.-.82*wash));
+    outColor=mix(outColor,vec3(1.,.986,.93),wash*.53);
     outColor=mix(outColor,vec3(1.,.96,.83),line*.94);
     outColor+=(rnd(floor(pixel/dpr))-.5)*.017;
     outPixel=vec4(outColor,1.);return;
@@ -364,6 +393,7 @@ void main(){
   if(float(id)==selected.x)outColor=outColor*1.08+vec3(.09,.12,.15)+province*.3;
   if(float(id)==selected.y)outColor+=vec3(.052,.05,.04);
   outColor=mix(outColor,vec3(1.,.57,.26),halo);
+  outColor=mix(outColor,vec3(1.,.986,.93),wash*.42);
   outColor=mix(outColor,vec3(1.,.917,.7),line*.99);
   outColor+=(rnd(floor(pixel/dpr))-.5)*.022;
   outPixel=vec4(outColor,1.);

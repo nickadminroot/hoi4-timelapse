@@ -54,7 +54,7 @@ export function handover(repo: Replay, to: Snapshot) {
 
 // Index recent gains by direction. Only transfers near this component of
 // this pair count: two armies can fight on opposite sides of the world.
-type Gain = [number, number]
+type Gain = [number, number, number]
 type Gains = Map<number, Gain[]>
 const cache = new WeakMap<Snapshot, Gains>()
 function gains(repo: Replay, n: number, run: number) {
@@ -75,7 +75,7 @@ function gains(repo: Replay, n: number, run: number) {
     const key = x * repo.codes.length + y
     let local = saved.get(key)
     if (!local) saved.set(key, (local = []))
-    local.push([repo.prov[id][1], repo.prov[id][2]])
+    local.push([repo.prov[id][1], repo.prov[id][2], id])
   }
   cache.set(b, saved)
   return saved
@@ -88,7 +88,14 @@ export function momentum(repo: Replay, from: Snapshot) {
     run = from.stamp.run,
     w = repo.raster.w
   const support = [n - 1, n, n + 2, n + 3].map((i) => gains(repo, i, run))
-  return (a: number, b: number, x: number, y: number, width: number, height: number): [number, number] => {
+  const strength = (
+    a: number,
+    b: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): [number, number] => {
     const key = a * repo.codes.length + b
     const nearby = (i: number) => {
       let lead = 0
@@ -104,6 +111,15 @@ export function momentum(repo: Replay, from: Snapshot) {
     }
     return [0.72 * nearby(1) + 0.28 * nearby(0), 0.72 * nearby(2) + 0.28 * nearby(3)]
   }
+  // Keep the spatial samples too. Two sectors with the same amount of
+  // activity can have very different directions of penetration.
+  return Object.assign(strength, {
+    links(a: number, b: number) {
+      const k = a * repo.codes.length + b
+      const ids = (j: number) => new Set(support[j]?.get(k)?.map((p) => p[2]))
+      return { previous: ids(1), following: ids(2) }
+    },
+  })
 }
 
 // Invert the distance curve once per component, not per film frame.
@@ -136,4 +152,31 @@ export function arrival(table: Float32Array, f: number, x: number, y: number, wo
   const variation = Math.sin(phase + y * 0.058) * 0.65 + Math.sin(phase * 2 - y * 0.091 + 1.67) * 0.35
   const amount = Math.min(0.023, 0.56 / Math.max(depth, 1))
   return table[j] * (1 - q) + table[j + 1] * q + amount * variation * f * (1 - f) * 4
+}
+
+// Reports give a time and a province, not a duration or a contact point.
+// Restrict their light to an existing hostile edge. Search in game hours,
+// even across very short saves, and stop at the boundary of this run.
+const pulseRadius = 21
+export function activeReports(repo: Replay, l: Snapshot, r: Snapshot) {
+  const marks: [number, number][] = []
+  if (!repo.clashesAt) return marks
+  const { clock, meta } = repo,
+    run = l.stamp.run
+  const first = clock[l.i] - pulseRadius,
+    last = clock[r.i] + pulseRadius
+  let i = l.i
+  while (i > 0 && clock[i - 1] >= first && meta.frames[i - 1].run === run) i--
+  for (; i < clock.length && meta.frames[i].run === run && (!i || clock[i - 1] <= last); i++) {
+    for (const mark of repo.clashesAt(i)) if (mark[1] > first && mark[1] < last) marks.push(mark)
+  }
+  return marks
+}
+
+export function battleLight(marks: readonly [number, number][], clock: number, light: Uint8Array) {
+  light.fill(0)
+  for (const [id, hour] of marks) {
+    const t = 1 - Math.abs(clock - hour) / pulseRadius
+    if (t > 0) light[id] = Math.max(light[id], Math.round(255 * t * t * (3 - 2 * t)))
+  }
 }

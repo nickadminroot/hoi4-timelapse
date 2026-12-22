@@ -108,9 +108,37 @@ function longest(repo: Replay, edges: Front['edges']) {
   for (let i = 1; i < edges.length; i++) if (totals[i] > totals[largest]) largest = i
   return totals[largest] ? edges.filter((_, i) => root(i) === largest) : edges
 }
-export function frontCenter(repo: Replay, f: Front) {
+type Section = { x: number; y: number; sx: number; sy: number; dx: number; dy: number }
+// A continent-wide front may only have one arm in the shot. Fit that
+// section's direction, retaining the original track and the *whole* total.
+// Use the same camera for all samples so panning doesn't create momentum.
+export function visibleSection(repo: Replay, f: Front, cam: Camera, w: number, h: number) {
+  const main = frontCenter(repo, f),
+    width = repo.raster.w
+  const inside = (x: number, y: number, ratio: number) =>
+    Math.abs(delta(x, cam.x, width)) * cam.scale < w * ratio && Math.abs(y - cam.y) * cam.scale < h * ratio
+  if (inside(main.x, main.y, 0.33)) return f
+  const edges = f.edges.filter(([, a, b]) => {
+    const [, x, y] = repo.prov[a],
+      [, u, v] = repo.prov[b]
+    return inside(x + delta(u, x, width) * 0.5, (y + v) * 0.5, 0.39)
+  })
+  if (!edges.length || edges.length === f.edges.length) return f
+  const local = { ...f, edges }
+  frontCenter(repo, local, {
+    x: cam.x,
+    y: cam.y,
+    sx: cam.scale / (w * 0.19),
+    sy: cam.scale / (h * 0.21),
+    dx: main.dx,
+    dy: main.dy,
+  })
+  return local
+}
+
+export function frontCenter(repo: Replay, f: Front, section?: Section) {
   if (geoms.has(f)) return geoms.get(f)!
-  const main = longest(repo, f.edges),
+  const main = section ? f.edges : longest(repo, f.edges),
     width = repo.raster.w,
     base = repo.prov[main[0][1]][1]
   const use = main.length === f.edges.length ? null : new Set(main)
@@ -155,7 +183,13 @@ export function frontCenter(repo: Replay, f: Front) {
       maxX = Math.max(maxX, x1, x2)
       minY = Math.min(minY, y1, y2)
       maxY = Math.max(maxY, y1, y2)
-      const weight = Math.hypot(x1 - x2, y1 - y2) || 1
+      let weight = Math.hypot(x1 - x2, y1 - y2) || 1
+      if (section) {
+        const ax = delta((x1 + x2) * 0.5, section.x, width) * section.sx,
+          ay = ((y1 + y2) * 0.5 - section.y) * section.sy
+        const alignment = (ddx * section.dx + ddy * section.dy) / d
+        weight *= (0.03 + Math.max(0, alignment) ** 2) / (1 + (ax * ax + ay * ay) ** 2)
+      }
       // Second moments along segments, independent of how they were split.
       xx += ((x1 * x1 + x1 * x2 + x2 * x2) * weight) / 3
       yy += ((y1 * y1 + y1 * y2 + y2 * y2) * weight) / 3
@@ -178,8 +212,54 @@ export function frontCenter(repo: Replay, f: Front) {
     dy /= length
   }
   const angle = 0.5 * Math.atan2(2 * (xy / count - x * y), xx / count - x * x - (yy / count - y * y))
+  if (section) {
+    // Fit to one face of the line. On a bend, the weighted centre can
+    // land inside the salient or even on the other side of the front.
+    const u = Math.cos(angle),
+      v = Math.sin(angle),
+      sign = u * section.dy - v * section.dx < 0 ? -1 : 1
+    let normal = 0,
+      along = 0,
+      total = 0
+    for (const [, a, b] of main) {
+      const [, ax, ay] = repo.prov[a],
+        [, bx, by] = repo.prov[b],
+        xx = delta(ax, bx, width),
+        yy = ay - by
+      const facing = (sign * (yy * u - xx * v)) / Math.max(0.01, Math.hypot(xx, yy))
+      if (facing < 0.2) continue
+      const h = delta(bx + xx * 0.5, x, width),
+        k = by + yy * 0.5 - y
+      const d = h * u + k * v,
+        l = k * u - h * v
+      // Prefer the contacts half a viewport radius towards the opposing
+      // side. A minor bend of the bank then cannot select the return arm.
+      const r2 = (d * section.sx * 1.8) ** 2 + (l * section.sy * 1.4 + sign * 1.3) ** 2
+      const weight = facing ** 2 / (0.6 + r2) ** 2
+      normal += l * weight
+      along += d * weight
+      total += weight
+    }
+    if (total > 0.1) {
+      x += (along * u - normal * v) / total
+      y += (normal * u + along * v) / total
+      dx = -v * sign
+      dy = u * sign
+    }
+  }
   const extent = Math.hypot(Math.max(x - left, right - x), Math.max(y - top, bottom - y))
-  const result = { x, y, dx, dy, span: Math.hypot(maxX - minX, maxY - minY), angle, extent, main }
+  const result = {
+    x,
+    y,
+    dx,
+    dy,
+    span: section
+      ? Math.min(Math.hypot(maxX - minX, maxY - minY), 1 / section.sx)
+      : Math.hypot(maxX - minX, maxY - minY),
+    angle,
+    extent,
+    main,
+  }
   geoms.set(f, result)
   return result
 }
@@ -587,6 +667,7 @@ export class Overlay {
         rows,
         selected,
         frontCenter,
+        (f) => visibleSection(repo, f, cam, this.w, this.h),
         (s, f, side) => sumFiltered(repo, s, f, side, o.filter),
         o,
       )
@@ -1049,8 +1130,11 @@ export class Overlay {
     this.marks = [...pad]
     const s = m.t < 0.5 ? m.left : m.right
     if (o.relief) drawRivers(c, this.repo, cam, w, h, o.theme === 'paper')
+    // Transient callouts must find room around the long-lived figures.
+    const paper = o.theme === 'paper'
+    if (paper) this.fronts(m, sel, o)
     const annotations = episodeLabels(this, m, o, episode)
-    this.fronts(m, sel, o)
+    if (!paper) this.fronts(m, sel, o)
     const close = cam.scale >= 3.5 || ['density', 'armor', 'air', 'navy'].includes(o.lens)
     if (!close) this.cities(s, o, true)
     if (cam.scale < 1.9 && !close) this.countries(s, o)

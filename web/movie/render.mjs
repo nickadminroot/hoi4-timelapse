@@ -2,13 +2,14 @@
 // and pipes ordered batches of JPEGs to one FFmpeg process at a time.
 import { build } from 'vite'
 import { chromium } from '@playwright/test'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 const [repo, script, destination, mode = 'render', range = '1:', samples = '0.5'] = process.argv.slice(2)
 if (!destination || !['render', 'preview', 'audit'].includes(mode))
@@ -54,6 +55,16 @@ const server = createServer(async (req, res) => {
     if (req.headers.host !== new URL(origin).host) throw Error('Unknown host')
     if (path === `/${token}` && req.method === 'GET') return res.end('<!doctype html><body></body>')
     if (req.headers.referer !== `${origin}/${token}`) throw Error('Invalid source')
+    if (path === `/api/${c.id}/clashes`) {
+      const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
+      const { stdout } = await promisify(execFile)(
+        process.env.PYTHON || 'python3',
+        ['-B', '-m', 'replay.clashes', db],
+        { cwd: resolve(root, '..'), maxBuffer: 32 * 1024 * 1024 },
+      )
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      return res.end(stdout)
+    }
     const name = path.slice(`/api/${c.id}/`.length)
     if (
       path.startsWith(`/api/${c.id}/`) &&
