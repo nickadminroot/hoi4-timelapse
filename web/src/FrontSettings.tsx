@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { ChevronDown, ChevronUp, Copy, Plus, RotateCcw, X } from 'lucide-react'
 import { Button } from './common'
 import { frontDisplay, frontGroups, maxRows, chartLabel, type FrontDisplay } from './frontDisplay'
@@ -49,44 +50,44 @@ export function FrontSettings({ p, close }: { p: Player; close: () => void }) {
       await navigator.clipboard.writeText(
         JSON.stringify({ ...p.frontLayout, chartScale: p.scales.detail }, null, 2),
       )
-      p.message('Настройки для блока front скопированы')
+      p.message(msg.settingsCopiedForTheFrontBlock)
     } catch {
-      p.message('Браузер не разрешил копирование')
+      p.message(msg.browserBlockedCopying)
     }
   }
   return (
-    <section className="b-layout" aria-label="Показатели фронта">
+    <section className="b-layout" aria-label={msg.frontMetrics}>
       <div className="row between">
-        <b>Показатели фронта</b>
+        <b>{msg.frontMetrics}</b>
         <Button
-          tip="Вернуть исходные показатели"
+          tip={msg.restoreDefaultMetrics}
           icon={RotateCcw}
           size={14}
           onClick={() => update(frontDisplay(p.repo.series))}
         />
       </div>
-      <div className="eyebrow">Крупное число</div>
-      {picker('Главный показатель', primary, 0)}
-      <div className="eyebrow">Строки сравнения</div>
+      <div className="eyebrow">{msg.largeNumber}</div>
+      {picker(msg.mainMetric, primary, 0)}
+      <div className="eyebrow">{msg.comparisonRows}</div>
       {rows.map((k, i) => (
         <div className="row" key={i}>
-          {picker(`Строка ${i + 1}`, k, i + 1)}
+          {picker(msg.rowNumber(i + 1), k, i + 1)}
           <Button
-            tip={`Выше · ${label(k)}`}
+            tip={msg.moveRowUp(label(k))}
             icon={ChevronUp}
             size={15}
             disabled={i === 0}
             onClick={() => choose(i, k)}
           />
           <Button
-            tip={`Ниже · ${label(k)}`}
+            tip={msg.moveRowDown(label(k))}
             icon={ChevronDown}
             size={15}
             disabled={i === rows.length - 1}
             onClick={() => choose(i + 2, k)}
           />
           <Button
-            tip={`Убрать · ${label(k)}`}
+            tip={msg.removeItem(label(k))}
             icon={X}
             size={14}
             onClick={() => update({ rows: rows.filter((x) => x !== k) })}
@@ -95,30 +96,31 @@ export function FrontSettings({ p, close }: { p: Player; close: () => void }) {
       ))}
       {rows.length < maxRows && (
         <div className="row b-add">
-          <Plus size={15} /> Добавить строку
+          <Plus size={15} />
+          {msg.addRow}
           <select
-            aria-label="Добавить строку"
+            aria-label={msg.frontSettingsAddRow}
             value=""
             onChange={(e) => update({ rows: [...rows, e.target.value] })}
           >
             <option value="" disabled>
-              Добавить строку
+              {msg.frontSettingsAddRow}
             </option>
             <FieldOptions keys={available.filter((k) => k !== primary && !rows.includes(k))} />
           </select>
         </div>
       )}
-      <div className="eyebrow">График</div>
-      {picker('График фронта', chart, -1)}
+      <div className="eyebrow">{msg.frontSettingsChart}</div>
+      {picker(msg.frontChart, chart, -1)}
       <small className="subtext">
         <b>{chartLabel(chart)}.</b> {origin(chart, p.subject())}
       </small>
       <div className="row between">
-        <Button tip="Скопировать настройки сравнения для видео" icon={Copy} onClick={copy} size={14}>
-          Для видео
+        <Button tip={msg.copyComparisonSettingsForVideo} icon={Copy} onClick={copy} size={14}>
+          {msg.forVideo}
         </Button>
         <button className="action" onClick={close}>
-          Готово
+          {msg.done}
         </button>
       </div>
     </section>

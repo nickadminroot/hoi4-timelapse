@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -22,10 +23,10 @@ import { layerKeys, type Player } from './player'
 import type { Sign } from './symbols'
 
 export const forces = [
-  ['army', 'Дивизии', 'division'],
-  ['air', 'Авиация', 'plane'],
-  ['fleet', 'Флот', 'ship'],
-  ['garrisons', 'Гарнизоны', 'shield'],
+  ['army', msg.divisions, 'division'],
+  ['air', msg.airForce, 'plane'],
+  ['fleet', msg.navy, 'ship'],
+  ['garrisons', msg.garrisons, 'shield'],
 ] as const
 
 type Layer = (typeof layerKeys)[number]
@@ -33,24 +34,23 @@ export function toggleLayer(p: Player, key: Layer) {
   const enabled = !p.options[key]
   p.adjust({ [key]: enabled })
   if (key === 'army' && enabled && (p.camera?.scale ?? 0) < DIVISION_ZOOM)
-    p.message(`Дивизии появятся при приближении до ${DIVISION_ZOOM}×`)
+    p.message(msg.divisionZoom(DIVISION_ZOOM))
 }
 const presets: [string, Sign, string[]][] = [
-  ['Обзор', 'soldier', ['soldiers', 'tanks', 'field_artillery', 'planes']],
-  ['Армия', 'division', ['soldiers', 'divisions', 'required', 'fill']],
-  ['Броня', 'tank', ['tanks', 'light_tanks', 'medium_tanks', 'heavy_tanks']],
-  ['Артиллерия', 'gun', ['field_artillery', 'field_guns', 'field_spg', 'field_rockets']],
-  ['Оснащение', 'crate', ['field_infantry', 'field_support', 'field_motorized', 'field_mechanized']],
-  ['Авиация', 'plane', ['planes', 'fighters', 'cas', 'bombers']],
+  [msg.mapLayersOverview, 'soldier', ['soldiers', 'tanks', 'field_artillery', 'planes']],
+  [msg.army, 'division', ['soldiers', 'divisions', 'required', 'fill']],
+  [msg.armour, 'tank', ['tanks', 'light_tanks', 'medium_tanks', 'heavy_tanks']],
+  [msg.artillery, 'gun', ['field_artillery', 'field_guns', 'field_spg', 'field_rockets']],
+  [msg.support, 'crate', ['field_infantry', 'field_support', 'field_motorized', 'field_mechanized']],
+  [msg.airForce, 'plane', ['planes', 'fighters', 'cas', 'bombers']],
 ]
 function hint(p: Player) {
   const o = p.options
-  if (!o.strength) return 'Силы сторон скрыты. Выбор показателя вернёт подписи.'
-  if (!frontLenses.includes(o.lens)) return 'Выберите линзу «Фронты» или «Страны», чтобы увидеть подписи.'
-  if ((p.camera?.scale || 0) >= DIVISION_ZOOM)
-    return `Отдалите карту до масштаба меньше ${DIVISION_ZOOM}×, чтобы увидеть подписи фронтов.`
-  if (o.frontScope === 'selected' && p.sel.kind !== 'front') return 'Выберите фронт на карте или в сводке.'
-  return 'На коротких участках остаётся главное число. Наведите курсор на подпись, чтобы увидеть точные значения.'
+  if (!o.strength) return msg.sideStrengthIsHiddenChooseA
+  if (!frontLenses.includes(o.lens)) return msg.selectTheFrontsOrCountriesLens
+  if ((p.camera?.scale || 0) >= DIVISION_ZOOM) return msg.frontZoom(DIVISION_ZOOM)
+  if (o.frontScope === 'selected' && p.sel.kind !== 'front') return msg.selectAFrontOnTheMap
+  return msg.shortSectionsShowOnlyTheMain
 }
 function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
   const o = p.options
@@ -63,7 +63,7 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
   }
   function slot(index: number) {
     const key = selected[index]
-    const name = index ? `Дополнительный показатель ${index}` : 'Число на фронте'
+    const name = index ? msg.extraMetric(index) : msg.mapLayersFrontNumber
     return (
       <div className={'stat-slot' + (key ? '' : ' vacant')} key={index}>
         <span>{key ? <Unit type={counterSign(key)} /> : <Plus size={16} />}</span>
@@ -81,7 +81,7 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
         >
           {!key && (
             <option value="" disabled>
-              Добавить показатель
+              {msg.addMetric}
             </option>
           )}
           {groups.map(
@@ -90,7 +90,7 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
                 <optgroup key={title} label={title}>
                   {keys.map((k) => (
                     <option key={k} value={k} disabled={!key && selected.includes(k)}>
-                      {k === 'divisions' ? 'Число дивизий' : label(k)}
+                      {k === 'divisions' ? msg.mapLayersDivisionCount : label(k)}
                     </option>
                   ))}
                 </optgroup>
@@ -100,7 +100,7 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
         <ChevronDown size={14} />
         {!!index && key && (
           <Button
-            tip={'Убрать · ' + label(key)}
+            tip={msg.mapLayersRemove + label(key)}
             size={15}
             icon={X}
             onClick={() => choose(selected.filter((k) => k !== key))}
@@ -113,7 +113,7 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
     <>
       {expanded && (
         <>
-          <div className="layer-title">Наборы показателей</div>
+          <div className="layer-title">{msg.metricPresets}</div>
           <div className="stat-presets">
             {presets.map(
               ([title, sign, keys]) =>
@@ -132,16 +132,17 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
         </>
       )}
       <div className={expanded ? 'stat-primary' : 'stat-main'}>
-        <span>Главное число</span>
+        <span>{msg.mainNumber}</span>
         {slot(0)}
       </div>
       {expanded && (
         <>
           <div className="layer-title">
-            Вторая строка · {o.extra.length} / 3{' '}
+            {msg.secondRow}
+            {o.extra.length} / 3{' '}
             {o.extra.length > 0 && (
               <button className="icon-link" onClick={() => choose([o.counter])}>
-                Только главное
+                {msg.mainOnly}
               </button>
             )}
           </div>
@@ -149,7 +150,7 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
             {o.extra.map((_, i) => slot(i + 1))}
             {o.extra.length < 3 && slot(selected.length)}
           </div>
-          <div className="layer-title">Какие фронты подписывать</div>
+          <div className="layer-title">{msg.frontsToLabel}</div>
           <div className="stat-segments">
             {(['all', 'major', 'selected'] as const).map((frontScope, i) => (
               <button
@@ -157,11 +158,11 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
                 aria-pressed={frontScope === o.frontScope}
                 onClick={() => p.adjust({ frontScope, strength: true })}
               >
-                {['Все', 'Крупные', 'Выбранный'][i]}
+                {[msg.all, msg.major, msg.mapLayersSelected][i]}
               </button>
             ))}
           </div>
-          <div className="layer-title">Формат главного числа</div>
+          <div className="layer-title">{msg.mainNumberFormat}</div>
           <div className="stat-segments">
             {[false, true].map((compact) => (
               <button
@@ -169,7 +170,7 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
                 aria-pressed={o.compact === compact}
                 onClick={() => p.adjust({ compact, strength: true })}
               >
-                {compact ? 'Кратко · 1,24М' : 'Полностью · 1 243 150'}
+                {compact ? msg.compactExample : msg.fullExample}
               </button>
             ))}
           </div>
@@ -188,7 +189,12 @@ export function Layers({ p, children }: { p: Player; children?: ReactNode }) {
       {icon}
       <span>
         {title}
-        {key === 'army' && <small>от {DIVISION_ZOOM}×</small>}
+        {key === 'army' && (
+          <small>
+            {msg.mapLayersFrom}
+            {DIVISION_ZOOM}×
+          </small>
+        )}
       </span>
       <i>
         <Check size={12} strokeWidth={3} />
@@ -200,7 +206,8 @@ export function Layers({ p, children }: { p: Player; children?: ReactNode }) {
       <div className="map-layers">
         <div className="layer-head">
           <button onClick={() => expand(false)}>
-            <ArrowLeft size={17} /> Подписи фронтов
+            <ArrowLeft size={17} />
+            {msg.frontLabels}
           </button>
           <button
             className="icon-link"
@@ -210,7 +217,7 @@ export function Layers({ p, children }: { p: Player; children?: ReactNode }) {
             }}
           >
             <RotateCcw size={13} />
-            Сбросить
+            {msg.reset}
           </button>
         </div>
         <Numbers p={p} expanded />
@@ -218,14 +225,14 @@ export function Layers({ p, children }: { p: Player; children?: ReactNode }) {
     )
   return (
     <div className="map-layers">
-      <div className="layer-title">Фронты</div>
+      <div className="layer-title">{msg.fronts}</div>
       <div className="layer-grid">
-        {toggle('contacts', 'Линии фронта', <Swords size={16} />)}
-        {toggle('strength', 'Силы сторон', <Unit type="soldier" size={16} />)}
+        {toggle('contacts', msg.frontLines, <Swords size={16} />)}
+        {toggle('strength', msg.sideStrength, <Unit type="soldier" size={16} />)}
       </div>
       <Numbers p={p} expanded={false} />
       <button className="stat-open" onClick={() => expand(true)}>
-        Настроить подписи{' '}
+        {msg.configureLabels}{' '}
         <span>
           {o.extra.map((k) => (
             <i key={k} title={label(k)}>
@@ -235,22 +242,22 @@ export function Layers({ p, children }: { p: Player; children?: ReactNode }) {
         </span>
         <ChevronRight size={16} />
       </button>
-      <div className="layer-title">Значки на карте</div>
+      <div className="layer-title">{msg.mapIcons}</div>
       <div className="layer-grid">
         {forces.map(([k, title, sign]) => toggle(k, title, <Unit type={sign} size={16} />))}
         {toggle(
           'episodes',
-          p.options.theme === 'paper' ? 'Котлы, бои и взятие городов' : 'Котлы и морские бои',
+          p.options.theme === 'paper' ? msg.pocketsBattlesAndCityCaptures : msg.pocketsAndNavalBattles,
           <Unit type="ring" size={16} />,
         )}
       </div>
-      <div className="layer-title">География</div>
+      <div className="layer-title">{msg.geography}</div>
       <div className="layer-grid">
-        {toggle('labels', 'Названия стран', <Type size={16} />)}
-        {toggle('cities', 'Города и столицы', <MapPin size={16} />)}
-        {toggle('borders', 'Границы провинций', <LandPlot size={16} />)}
-        {toggle('relief', 'Рельеф и реки', <Mountain size={16} />)}
-        {toggle('grid', 'Координатная сетка', <Grid2X2 size={16} />)}
+        {toggle('labels', msg.countryNames, <Type size={16} />)}
+        {toggle('cities', msg.citiesAndCapitals, <MapPin size={16} />)}
+        {toggle('borders', msg.provinceBorders, <LandPlot size={16} />)}
+        {toggle('relief', msg.terrainAndRivers, <Mountain size={16} />)}
+        {toggle('grid', msg.grid, <Grid2X2 size={16} />)}
       </div>
       {children}
     </div>

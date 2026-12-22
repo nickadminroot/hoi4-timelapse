@@ -1,3 +1,7 @@
+import { diagnostic } from './i18n/diagnostics'
+import { msg, decimal } from './i18n'
+import { LanguageSelect } from './LanguageSelect'
+import type { Player } from './player'
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowDown,
@@ -24,6 +28,7 @@ import {
 } from 'lucide-react'
 import {
   api,
+  saveParams,
   getLibrary,
   dateLabel,
   fmt,
@@ -73,7 +78,7 @@ const config = (c?: Partial<Config>): Config => ({
 })
 const first = (c?: Campaign): Form => ({ ...config(c), title: '', source: '' })
 const value = (v: Value): string =>
-  Array.isArray(v) ? v.map(value).join(' · ') : v == null ? '—' : String(v).replace('.', ',')
+  Array.isArray(v) ? v.map(value).join(' · ') : v == null ? '—' : String(v).replace('.', decimal)
 const where = (s: Source) => `${s.source} · ${s.line}`
 function Registry({ bundle: b }: { bundle: Bundle }) {
   const [type, select] = useState<'defines' | 'equipment'>('defines'),
@@ -120,14 +125,15 @@ function Registry({ bundle: b }: { bundle: Bundle }) {
                 limit(false)
               }}
             >
-              {i ? 'Техника' : 'Defines'} · {fmt(Object.keys(b[k]).length)}
+              {i ? msg.companiesEquipment : 'Defines'} · {fmt(Object.keys(b[k]).length)}
             </button>
           ))}
         </div>
         {b.layers.length > 1 && (
           <label className="row">
             <input type="checkbox" checked={only} onChange={(e) => limit(e.target.checked)} />
-            Только {equipment ? 'новые цены' : 'изменения'} · {changed}
+            {msg.only}
+            {equipment ? msg.newPrices : msg.changes} · {changed}
           </label>
         )}
       </div>
@@ -137,18 +143,16 @@ function Registry({ bundle: b }: { bundle: Bundle }) {
           search(s)
           size(80)
         }}
-        hint={equipment ? 'Модель, мод или файл' : 'Параметр, мод или файл'}
+        hint={equipment ? msg.modelModOrFile : msg.parameterModOrFile}
       />
-      {equipment && (
-        <p className="subtext">
-          Базовая стоимость в IC. У корпуса или шасси не учтены модули. Раскройте строку, чтобы увидеть
-          базовые характеристики.
-        </p>
-      )}
+      {equipment && <p className="subtext">{msg.baseCostHint}</p>}
       <div className="reg-row eyebrow">
-        <span>Записи · {rows.length}</span>
-        <span>Ваниль</span>
-        <span>В профиле</span>
+        <span>
+          {msg.entries}
+          {rows.length}
+        </span>
+        <span>{msg.vanilla}</span>
+        <span>{msg.inProfile}</span>
       </div>
       <div className="reg-scroll">
         {rows.slice(0, count).map(({ key, rule, before, now, changed }) => (
@@ -158,7 +162,7 @@ function Registry({ bundle: b }: { bundle: Bundle }) {
                 <b>{key.replace(/^NDefines\./, '')}</b>
                 <small>
                   {b.layers[rule.layer].name}
-                  {rule.cost_kind === 'frame' ? ' · Основа' : ''}
+                  {rule.cost_kind === 'frame' ? msg.libraryBase : ''}
                 </small>
               </div>
               <span>{value(before)}</span>
@@ -166,7 +170,12 @@ function Registry({ bundle: b }: { bundle: Bundle }) {
             </summary>
             <div className="reg-source">
               <span className="mono">{where(rule)}</span>
-              {rule.cost_source && <p>Цена · {where(rule.cost_source)}</p>}
+              {rule.cost_source && (
+                <p>
+                  {msg.price}
+                  {where(rule.cost_source)}
+                </p>
+              )}
               {Object.entries({ ...rule.stats, ...rule.resources }).map(([k, v]) => (
                 <span key={k}>
                   {k} <b>{value(v)}</b>
@@ -176,11 +185,11 @@ function Registry({ bundle: b }: { bundle: Bundle }) {
           </details>
         ))}
         {!rows.length ? (
-          <p className="empty-result">Ничего не найдено</p>
+          <p className="empty-result">{msg.nothingFound}</p>
         ) : (
           count < rows.length && (
             <button className="action quiet" onClick={() => size(count + 160)}>
-              Показать ещё
+              {msg.libraryShowMore}
               <ChevronDown size={15} />
             </button>
           )
@@ -196,13 +205,23 @@ function FileInfo({ data: b }: { data: Bundle }) {
         {b.layers.map((l, i) => (
           <details key={i}>
             <summary className="row">
-              <small>{i || 'Игра'}</small>
+              <small>{i || msg.game}</small>
               <b>{l.name}</b>
               <span>{l.version}</span>
-              {l.replace_path.length > 0 && <span>Замен · {l.replace_path.length}</span>}
+              {l.replace_path.length > 0 && (
+                <span>
+                  {msg.overrides}
+                  {l.replace_path.length}
+                </span>
+              )}
               <ChevronDown size={13} />
             </summary>
-            {l.supported_version && <p>Заявленная версия игры · {l.supported_version}</p>}
+            {l.supported_version && (
+              <p>
+                {msg.supportedGameVersion}
+                {l.supported_version}
+              </p>
+            )}
             {l.replace_path.length ? (
               <div className="mono">
                 {l.replace_path.map((x) => (
@@ -210,7 +229,7 @@ function FileInfo({ data: b }: { data: Bundle }) {
                 ))}
               </div>
             ) : (
-              <p>Нет замен каталогов через replace_path</p>
+              <p>{msg.noDirectoryReplacementsViaReplacePath}</p>
             )}
           </details>
         ))}
@@ -218,9 +237,12 @@ function FileInfo({ data: b }: { data: Bundle }) {
       <div className="lib-hash mono">SHA-256 · {b.fingerprint}</div>
       {!!b.warnings.length && (
         <details className="lib-warn" open={b.warnings.length > 3}>
-          <summary>Особенности профиля · {b.warnings.length}</summary>
+          <summary>
+            {msg.profileNotes}
+            {b.warnings.length}
+          </summary>
           {b.warnings.map((w, i) => (
-            <p key={i}>{w}</p>
+            <p key={i}>{diagnostic(w)}</p>
           ))}
         </details>
       )}
@@ -239,7 +261,7 @@ function Status({ job: j }: { job: Job }) {
         ) : (
           <CircleAlert size={17} />
         )}
-        <b>{j.title || 'Импорт партии'}</b>
+        <b>{j.title || msg.importCampaign}</b>
         {!!j.done && (
           <span className="mono">
             {j.done}
@@ -248,7 +270,7 @@ function Status({ job: j }: { job: Job }) {
         )}
       </div>
       {j.status === 'running' && <progress max={j.total || 1} value={j.total ? j.done : undefined} />}
-      <p>{j.stage}</p>
+      <p>{diagnostic(j.stage)}</p>
     </div>
   )
 }
@@ -270,34 +292,39 @@ function Entry({
       <div className="row between">
         <div className="row">
           <h3>{c.title}</h3>
-          {active && <span className="mint">Открыта</span>}
+          {active && <span className="mint">{msg.libraryOpen}</span>}
         </div>
         <button className={'action ' + (active ? 'quiet' : 'primary')} onClick={onView}>
           <Play size={13} fill="currentColor" />
-          {active ? 'Вернуться' : 'Смотреть'}
+          {active ? msg.return : msg.watch}
         </button>
       </div>
       <div className="lib-dates row">
         {dateLabel(c.start, 'short')} <ArrowRight size={13} /> {dateLabel(c.end, 'short')} <small>·</small>{' '}
-        {fmt(c.count)} сейвов{c.runs > 1 && ' · Веток ' + c.runs}
+        {fmt(c.count)}
+        {msg.librarySaves}
+        {c.runs > 1 && msg.branches + c.runs}
       </div>
       <div className="lib-info row">
         <span>
-          Фронты <b>{c.fronts}</b>
+          {msg.libraryFronts}
+          <b>{c.fronts}</b>
         </span>
         <span>
-          События <b>{c.events}</b>
+          {msg.events}
+          <b>{c.events}</b>
         </span>
         <span>
-          Показатели <b>{c.fields}</b>
+          {msg.libraryMetrics}
+          <b>{c.fields}</b>
         </span>
       </div>
       <div className="row between lib-end">
-        <Button tip={'Профиль игры · ' + c.title} icon={Layers} onClick={onProfile}>
-          {c.layers.length > 1 ? 'Моды · ' + c.mods.length : 'Ваниль'} {c.layers[0]?.version}
+        <Button tip={msg.gameProfile + c.title} icon={Layers} onClick={onProfile}>
+          {c.layers.length > 1 ? msg.mods + c.mods.length : msg.vanilla} {c.layers[0]?.version}
         </Button>
-        <Button icon={BookCopy} tip={'Взять за основу · ' + c.title} onClick={duplicate}>
-          Взять за основу
+        <Button icon={BookCopy} tip={msg.useAsTemplate + c.title} onClick={duplicate}>
+          {msg.libraryUseAsTemplate}
         </Button>
       </div>
     </section>
@@ -334,31 +361,33 @@ function Workshop({ form: f, patch }: { form: Form; patch: (p: Partial<Form>) =>
   return (
     <>
       <div className="row between lib-heading">
-        <h3>Порядок модов</h3>
-        <Button tip="Добавить каталог мода" icon={Plus} onClick={() => patch({ mods: [...f.mods, ''] })}>
-          Путь к моду
+        <h3>{msg.modOrder}</h3>
+        <Button tip={msg.addModFolder} icon={Plus} onClick={() => patch({ mods: [...f.mods, ''] })}>
+          {msg.modPath}
         </Button>
       </div>
-      <p className="subtext">
-        Игра загружается первой. Ниже укажите распакованные каталоги в порядке лаунчера. Последний мод имеет
-        приоритет.
-      </p>
+      <p className="subtext">{msg.modOrderHint}</p>
       {f.mods.map((m, i) => (
         <div className="lib-mod row" key={i}>
           <small>{i + 1}</small>
           <div>
             {pack?.find((x) => x.path === m)?.name}
             <input
-              placeholder="Каталог с descriptor.mod"
-              aria-label={'Путь к моду ' + (i + 1)}
+              placeholder={msg.folderWithDescriptorMod}
+              aria-label={msg.libraryModPath + (i + 1)}
               value={m}
               onChange={(e) => edit(i, e.target.value)}
             />
           </div>
-          <Button icon={ArrowUp} tip="Выше" disabled={!i} onClick={() => move(i, -1)} />
-          <Button icon={ArrowDown} tip="Ниже" disabled={i === f.mods.length - 1} onClick={() => move(i, 1)} />
+          <Button icon={ArrowUp} tip={msg.moveUp} disabled={!i} onClick={() => move(i, -1)} />
           <Button
-            tip="Убрать из профиля"
+            icon={ArrowDown}
+            tip={msg.moveDown}
+            disabled={i === f.mods.length - 1}
+            onClick={() => move(i, 1)}
+          />
+          <Button
+            tip={msg.removeFromProfile}
             icon={X}
             onClick={() => patch({ mods: f.mods.filter((_, j) => j !== i) })}
           />
@@ -371,7 +400,7 @@ function Workshop({ form: f, patch }: { form: Form; patch: (p: Partial<Form>) =>
             <Boxes size={16} /> Steam Workshop · {pack.length}
             <ChevronDown size={14} />
           </summary>
-          <Field q={q} set={search} hint="Название мода или ID" />
+          <Field q={q} set={search} hint={msg.modNameOrId} />
           <div>
             {items?.map((x) => (
               <button
@@ -385,7 +414,7 @@ function Workshop({ form: f, patch }: { form: Form; patch: (p: Partial<Form>) =>
                 <span>{x.supported_version}</span>
               </button>
             ))}
-            {!items?.length && <p className="empty-result">Нет других совпадений</p>}
+            {!items?.length && <p className="empty-result">{msg.noOtherMatches}</p>}
           </div>
         </details>
       )}
@@ -396,10 +425,11 @@ function RulesInputs({ form: f, patch }: { form: Form; patch: (x: Partial<Form>)
   return (
     <details className="lib-threshold">
       <summary>
-        Правила формирования фронтов <ChevronDown size={14} />
+        {msg.frontFormationRules}
+        <ChevronDown size={14} />
       </summary>
       <label>
-        Привязка дивизий
+        {msg.divisionAssignment}
         <select value={f.land} onChange={(e) => patch({ land: e.target.value })}>
           {Object.entries(landLabels).map(([k, v]) => (
             <option key={k} value={k}>
@@ -410,7 +440,7 @@ function RulesInputs({ form: f, patch }: { form: Form; patch: (x: Partial<Form>)
       </label>
       <div className="row">
         <label>
-          Площадь котла, км²
+          {msg.pocketAreaKm}
           <input
             type="number"
             min={0}
@@ -420,7 +450,7 @@ function RulesInputs({ form: f, patch }: { form: Form; patch: (x: Partial<Form>)
           />
         </label>
         <label>
-          До основной линии, км
+          {msg.distanceToMainLineKm}
           <input
             type="number"
             min={0}
@@ -430,25 +460,24 @@ function RulesInputs({ form: f, patch }: { form: Form; patch: (x: Partial<Form>)
           />
         </label>
       </div>
-      <p className="subtext">
-        Радиус привязки сухопутных частей можно менять во время просмотра. Здесь задаются пределы для
-        объединения котлов и полостей.
-      </p>
+      <p className="subtext">{msg.thresholdsHint}</p>
     </details>
   )
 }
 export function Library({
-  active,
+  player,
   choose,
   close,
 }: {
-  active?: Campaign
+  player?: Player
   choose: (c: Campaign) => void
   close?: () => void
 }) {
+  const active = player?.repo.c
+  const [draft] = useState<Form | undefined>(() => history.state?.draft)
   const [listing, show] = useState<Listing>(),
-    [view, open] = useState<View>('list'),
-    [form, set] = useState<Form>(() => first(active)),
+    [view, open] = useState<View>(draft ? 'import' : 'list'),
+    [form, set] = useState<Form>(() => draft || first(active)),
     [selected, pick] = useState<Campaign>(),
     [rules, read] = useState<Bundle>(),
     [error, fail] = useState(''),
@@ -461,6 +490,7 @@ export function Library({
   const running = listing?.job?.status === 'running',
     current = listing?.campaigns ?? []
   useEffect(() => {
+    if (draft) history.replaceState(null, '')
     const a = new AbortController()
     let timer = 0
     function refresh() {
@@ -490,7 +520,7 @@ export function Library({
   const copy = (c?: Campaign) => {
     set({
       ...first(c || active || current[0]),
-      ...(c ? { source: c.source, title: c.title + ' · копия' } : {}),
+      ...(c ? { source: c.source, title: c.title + msg.copy } : {}),
     })
     page('import')
   }
@@ -527,7 +557,7 @@ export function Library({
   }
   function keep(list: Preset[]) {
     if (writeLocal('profiles', list)) write(list)
-    else fail('Не удалось сохранить профиль в браузере')
+    else fail(msg.couldNotSaveProfileInBrowser)
   }
   const save = () => {
     const name = presetName.trim()
@@ -542,27 +572,36 @@ export function Library({
   )
   return (
     <Dialog
-      title={view === 'list' ? 'Библиотека' : view === 'import' ? 'Импорт партии' : 'Профиль игры'}
+      title={view === 'list' ? msg.library : view === 'import' ? msg.importCampaign : msg.libraryGameProfile}
       icon={view === 'list' ? LibraryBig : view === 'import' ? FolderInput : Layers}
       style={'dlibrary mode-' + view}
       close={close}
       tools={
-        view === 'list' ? (
-          <Button tip="Обновить библиотеку" icon={RefreshCw} onClick={() => bump((x) => x + 1)} />
-        ) : (
-          <Button tip="Назад в библиотеку" icon={ArrowLeft} disabled={!!busy} onClick={() => page('list')}>
-            К списку
-          </Button>
-        )
+        <>
+          <LanguageSelect
+            disabled={!!busy}
+            beforeChange={() => {
+              if (player) saveParams(player.params())
+              history.replaceState({ resume: 'library', draft: view === 'import' ? form : undefined }, '')
+            }}
+          />
+          {view === 'list' ? (
+            <Button tip={msg.refreshLibrary} icon={RefreshCw} onClick={() => bump((x) => x + 1)} />
+          ) : (
+            <Button tip={msg.backToLibrary} icon={ArrowLeft} disabled={!!busy} onClick={() => page('list')}>
+              {msg.backToList}
+            </Button>
+          )}
+        </>
       }
     >
       {view === 'list' ? (
         <>
           <div className="row lib-tools">
-            <Field q={q} set={search} hint="Название, дата или мод" />
+            <Field q={q} set={search} hint={msg.nameDateOrMod} />
             <button className="action primary" onClick={() => copy()}>
               <Plus size={17} />
-              Импорт партии
+              {msg.importCampaign}
             </button>
           </div>
           <div className="d-body lib-list">
@@ -580,12 +619,12 @@ export function Library({
             {!rows.length && (
               <p className="empty-result">
                 {!listing
-                  ? 'Загружаем библиотеку'
+                  ? msg.loadingLibrary
                   : q
-                    ? 'Ничего не найдено'
+                    ? msg.nothingFound
                     : running
-                      ? 'Создаём первую запись'
-                      : 'Для начала импортируйте архив или папку записи'}
+                      ? msg.creatingFirstEntry
+                      : msg.importAnArchiveOrRecordingFolder}
               </p>
             )}
           </div>
@@ -596,11 +635,12 @@ export function Library({
             <h3>{selected.title}</h3>
             <button className="action quiet" onClick={() => copy(selected)} disabled={!!busy}>
               <BookCopy size={15} />
-              Взять за основу
+              {msg.libraryUseAsTemplate}
             </button>
           </div>
           <p className="subtext">
-            {selected.version} · {landLabels[selected.land]} · {fmt(selected.scale, 4)} км/пкс
+            {selected.version} · {landLabels[selected.land]} · {fmt(selected.scale, 4)}
+            {msg.kmPerPixel}
           </p>
           <div className="lib-files mono">
             {[selected.source, selected.game, ...selected.mods].map((x, i) => (
@@ -610,14 +650,14 @@ export function Library({
           <div className="lib-verify">
             <button className="action" disabled={!!busy} onClick={() => void submit('verify')}>
               <FileSearch size={15} />
-              Сверить с установкой
+              {msg.compareWithInstallation}
             </button>
             {check === 'match' ? (
-              <span className="mint">Игровые файлы совпадают</span>
+              <span className="mint">{msg.gameFilesMatch}</span>
             ) : check === 'changed' ? (
-              <span className="lib-alert">Установка изменилась. Плеер использует сохранённый профиль.</span>
+              <span className="lib-alert">{msg.theInstallationHasChangedThePlayer}</span>
             ) : (
-              <span className="subtext">Проверка не меняет реплей</span>
+              <span className="subtext">{msg.verificationLeavesTheReplayUnchanged}</span>
             )}
           </div>
           {rules && <FileInfo data={rules} />}
@@ -626,30 +666,27 @@ export function Library({
         <div className="d-body lib-form">
           <fieldset disabled={!!busy}>
             <label>
-              Архив записи или папка с сейвами
+              {msg.recordingArchiveOrSaveFolder}
               <input
-                placeholder="/путь/к/saves.tar.zst"
+                placeholder={msg.pathToSavesTarZst}
                 value={form.source}
                 onChange={(e) => patch({ source: e.target.value })}
               />
             </label>
-            <p className="subtext">
-              Локальный путь · tar.zst, tar.xz, ZIP, .hoi4 или каталог. Соседний SHA256SUMS проверяется для
-              saves.tar.zst.
-            </p>
+            <p className="subtext">{msg.archiveHint}</p>
             <label>
-              Название партии
+              {msg.campaignName}
               <input
                 value={form.title}
                 onChange={(e) => patch({ title: e.target.value })}
-                placeholder="По умолчанию из имени архива"
+                placeholder={msg.defaultsToArchiveName}
                 maxLength={96}
               />
             </label>
             <div className="row between lib-heading">
-              <h3>Установка игры</h3>
+              <h3>{msg.gameInstallation}</h3>
               <select
-                aria-label="Скопировать настройки"
+                aria-label={msg.copySettings}
                 value=""
                 onChange={(e) => {
                   const [src, i] = e.target.value.split('/')
@@ -657,7 +694,7 @@ export function Library({
                 }}
               >
                 <option value="" disabled>
-                  Загрузить профиль
+                  {msg.loadProfile}
                 </option>
                 {presets.map((p, i) => (
                   <option key={p.name} value={'p/' + i}>
@@ -672,7 +709,7 @@ export function Library({
               </select>
             </div>
             <label>
-              Каталог ванильной игры
+              {msg.baseGameFolder}
               <input
                 value={form.game}
                 onChange={(e) => patch({ game: e.target.value })}
@@ -683,21 +720,20 @@ export function Library({
             <RulesInputs form={form} patch={patch} />
             <details className="lib-presets">
               <summary>
-                Сохранить профиль для других партий <ChevronDown size={14} />
+                {msg.saveProfileForOtherCampaigns}
+                <ChevronDown size={14} />
               </summary>
-              <p className="subtext">
-                Пути, порядок модов и правила для фронтов сохраняются в этом браузере.
-              </p>
+              <p className="subtext">{msg.profileStorageHint}</p>
               <div className="row">
                 <input
-                  placeholder="Название профиля"
+                  placeholder={msg.profileName}
                   value={presetName}
                   onChange={(e) => enter(e.target.value)}
                   maxLength={96}
                 />
                 <button className="action quiet" disabled={!presetName.trim() || disabled} onClick={save}>
                   <Save size={15} />
-                  {presets.some((p) => p.name === presetName.trim()) ? 'Обновить' : 'Сохранить'}
+                  {presets.some((p) => p.name === presetName.trim()) ? msg.update : msg.save}
                 </button>
               </div>
               {presets.map((p) => (
@@ -706,7 +742,7 @@ export function Library({
                     {p.name}
                   </button>
                   <Button
-                    tip="Убрать из сохранённых профилей"
+                    tip={msg.removeFromSavedProfiles}
                     icon={Trash2}
                     onClick={() => keep(presets.filter((x) => x !== p))}
                   />
@@ -718,7 +754,7 @@ export function Library({
             <>
               <div className="row lib-heading">
                 <BadgeCheck className="mint" size={18} />
-                <h3>Прочитанные файлы</h3>
+                <h3>{msg.filesRead}</h3>
               </div>
               <FileInfo data={rules} />
             </>
@@ -733,26 +769,26 @@ export function Library({
       {busy && (
         <div className="lib-busy row" role="status">
           <LoaderCircle size={16} className="spin" />
-          {busy === 'import' ? 'Запускаем импорт' : 'Читаем игровые файлы'}
+          {busy === 'import' ? msg.startingImport : msg.readingGameFiles}
         </div>
       )}
       {view === 'import' ? (
         <footer className="row between">
           <button className="action quiet" disabled={disabled} onClick={() => void submit('preview')}>
             <FileSearch size={15} />
-            {rules ? 'Перечитать профиль' : 'Проверить профиль'}
+            {rules ? msg.reloadProfile : msg.checkProfile}
           </button>
           <button
             className="action primary"
             disabled={running || disabled || !form.source.trim()}
             onClick={() => void submit('import')}
           >
-            {running ? 'Идёт импорт' : 'Импортировать'}
+            {running ? msg.importInProgress : msg.import}
             <ArrowRight size={15} />
           </button>
         </footer>
       ) : (
-        <footer>Данные хранятся на этом компьютере. Сохранённый профиль остаётся привязан к партии.</footer>
+        <footer>{msg.libraryStorageHint}</footer>
       )}
     </Dialog>
   )

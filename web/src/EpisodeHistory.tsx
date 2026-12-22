@@ -1,19 +1,20 @@
+import { msg } from './i18n'
 import { dateLabel, fmt, type Occurrence } from './data'
 import type { Player } from './player'
 import { forces, lastFrame, navalLosses, results, type Episode } from './episodes'
 import { short } from './common'
 
 const states: Record<string, string> = {
-  inside: 'Внутри',
-  lost: 'Уничтожена ≈',
-  out: 'Вышла',
-  unknown: 'Неизвестно',
+  inside: msg.internal,
+  lost: msg.destroyed,
+  out: msg.escaped,
+  unknown: msg.unknown,
 }
 function record(ep: Episode, n: number) {
   if (ep.type === 'naval')
-    return [forces(ep.samples[n].count), `${ep.samples[n].duration} ч`, navalLosses(ep.samples[n].lost)]
+    return [forces(ep.samples[n].count), msg.hours(ep.samples[n].duration), navalLosses(ep.samples[n].lost)]
   const s = ep.samples[n]
-  return [`${s.count} див.`, fmt(s.people), s.lost ? `≈${s.lost}` : '0']
+  return [msg.divisionCount(s.count), fmt(s.people), s.lost ? `≈${s.lost}` : '0']
 }
 export function EpisodeHistory({
   e,
@@ -42,14 +43,14 @@ export function EpisodeHistory({
         ep.samples.length ? forces(ep.samples.at(-1)!.count) : '—',
         navalLosses(ep.lost),
       ]
-    : [`${ep.roster.length} див.`, String(ep.out), `${ep.lost ? '≈' : ''}${ep.lost}`]
+    : [msg.divisionCount(ep.roster.length), String(ep.out), `${ep.lost ? '≈' : ''}${ep.lost}`]
   const headers = resolved
     ? sea
-      ? ['Начало', 'Всего в бою', 'Потоплено']
-      : ['Всего в котле', 'Вышло', 'Уничтожено']
+      ? [msg.start, msg.totalInBattle, msg.sunk]
+      : [msg.totalInPocket, msg.episodeHistoryEscaped, msg.episodeHistoryDestroyed]
     : sea
-      ? ['Участвовало', 'В бою', 'Потоплено']
-      : ['В кольце', 'Человек', 'Уничтожено']
+      ? [msg.participated, msg.inBattle, msg.sunk]
+      : [msg.encircled, msg.episodeHistoryTroops, msg.episodeHistoryDestroyed]
   const members = sea
     ? ep.parties.map((t) => t.map(tag).join(', ')).join(' × ')
     : e.members?.map(tag).join(', ')
@@ -57,37 +58,37 @@ export function EpisodeHistory({
     <section className="episode-history">
       <div>
         {members}
-        {sea ? ` · Бой №${ep.number}` : ` · Противник — ${tag(e.b)}`}
+        {sea ? msg.battleId(ep.number) : msg.enemyName(tag(e.b))}
       </div>
       <div className="episode-ends">
         <button
           aria-pressed={current === e.frame}
           onClick={() => goto(e.frame)}
-          title="Первый доступный снимок"
+          title={msg.firstAvailableSnapshot}
         >
-          <span>{remaining ? 'Начало' : 'Первая потеря'}</span>
+          <span>{remaining ? msg.start : msg.firstLoss}</span>
           <b>{date(e.frame)}</b>
         </button>
         <button
           aria-pressed={current === end}
           onClick={() => goto(end)}
-          title={ep.end ? 'Перейти к исходу' : 'Последний доступный снимок'}
+          title={ep.end ? msg.goToOutcome : msg.lastAvailableSnapshot}
         >
-          <span>{ep.end ? 'Итог' : 'Последний снимок'}</span>
+          <span>{ep.end ? msg.episodeHistoryOutcome : msg.latestSnapshot}</span>
           <b>{date(end)}</b>
         </button>
       </div>
       {remaining && (
         <>
-          <div className="episode-bar" aria-label="Наблюдения по сейвам">
+          <div className="episode-bar" aria-label={msg.observationsBySave}>
             {ep.samples.map((s, i) => {
               const [n, v, l] = record(ep, i)
               return (
                 <button
                   key={s.frame}
-                  aria-label={`${date(s.frame)} · ${n} · ${v} · потери ${l}`}
+                  aria-label={msg.snapshotLosses(date(s.frame), n, v, l)}
                   aria-pressed={current === s.frame}
-                  title={`${date(s.frame)} · ${n} · ${v} · потери ${l}`}
+                  title={msg.snapshotLosses(date(s.frame), n, v, l)}
                   onClick={() => goto(s.frame)}
                 />
               )
@@ -106,19 +107,22 @@ export function EpisodeHistory({
         </div>
       )}
       <div>
-        {resolved ? 'Итог' : 'Снимок'} · {date(current)} · №{current}
+        {resolved ? msg.episodeHistoryOutcome : msg.snapshot} · {date(current)} · №{current}
       </div>
       {resolved && (
         <div className="episode-result">
           <b>{results[ep.reason]}</b>
-          {!sea && ep.unknown > 0 ? ` · Судьба неясна у ${ep.unknown} див.` : ''}
+          {!sea && ep.unknown > 0 ? msg.fateUnknownForDiv(ep.unknown) : ''}
         </div>
       )}
       {sea ? (
         <>
           {remaining && (
             <details>
-              <summary>Участники за весь бой · {forces(ep.samples.at(-1)!.count)}</summary>
+              <summary>
+                {msg.allBattleParticipants}
+                {forces(ep.samples.at(-1)!.count)}
+              </summary>
               {ep.classes.map((group, i) => (
                 <div key={i}>
                   <b>{ep.parties[i].map(tag).join(', ')}</b>
@@ -134,7 +138,10 @@ export function EpisodeHistory({
           )}
           {ep.sunk.length > 0 && (
             <details>
-              <summary>Потопленные корабли · {ep.sunk.length}</summary>
+              <summary>
+                {msg.shipsSunk}
+                {ep.sunk.length}
+              </summary>
               {ep.sunk.map((s, i) => (
                 <button className="episode-unit" key={i} onClick={() => goto(s.frame)} title={date(s.frame)}>
                   <span>
@@ -146,21 +153,22 @@ export function EpisodeHistory({
             </details>
           )}
           <p>
-            {remaining
-              ? 'Силы по первому снимку, затем все замеченные участники с учётом подкреплений. Прочерк означает, что корабли стороны ещё не зафиксированы.'
-              : 'Активный бой не попал в сейвы. Начальные силы неизвестны.'}{' '}
-            Потери по журналу потоплений, без конвоев.
+            {remaining ? msg.navalForcesHint : msg.noSaveCapturedTheBattleIn}{' '}
+            {msg.lossesFromTheSinkingLogExcluding}
           </p>
         </>
       ) : (
         <>
           <details>
-            <summary>Судьба дивизий · {ep.roster.length}</summary>
+            <summary>
+              {msg.fateOfDivisions}
+              {ep.roster.length}
+            </summary>
             {ep.roster.map((u) => (
               <button
                 key={u.id}
                 className="episode-unit"
-                title={`Сейв №${u.first} → №${u.until ?? end}`}
+                title={msg.saveInterval(u.first, u.until ?? end)}
                 onClick={() => goto(u.until ?? u.first)}
               >
                 <span>
@@ -170,10 +178,7 @@ export function EpisodeHistory({
               </button>
             ))}
           </details>
-          <p>
-            Изоляция по суше. Снабжение морем возможно. ≈ — дивизия исчезла из армии в окружении. Роспуск и
-            уничтожение не всегда различимы.
-          </p>
+          <p>{msg.isolationHint}</p>
         </>
       )}
     </section>

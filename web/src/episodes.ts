@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import type { Sign } from './symbols'
 import { eventHold, eventHours } from './eventPulse'
 import { clamp, fmt, type Occurrence, type Replay, type Moment } from './data'
@@ -28,37 +29,37 @@ export type Naval = {
 }
 export type Episode = Pocket | Naval
 export const results: Record<string, string> = {
-  relieved: 'Кольцо прорвано',
-  escaped: 'Выход из окружения',
-  destroyed: 'Котёл ликвидирован',
-  joined: 'Котлы объединились',
-  uncertain: 'Исход не установлен',
-  ongoing: 'До конца записи',
-  ended: 'Бой завершён',
+  relieved: msg.encirclementBroken,
+  escaped: msg.breakout,
+  destroyed: msg.pocketEliminated,
+  joined: msg.pocketsMerged,
+  uncertain: msg.outcomeUnknown,
+  ongoing: msg.untilRecordingEnds,
+  ended: msg.battleEnded,
 }
 export function location(r: Replay, e: Occurrence) {
   const id = e.province!,
     zone = r.labels.zone?.[id]
-  if (e.episode?.type === 'naval') return (zone && r.labels.regions?.[zone]) || `Морская зона №${id}`
+  if (e.episode?.type === 'naval') return (zone && r.labels.regions?.[zone]) || msg.seaZone(id)
   return r.city(id)
 }
 export function navalLosses(v: number[]) {
-  return `${v[0]} : ${v[1]}` + (v[2] ? ` · ещё ${v[2]}` : '')
+  return `${v[0]} : ${v[1]}` + (v[2] ? msg.moreCount(v[2]) : '')
 }
 export function forces(v: number[]) {
   return v.map((n) => n || '—').join(' : ')
 }
 export function starts(ep: Episode) {
-  if (ep.type === 'pocket') return `${fmt(ep.samples[0].count)} див. · ${fmt(ep.samples[0].people)} чел.`
-  return ep.samples.length ? `${forces(ep.samples[0].count)} кораблей` : 'Только журнал потерь'
+  if (ep.type === 'pocket') return msg.divisionsAndTroops(fmt(ep.samples[0].count), fmt(ep.samples[0].people))
+  return ep.samples.length ? msg.shipCount(forces(ep.samples[0].count)) : msg.lossLogOnly
 }
 export function outcome(ep: Episode) {
-  if (ep.type === 'naval') return `Потоплено ${navalLosses(ep.lost)}`
+  if (ep.type === 'naval') return msg.sunkCount(navalLosses(ep.lost))
   const parts = []
-  if (ep.lost) parts.push(`≈${ep.lost} уничтожено`)
-  if (ep.out) parts.push(`${ep.out} вышло`)
-  if (ep.unknown) parts.push(`${ep.unknown} неясно`)
-  return parts.join(' · ') || 'Потерь не выявлено'
+  if (ep.lost) parts.push(msg.estimatedDestroyed(ep.lost))
+  if (ep.out) parts.push(msg.escapedCount(ep.out))
+  if (ep.unknown) parts.push(msg.unknownCount(ep.unknown))
+  return parts.join(' · ') || msg.noLossesDetected
 }
 export function lastFrame(e: Occurrence) {
   return e.episode?.end ?? e.episode?.samples.at(-1)?.frame ?? e.frame
@@ -116,12 +117,12 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
     const tags = new Set([...members, ...present])
     const parties = [finished || !present.size ? members : [...tags].filter((tag) => present.has(tag))]
     const ring = finished ? ep.samples.some((s) => s.ring) : sample.ring
-    let title = ring ? 'В окружении' : 'Отрезаны по суше'
+    let title = ring ? msg.episodesEncircled : msg.cutOffByLand
     if (finished) {
       title = results[ep.reason] ?? results.uncertain
-      if (!ring && ep.reason === 'destroyed') title = 'Группа уничтожена'
-      if (!ring && ep.reason === 'relieved') title = 'Связь по суше восстановлена'
-      if (!ring && ep.reason === 'escaped') title = 'Группа вышла к своим'
+      if (!ring && ep.reason === 'destroyed') title = msg.groupDestroyed
+      if (!ring && ep.reason === 'relieved') title = msg.landConnectionRestored
+      if (!ring && ep.reason === 'escaped') title = msg.groupRejoinedFriendlyForces
     }
     const sign: Sign = finished ? 'division' : sample.ring ? 'ring' : 'isolated'
     if (finished) {
@@ -135,8 +136,8 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
         { sign: 'soldier', value: fmt(sample.people) },
       )
     const detail = finished
-      ? outcome(ep) + ` · всего ${fmt(ep.roster.length)} див.`
-      : `${fmt(sample.count)} див. · ${fmt(sample.people)} чел.`
+      ? outcome(ep) + msg.totalDivisions(fmt(ep.roster.length))
+      : msg.divisionsAndTroops(fmt(sample.count), fmt(sample.people))
     return { ...timing, parties, sign, title, detail, values }
   }
   const sample = ep.samples[i]
@@ -153,14 +154,14 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
   const detail = finished
     ? outcome(ep)
     : !sample
-      ? `По журналу потоплено ${navalLosses(losses)}`
-      : `${forces(sample.count)} кораблей` + (losses.some(Boolean) ? ` · потери ${navalLosses(losses)}` : '')
+      ? msg.recordedSinkings(navalLosses(losses))
+      : msg.shipCount(forces(sample.count)) + (losses.some(Boolean) ? msg.lossCount(navalLosses(losses)) : '')
   const parties = [e.a, e.b].map((leader, j) => (ep.parties[j]?.length ? ep.parties[j] : [leader]))
   return {
     ...timing,
     parties,
     sign: 'battle' as const,
-    title: 'Морской бой',
+    title: msg.navalBattle,
     detail,
     values,
     losses,

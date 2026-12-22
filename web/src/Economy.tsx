@@ -1,3 +1,4 @@
+import { msg, locale } from './i18n'
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -116,36 +117,36 @@ const empty: EconomyData = {
 const industries = [
   {
     key: 'M',
-    name: 'Военные заводы',
-    short: 'Заводы',
+    name: msg.economyMilitaryFactories,
+    short: msg.militaryFactories,
     icon: Factory,
     total: 'military',
     part: 'mil',
     ic: 'mil_ic',
     rate: 'mil_rate',
-    unit: 'Заводы',
+    unit: msg.militaryFactories,
   },
   {
     key: 'N',
-    name: 'Верфи',
-    short: 'Верфи',
+    name: msg.dockyards,
+    short: msg.dockyards,
     icon: Anchor,
     total: 'dockyards',
     part: 'dock',
     ic: 'naval_ic',
     rate: 'naval_rate',
-    unit: 'Верфи',
+    unit: msg.dockyards,
   },
   {
     key: 'C',
-    name: 'Гражданские фабрики',
-    short: 'Стройки',
+    name: msg.economyCivilianFactories,
+    short: msg.construction,
     icon: Construction,
     total: 'civilian',
     part: 'civ',
     ic: 'civ_ic',
     rate: 'civ_rate',
-    unit: 'Фабрики',
+    unit: msg.civilianFactories,
   },
 ] as const
 const context = createContext<
@@ -188,7 +189,7 @@ function gameDate(hours: number) {
   const y = Math.floor(hours / (365 * 24)) - 5000
   return dateLabel(addHours(`${y}-01-01 00:00`, hours % (365 * 24)), 'numbers')
 }
-const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' })
+const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' })
 function matchesAll(query: string, ...fields: (string | number | null | undefined)[]) {
   if (!query.trim()) return true
   const text = norm(fields.join(' '))
@@ -240,7 +241,7 @@ function SearchBox({
         onChange={(e) => change(e.target.value)}
       />
       {value && (
-        <button aria-label="Очистить поиск" onClick={() => change('')}>
+        <button aria-label={msg.clearSearch} onClick={() => change('')}>
           <X size={14} />
         </button>
       )}
@@ -271,9 +272,14 @@ function Nation({ tag, short = false }: { tag: string; short?: boolean }) {
 function TagSelect({ tag, onChange }: { tag: string; onChange: (value: string) => void }) {
   const { repo, s, tags, coalition } = useEconomy()
   return coalition ? (
-    <select aria-label="Страна альянса" value={tag} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Все страны</option>
-      {tag && !tags.includes(tag) && <option value={tag}>{repo.name(tag, s)} · вне альянса</option>}
+    <select aria-label={msg.factionMember} value={tag} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{msg.allCountries}</option>
+      {tag && !tags.includes(tag) && (
+        <option value={tag}>
+          {repo.name(tag, s)}
+          {msg.outsideFaction}
+        </option>
+      )}
       {tags.map((t) => (
         <option key={t} value={t}>
           {repo.name(t, s)} · {t}
@@ -285,7 +291,7 @@ function TagSelect({ tag, onChange }: { tag: string; onChange: (value: string) =
 function Plot({ metric, label, children }: { metric: string; label: string; children: ReactNode }) {
   const { plot, repo } = useEconomy()
   return metric in repo.fields ? (
-    <button className="eco-plot" title={`График · ${label}`} onClick={() => plot(metric)}>
+    <button className="eco-plot" title={msg.chartFor(label)} onClick={() => plot(metric)}>
       {children}
       <ChartNoAxesCombined size={13} />
     </button>
@@ -316,7 +322,7 @@ function amount<T>(label: string, value: (item: T) => number | null, places = 0,
 }
 function country<T extends { tag: string }>(repo: Replay, short = false): Column<T> {
   return {
-    label: 'Страна',
+    label: msg.country,
     left: true,
     up: true,
     value: (r) => repo.name(r.tag),
@@ -356,7 +362,7 @@ function Grid<T>({
       typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y))
     return up ? order : -order
   })
-  if (!items.length) return <p className="eco-note eco-empty">Нет записей для этого выбора</p>
+  if (!items.length) return <p className="eco-note eco-empty">{msg.noEntriesForThisSelection}</p>
   const last = Math.ceil(items.length / pageSize) - 1
   const page = cursor.scope === scope ? Math.min(last, cursor.page) : 0
   const offset = page * pageSize
@@ -382,7 +388,7 @@ function Grid<T>({
                     aria-sort={active ? (up ? 'ascending' : 'descending') : 'none'}
                   >
                     <button
-                      title={c.title || `Сортировать · ${c.label}`}
+                      title={c.title || msg.sortByColumn(c.label)}
                       onClick={() => {
                         setSorting({ label: c.label, up: active ? !up : !!c.up })
                         setCursor({ scope, page: 0 })
@@ -446,19 +452,21 @@ function Grid<T>({
       {last > 0 && (
         <div className="eco-pages">
           <span>
-            {fmt(offset + 1)}–{fmt(Math.min(offset + pageSize, items.length))} из {fmt(items.length)}
+            {fmt(offset + 1)}–{fmt(Math.min(offset + pageSize, items.length))}
+            {msg.of}
+            {fmt(items.length)}
           </span>
-          <button aria-label="Предыдущая страница" disabled={!page} onClick={() => turn(page - 1)}>
+          <button aria-label={msg.previousPage} disabled={!page} onClick={() => turn(page - 1)}>
             <ChevronLeft size={15} />
           </button>
-          <select aria-label="Страница" value={page} onChange={(e) => turn(Number(e.target.value))}>
+          <select aria-label={msg.page} value={page} onChange={(e) => turn(Number(e.target.value))}>
             {Array.from({ length: last + 1 }, (_, i) => (
               <option key={i} value={i}>
                 {i + 1} / {last + 1}
               </option>
             ))}
           </select>
-          <button aria-label="Следующая страница" disabled={page === last} onClick={() => turn(page + 1)}>
+          <button aria-label={msg.nextPage} disabled={page === last} onClick={() => turn(page + 1)}>
             <ChevronRight size={15} />
           </button>
         </div>
@@ -475,13 +483,14 @@ function Summary() {
   return (
     <div className="eco-overview">
       <div className="eco-heading">
-        <h3>Выработка</h3>
-        <Plot metric="total_ic" label="Суммарная выработка">
-          {decimal(total)} IC/сут
+        <h3>{msg.output}</h3>
+        <Plot metric="total_ic" label={msg.totalOutput}>
+          {decimal(total)}
+          {msg.icDay}
         </Plot>
         <span className="eco-grow" />
-        <span>Предприятий</span>
-        <Plot metric="factories" label="Все предприятия">
+        <span>{msg.factories}</span>
+        <Plot metric="factories" label={msg.allFacilities}>
           {fmt(metric('factories'))}
         </Plot>
       </div>
@@ -505,45 +514,45 @@ function Summary() {
                 <span>{total && speed != null ? percent((100 * speed) / total) : '—'}</span>
               </h4>
               <div className="eco-speed">
-                <Plot metric={ic} label={`${name} · IC/сут`}>
-                  {decimal(speed)} <small>IC/сут</small>
+                <Plot metric={ic} label={msg.outputPerDay(name)}>
+                  {decimal(speed)} <small>{msg.economyIcDay}</small>
                 </Plot>
               </div>
               <div className="eco-stats">
-                <span>Занято</span>
-                <Plot metric={'active_' + part} label={`${name} · занято`}>
+                <span>{msg.inUse}</span>
+                <Plot metric={'active_' + part} label={msg.facilitiesInUse(name)}>
                   {fmt(metric('active_' + part))}
                 </Plot>
-                <span>Всего</span>
+                <span>{msg.bureauTotal}</span>
                 <Plot metric={count} label={name}>
                   {fmt(metric(count))}
                 </Plot>
-                <span>Исправно</span>
+                <span>{msg.operational}</span>
                 <b>{fmt(metric('healthy_' + part))}</b>
-                <span title="Уже входят в общее число предприятий">Вне карты</span>
+                <span title={msg.alreadyIncludedInTotalFacilities}>{msg.offMap}</span>
                 <b>{fmt(metric('offsite_' + part))}</b>
               </div>
               <div className="eco-caption">
-                <span>IC/сут на 1 занятый слот</span>
-                <Plot metric={rate} label={`${name} · IC/сут на слот`}>
+                <span>{msg.icDayPerActiveSlot}</span>
+                <Plot metric={rate} label={msg.outputPerSlot(name)}>
                   {decimal(metric(rate), 3)}
                 </Plot>
               </div>
               <div className="eco-caption">
                 {key === 'M' ? (
                   <>
-                    <span>Эффективность слотов</span>
+                    <span>{msg.slotEfficiency}</span>
                     <b>{percent(efficiency)}</b>
                   </>
                 ) : key === 'N' ? (
                   <>
-                    <span>Занято линий</span>
+                    <span>{msg.activeLines}</span>
                     <b>{fmt(data.lines.filter((l) => l.kind === 'N' && l.active > 0).length)}</b>
                   </>
                 ) : (
                   <>
-                    <span title="Уже входит в выработку гражданских фабрик">На ремонт, IC/сут</span>
-                    <Plot metric="repair_ic" label="Ремонт">
+                    <span title={msg.alreadyIncludedInCivilianFactoryOutput}>{msg.repairsIcDay}</span>
+                    <Plot metric="repair_ic" label={msg.repair}>
                       {decimal(metric('repair_ic'))}
                     </Plot>
                   </>
@@ -553,10 +562,7 @@ function Summary() {
           )
         })}
       </div>
-      <p className="eco-note">
-        Итоги включают предприятия под контролем и вне карты. Занятость взята из очередей и может превышать
-        число исправных предприятий.
-      </p>
+      <p className="eco-note">{msg.industryHint}</p>
     </div>
   )
 }
@@ -573,14 +579,14 @@ function Members() {
     }))
   const columns: Column<(typeof rows)[number]>[] = [
     country(repo),
-    amount('IC/сут', (r) => r.m('total_ic'), 2),
+    amount(msg.economyIcDay, (r) => r.m('total_ic'), 2),
   ]
   for (const { unit, part, total, ic } of industries) {
     columns.push(
       {
         label: unit,
         value: (r) => r.m('active_' + part),
-        title: 'Занято / всего',
+        title: msg.inUseTotal,
         cell: (r) => (
           <>
             {fmt(r.m('active_' + part))}
@@ -588,30 +594,30 @@ function Members() {
           </>
         ),
       },
-      amount('IC · ' + unit.toLowerCase(), (r) => r.m(ic), 2, 'Выработка за сутки'),
+      amount('IC · ' + unit.toLowerCase(), (r) => r.m(ic), 2, msg.dailyOutput),
     )
     if (part === 'mil')
       columns.push({
-        label: 'Эфф.',
+        label: msg.eff,
         value: (r) => r.eff,
         cell: (r) => percent(r.eff),
-        title: 'Средняя эффективность военных заводов',
+        title: msg.averageMilitaryFactoryEfficiency,
       })
   }
   columns.push(
-    amount('После сделок', (r) => r.m('civ_after_trade'), 0, 'Исправные фабрики после торговли и лицензий'),
+    amount(msg.afterTrade, (r) => r.m('civ_after_trade'), 0, msg.operationalCivilianFactoriesAfterTradeAnd),
   )
   return (
-    <Section title="Промышленность по странам" icon={Globe2} aside={`${fmt(tags.length)} в альянсе`}>
+    <Section title={msg.industryByCountry} icon={Globe2} aside={msg.inFactionCount(fmt(tags.length))}>
       <div className="eco-tools">
-        <SearchBox value={query} change={setQuery} placeholder="Страна или тег" />
-        <span className="eco-note">Занято / всего · Выработка в IC/сут</span>
+        <SearchBox value={query} change={setQuery} placeholder={msg.countryOrTag} />
+        <span className="eco-note">{msg.inUseTotalOutputInIc}</span>
       </div>
       <Grid
-        label="Промышленность стран альянса"
+        label={msg.industryOfFactionMembers}
         items={rows}
         columns={columns}
-        initial="IC/сут"
+        initial={msg.economyIcDay}
         rowKey={(r) => r.tag}
         scope={query}
       />
@@ -676,12 +682,12 @@ function buildLocation(repo: Replay, { location: id, building }: Line) {
   if (stateBuildings.has(building)) return { text: repo.state(id), province: stateProvince(repo, id) }
   if (provinceBuildings.has(building) && repo.prov[id])
     return { text: `${repo.city(id)} · #${id}`, province: id }
-  return { text: `Место #${id}`, province: undefined }
+  return { text: msg.rankValue(id), province: undefined }
 }
 function Place({ text, province }: { text: string; province?: number }) {
   const { go } = useEconomy()
   return province ? (
-    <button className="eco-place" title={`Показать на карте · ${text}`} onClick={() => go(province)}>
+    <button className="eco-place" title={msg.locateOnMap(text)} onClick={() => go(province)}>
       <MapPin size={13} />
       {text}
     </button>
@@ -693,12 +699,12 @@ function describe(repo: Replay, line: Line) {
   const kind = line.kind === 'C' ? line.building : line.type
   const type = kind ? repo.term(kind) : ''
   const group = line.category || kind || ''
-  const title = line.name || type || (line.model ? `Модель #${line.model}` : `Линия #${line.line}`)
+  const title = line.name || type || (line.model ? msg.modelId(line.model) : msg.lineId(line.line))
   const place = buildLocation(repo, line)
   const notes = [
-    line.repair ? 'Ремонт' : '',
-    line.conversion ? 'Переоборудование' : '',
-    line.allied ? 'Для союзника' : '',
+    line.repair ? msg.repair : '',
+    line.conversion ? msg.conversion : '',
+    line.allied ? msg.forAlly : '',
   ].filter(Boolean)
   const subtype = [...notes, place.text, type !== title ? type : ''].filter(Boolean).join(' · ')
   const slots = line.slots ?? []
@@ -732,7 +738,7 @@ function Inputs({ lines }: { lines: Line[] }) {
   return (
     <div className="eco-inputs">
       {lineInputs(lines).map(({ key, used, lack }) => (
-        <span key={key} title={`${repo.term(key)} · выделено ${fmt(used, 5)} · нужно ещё ${fmt(lack, 5)}`}>
+        <span key={key} title={msg.allocatedAndMissing(repo.term(key), fmt(used, 5), fmt(lack, 5))}>
           {repo.term(key)} <b>{decimal(used)}</b>
           {lack > 0 && <b className="eco-loss">−{decimal(lack)}</b>}
         </span>
@@ -743,7 +749,7 @@ function Inputs({ lines }: { lines: Line[] }) {
 function Slots({ line }: { line: Work }) {
   const [sort, setSort] = useState('slot')
   const slots = line.slots.slice()
-  if (!slots.length) return <p className="eco-note">Эффективность слотов для этой линии не записана.</p>
+  if (!slots.length) return <p className="eco-note">{msg.slotEfficiencyWasNotRecordedFor}</p>
   if (sort === 'high') slots.sort((a, b) => b[1] - a[1])
   if (sort === 'low') slots.sort((a, b) => a[1] - b[1])
   if (sort === 'ic') slots.sort((a, b) => (b[2] ?? -1) - (a[2] ?? -1))
@@ -753,25 +759,30 @@ function Slots({ line }: { line: Work }) {
     <div className="eco-slotlist">
       <div className="eco-tools">
         <strong>
-          Слоты · {fmt(slots.length)} из {fmt(line.active)}
+          {msg.slots}
+          {fmt(slots.length)}
+          {msg.of}
+          {fmt(line.active)}
         </strong>
         <span className="eco-note">
-          От {percent(Math.min(...values), 2)} до {percent(peak, 2)} · среднее {percent(line.eff, 2)}
+          {msg.from}
+          {percent(Math.min(...values), 2)}
+          {msg.economyTo}
+          {percent(peak, 2)}
+          {msg.average}
+          {percent(line.eff, 2)}
         </span>
-        <select aria-label="Сортировка слотов" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="slot">По номеру</option>
-          <option value="high">Сначала эффективные</option>
-          <option value="low">Сначала отстающие</option>
-          <option value="ic">По оценке IC/сут</option>
+        <select aria-label={msg.sortSlots} value={sort} onChange={(e) => setSort(e.target.value)}>
+          <option value="slot">{msg.byNumber}</option>
+          <option value="high">{msg.mostEfficientFirst}</option>
+          <option value="low">{msg.leastEfficientFirst}</option>
+          <option value="ic">{msg.byEstimatedIcDay}</option>
         </select>
       </div>
-      <p className="eco-note">
-        Эффективность из сохранения. Оценка IC/сут делит выработку линии пропорционально эффективности всех
-        занятых слотов. Привязки к региону нет.
-      </p>
+      <p className="eco-note">{msg.slotEfficiencyHint}</p>
       <div className="eco-slots">
         {slots.map(([id, eff, ic]) => (
-          <div key={id} title={`${percent(eff, 5)} · ${fmt(ic, 5)} IC/сут`}>
+          <div key={id} title={msg.lineRate(percent(eff, 5), fmt(ic, 5))}>
             <small>#{id}</small>
             <b>{percent(eff, 2)}</b>
             <span>{ic == null ? '—' : `≈ ${decimal(ic, 3)}`}</span>
@@ -789,8 +800,16 @@ function LineDetail({ line: l }: { line: Work }) {
     <div className="eco-lineinfo">
       <div className="eco-tools">
         <strong>{l.title}</strong>
-        <span>Линия #{l.line}</span>
-        {l.model != null && <span>Модель #{l.model}</span>}
+        <span>
+          {msg.line}
+          {l.line}
+        </span>
+        {l.model != null && (
+          <span>
+            {msg.economyModel}
+            {l.model}
+          </span>
+        )}
         {l.creator && <Nation tag={l.creator} />}
         {l.place.text && <Place {...l.place} />}
         {l.notes.map((note) => (
@@ -799,61 +818,75 @@ function LineDetail({ line: l }: { line: Work }) {
       </div>
       <div className="eco-facts">
         <span>
-          Занято <b>{fmt(l.active)}</b>
+          {msg.economyInUse}
+          <b>{fmt(l.active)}</b>
         </span>
         {l.kind !== 'C' && (
           <>
             <span>
-              Запрошено <b>{fmt(l.requested)}</b>
+              {msg.requested}
+              <b>{fmt(l.requested)}</b>
             </span>
             <span>
-              В очереди <b>{fmt(l.queued)}</b>
+              {msg.queued}
+              <b>{fmt(l.queued)}</b>
             </span>
           </>
         )}
         <span>
-          IC/сут <b>{fmt(l.speed, 5)}</b>
+          {msg.economyIcDayLabel}
+          <b>{fmt(l.speed, 5)}</b>
         </span>
         <span>
-          IC/сут на слот <b>{fmt(l.ic_per_factory, 5)}</b>
+          {msg.icDayPerSlot}
+          <b>{fmt(l.ic_per_factory, 5)}</b>
         </span>
         <span>
-          Прогресс, IC <b>{fmt(l.progress, 5)}</b>
+          {msg.progressIc}
+          <b>{fmt(l.progress, 5)}</b>
         </span>
         <span>
-          Цена, IC <b>{fmt(l.cost, 5)}</b>
+          {msg.costIc}
+          <b>{fmt(l.cost, 5)}</b>
         </span>
         <span>
-          Осталось <b>{l.remaining < 0 ? '∞' : fmt(l.remaining)}</b>
+          {msg.remaining}
+          <b>{l.remaining < 0 ? '∞' : fmt(l.remaining)}</b>
         </span>
         <span>
-          Ед/сут <b>{fmt(l.units_per_day, 5)}</b>
+          {msg.unitsDay}
+          <b>{fmt(l.units_per_day, 5)}</b>
         </span>
       </div>
       {!!l.resources.length && (
         <div className="eco-tools">
           <span>
-            Выделено · <span className="eco-loss">не хватает</span>
+            {msg.allocated}
+            <span className="eco-loss">{msg.short}</span>
           </span>
           <Inputs lines={[l]} />
         </div>
       )}
       {l.kind === 'M' && <Slots line={l} />}
-      {l.kind === 'N' && (
-        <p className="eco-note">
-          У верфей нет набора эффективности. Показана средняя выработка на занятую верфь.
-        </p>
-      )}
+      {l.kind === 'N' && <p className="eco-note">{msg.dockyardsDoNotBuildUpEfficiency}</p>}
       {l.type && (
         <div className="eco-tools">
           <span>{repo.term(l.type)}</span>
           <code>{l.type}</code>
-          {l.manufacturer != null && <span>Производитель #{l.manufacturer}</span>}
+          {l.manufacturer != null && (
+            <span>
+              {msg.producer}
+              {l.manufacturer}
+            </span>
+          )}
         </div>
       )}
       {!!model?.modules?.length && (
         <details className="eco-modules">
-          <summary>Модули · {fmt(model.modules.length)}</summary>
+          <summary>
+            {msg.modules}
+            {fmt(model.modules.length)}
+          </summary>
           <div>
             {model.modules.map(([slot, name], i) => (
               <span key={i} title={`${slot} · ${name}`}>
@@ -872,7 +905,7 @@ function NameCell({ line }: { line: Work }) {
     <span className="eco-product">
       <strong>{line.title}</strong>
       {line.subtype && <small>{line.subtype}</small>}
-      {line.shortage > 0 && <small className="eco-loss">Нехватка ресурсов</small>}
+      {line.shortage > 0 && <small className="eco-loss">{msg.resourceShortage}</small>}
     </span>
   )
 }
@@ -890,25 +923,25 @@ function LineTable({ lines, kind, scope }: { lines: Work[]; kind: Kind; scope: s
     civ = kind === 'C'
   const columns: Column<Work>[] = [
     {
-      label: civ ? 'Объект' : 'Продукция',
+      label: civ ? msg.building : msg.product,
       left: true,
       value: (l) => l.title,
       up: true,
       cell: (l) => <NameCell line={l} />,
     },
-    { label: '№', title: 'Приоритет в очереди страны', up: true, value: (l) => l.priority + 1 },
+    { label: '№', title: msg.priorityInNationalQueue, up: true, value: (l) => l.priority + 1 },
   ]
   if (coalition) columns.push(country(repo, true))
   if (civ)
     columns.push({
-      label: 'Фабрики',
+      label: msg.civilianFactories,
       value: (l) => l.active,
       cell: (l) => <span className={!l.active ? 'eco-sub' : ''}>{fmt(l.active)}</span>,
     })
   else
     columns.push({
-      label: mil ? 'Заводы' : 'Верфи',
-      title: 'Занято / запрошено',
+      label: mil ? msg.militaryFactories : msg.dockyards,
+      title: msg.inUseRequested,
       value: (l) => l.active,
       cell: (l) => (
         <>
@@ -919,15 +952,15 @@ function LineTable({ lines, kind, scope }: { lines: Work[]; kind: Kind; scope: s
     })
   if (mil)
     columns.push({
-      label: 'Эфф.',
+      label: msg.eff,
       value: (l) => l.eff,
       cell: (l) => <Efficiency value={l.eff} />,
-      title: 'Средняя эффективность записанных слотов',
+      title: msg.averageEfficiencyOfRecordedSlots,
     })
   const maxSpeed = Math.max(...lines.map((l) => l.speed))
   columns.push(
     {
-      label: 'IC/сут',
+      label: msg.economyIcDay,
       value: (l) => l.speed,
       cell: (l) => (
         <span className={l.speed ? 'eco-output' : 'eco-sub'}>
@@ -936,16 +969,11 @@ function LineTable({ lines, kind, scope }: { lines: Work[]; kind: Kind; scope: s
         </span>
       ),
     },
-    amount('На слот', (l) => l.ic_per_factory, 3, 'IC/сут на одно занятое предприятие'),
-    amount(
-      'Ед/сут',
-      (l) => l.units_per_day,
-      kind === 'M' ? 3 : 5,
-      'Выработка за сутки, делённая на цену изделия или постройки',
-    ),
+    amount(msg.perSlot, (l) => l.ic_per_factory, 3, msg.icDayPerActiveFacility),
+    amount(msg.economyUnitsDay, (l) => l.units_per_day, kind === 'M' ? 3 : 5, msg.dailyOutputDividedByUnitOr),
     {
-      label: 'Готово',
-      title: 'Прогресс / цена, IC',
+      label: msg.done,
+      title: msg.progressCostIc,
       value: (l) => ratio(l.progress, l.cost),
       cell: (l) => (
         <span className="eco-progress">
@@ -956,27 +984,27 @@ function LineTable({ lines, kind, scope }: { lines: Work[]; kind: Kind; scope: s
       ),
     },
     {
-      label: 'Ост.',
-      title: 'Оставшееся количество по заказу',
+      label: msg.economyLeft,
+      title: msg.remainingUnitsOnOrder,
       value: (l) => (l.remaining < 0 ? Infinity : l.remaining),
       cell: (l) => (l.remaining < 0 ? '∞' : fmt(l.remaining)),
     },
   )
   if (!mil && !civ)
     columns.push({
-      label: 'Ресурсы',
+      label: msg.resources,
       left: true,
       value: (l) => l.shortage,
       cell: (l) => <Inputs lines={[l]} />,
     })
   return (
     <Grid
-      label="Линии производства"
+      label={msg.productionLines}
       items={lines}
       columns={columns}
       rowKey={(l) => l.key}
       detail={(l) => <LineDetail line={l} />}
-      initial={civ ? '№' : 'IC/сут'}
+      initial={civ ? '№' : msg.economyIcDay}
       scope={scope}
     />
   )
@@ -988,7 +1016,7 @@ function SlotTable({ lines, scope }: { lines: Work[]; scope: string }) {
   )
   const columns: Column<(typeof rows)[number]>[] = [
     {
-      label: 'Продукция',
+      label: msg.product,
       left: true,
       up: true,
       value: (r) => r.line.title,
@@ -997,24 +1025,25 @@ function SlotTable({ lines, scope }: { lines: Work[]; scope: string }) {
   ]
   if (coalition) columns.push(country(repo, true))
   columns.push(
-    { label: 'Линия', value: (r) => r.line.line, up: true },
-    { label: 'Слот', value: (r) => r.slot, up: true },
-    { label: 'Эффективность', value: (r) => r.eff, cell: (r) => <Efficiency value={r.eff} /> },
-    amount('≈ IC/сут', (r) => r.ic, 4),
-    amount('Среднее', (r) => r.line.ic_per_factory, 4, 'IC/сут на занятый слот этой линии'),
-    amount('Линия, IC/сут', (r) => r.line.speed, 3),
+    { label: msg.economyLine, value: (r) => r.line.line, up: true },
+    { label: msg.slot, value: (r) => r.slot, up: true },
+    { label: msg.efficiency, value: (r) => r.eff, cell: (r) => <Efficiency value={r.eff} /> },
+    amount(msg.estimatedDailyIC, (r) => r.ic, 4),
+    amount(msg.economyAverage, (r) => r.line.ic_per_factory, 4, msg.icDayPerActiveSlotOn),
+    amount(msg.lineIcDay, (r) => r.line.speed, 3),
   )
   return (
     <>
       <p className="eco-note">
-        Слотов в сохранении · {fmt(rows.length)}. Оценка IC/сут пропорциональна эффективности слота при полном
-        наборе данных по линии.
+        {msg.slotsInSave}
+        {fmt(rows.length)}
+        {msg.slotEstimateHint}
       </p>
       <Grid
-        label="Слоты военных заводов"
+        label={msg.militaryFactorySlots}
         items={rows}
         columns={columns}
-        initial="Эффективность"
+        initial={msg.efficiency}
         scope={scope}
         rowKey={(r) => `${r.line.key}-${r.slot}`}
       />
@@ -1052,39 +1081,40 @@ function Groups({
     }
   })
   const columns: Column<(typeof rows)[number]>[] = [
-    by === 'country' ? country(repo) : { label: 'Тип', value: (r) => r.name, up: true, left: true },
-    amount('Линий', (r) => r.items.length),
-    amount('Занято', (r) => r.active),
-    amount('IC/сут', (r) => r.speed, 2),
-    amount('На слот', (r) => r.avg, 3),
+    by === 'country' ? country(repo) : { label: msg.type, value: (r) => r.name, up: true, left: true },
+    amount(msg.lines, (r) => r.items.length),
+    amount(msg.inUse, (r) => r.active),
+    amount(msg.economyIcDay, (r) => r.speed, 2),
+    amount(msg.perSlot, (r) => r.avg, 3),
   ]
   if (kind === 'M')
-    columns.push({ label: 'Эфф.', value: (r) => r.eff, cell: (r) => <Efficiency value={r.eff} /> })
-  if (by === 'group') columns.push(amount('Ед/сут', (r) => r.rate, 4))
+    columns.push({ label: msg.eff, value: (r) => r.eff, cell: (r) => <Efficiency value={r.eff} /> })
+  if (by === 'group') columns.push(amount(msg.economyUnitsDay, (r) => r.rate, 4))
   if (kind !== 'C')
     columns.push({
-      label: 'Ресурсы',
+      label: msg.resources,
       left: true,
       value: (r) => r.lack,
       cell: (r) => <Inputs lines={r.items} />,
     })
   columns.push({
-    label: 'Состав',
+    label: msg.boardComposition,
     action: true,
     value: () => null,
     cell: (r) => (
       <button className="eco-link" onClick={() => drill(r.key)}>
-        Линии <ChevronRight size={13} />
+        {msg.economyLines}
+        <ChevronRight size={13} />
       </button>
     ),
   })
   return (
     <Grid
-      label="Сводка по линиям"
+      label={msg.lineOverview}
       items={rows}
       columns={columns}
       rowKey={(r) => r.key}
-      initial="IC/сут"
+      initial={msg.economyIcDay}
       scope={scope}
     />
   )
@@ -1105,23 +1135,23 @@ function Production({ all }: { all: Work[] }) {
     .filter(Boolean)
     .sort((a, b) => collator.compare(repo.term(a), repo.term(b)))
   const statuses: [string, string, (l: Work) => boolean][] = [
-    ['active', 'Заняты', (l) => l.active > 0],
-    ['idle', 'Без назначения', (l) => !l.active],
+    ['active', msg.economyInUseLabel, (l) => l.active > 0],
+    ['idle', msg.unassigned, (l) => !l.active],
   ]
   if (kind === 'C')
     statuses.push(
-      ['work', 'Новое строительство', (l) => !l.repair && !l.conversion],
-      ['repair', 'Ремонт', (l) => !!l.repair],
+      ['work', msg.newConstruction, (l) => !l.repair && !l.conversion],
+      ['repair', msg.repair, (l) => !!l.repair],
     )
   else
     statuses.push(
-      ['need', 'Нужны ресурсы', (l) => l.shortage > 0],
-      ['waiting', 'Ждут предприятий', (l) => l.queued > 0],
+      ['need', msg.needResources, (l) => l.shortage > 0],
+      ['waiting', msg.waitingForFacilities, (l) => l.queued > 0],
     )
   if (status === 'conversion' || filtered.some((l) => l.conversion))
-    statuses.push(['conversion', 'Переоборудование', (l) => !!l.conversion])
+    statuses.push(['conversion', msg.conversion, (l) => !!l.conversion])
   if (status === 'allied' || filtered.some((l) => l.allied))
-    statuses.push(['allied', 'Для союзников', (l) => !!l.allied])
+    statuses.push(['allied', msg.forAllies, (l) => !!l.allied])
   const test = statuses.find((opt) => opt[0] === status)?.[2]
   const base = filtered.filter(
     (l) =>
@@ -1156,14 +1186,14 @@ function Production({ all }: { all: Work[] }) {
     setResource('')
   }
   return (
-    <Section title="Производственные линии" icon={Hammer} open aside={`${fmt(all.length)} в очередях`}>
+    <Section title={msg.economyProductionLines} icon={Hammer} open aside={msg.queuedCount(fmt(all.length))}>
       <div className="eco-tools">
         <div className="eco-switch">
           {industries.map(({ key, short, icon: Icon }) => (
             <button
               key={key}
               data-kind={key}
-              title="Число линий в очереди"
+              title={msg.linesInQueue}
               aria-pressed={key === kind}
               onClick={() => {
                 if (kind === key) return
@@ -1187,11 +1217,11 @@ function Production({ all }: { all: Work[] }) {
             setStatus('')
           }}
         />
-        <select aria-label="Разбивка производства" value={view} onChange={(e) => setView(e.target.value)}>
-          <option value="lines">По линиям</option>
-          <option value="group">По типам</option>
-          {coalition && <option value="country">По странам</option>}
-          {kind === 'M' && <option value="slots">По слотам</option>}
+        <select aria-label={msg.productionBreakdown} value={view} onChange={(e) => setView(e.target.value)}>
+          <option value="lines">{msg.byLine}</option>
+          <option value="group">{msg.byType}</option>
+          {coalition && <option value="country">{msg.byCountry}</option>}
+          {kind === 'M' && <option value="slots">{msg.bySlot}</option>}
         </select>
       </div>
       <div className="eco-tools">
@@ -1201,17 +1231,17 @@ function Production({ all }: { all: Work[] }) {
             setQuery(v)
             setResource('')
           }}
-          placeholder={kind === 'C' ? 'Постройка, регион или номер' : 'Модель, ресурс или номер линии'}
+          placeholder={kind === 'C' ? msg.buildingStateOrNumber : msg.modelResourceOrLineNumber}
         />
         <select
-          aria-label="Тип продукции"
+          aria-label={msg.productType}
           value={type}
           onChange={(e) => {
             setType(e.target.value)
             setResource('')
           }}
         >
-          <option value="">Все типы</option>
+          <option value="">{msg.allTypes}</option>
           {type && !groups.includes(type) && <option value={type}>{repo.term(type)}</option>}
           {groups.map((k) => (
             <option value={k} key={k}>
@@ -1220,14 +1250,14 @@ function Production({ all }: { all: Work[] }) {
           ))}
         </select>
         <select
-          aria-label="Состояние линии"
+          aria-label={msg.lineStatus}
           value={status}
           onChange={(e) => {
             setStatus(e.target.value)
             setResource('')
           }}
         >
-          <option value="">Все состояния</option>
+          <option value="">{msg.allStatuses}</option>
           {statuses.map(([k, text]) => (
             <option key={k} value={k}>
               {text}
@@ -1242,43 +1272,52 @@ function Production({ all }: { all: Work[] }) {
               setTag('')
             }}
           >
-            Сбросить
+            {msg.reset}
           </button>
         )}
       </div>
       <div className="eco-rollup" data-kind={kind}>
         <span>
-          Линий <b>{fmt(lines.length)}</b>
+          {msg.economyLinesLabel}
+          <b>{fmt(lines.length)}</b>
         </span>
         <span>
-          Занято <b>{fmt(active)}</b>
+          {msg.economyInUse}
+          <b>{fmt(active)}</b>
         </span>
         <span>
-          IC/сут <b>{decimal(speed)}</b>
+          {msg.economyIcDayLabel}
+          <b>{decimal(speed)}</b>
         </span>
         <span>
-          На слот <b>{decimal(ratio(speed, active), 3)}</b>
+          {msg.economyPerSlot}
+          <b>{decimal(ratio(speed, active), 3)}</b>
         </span>
         {kind === 'M' && (
           <span>
-            Эфф. <b>{percent(meanEfficiency(lines.flatMap((l) => l.slots)))}</b>
+            {msg.economyEff}
+            <b>{percent(meanEfficiency(lines.flatMap((l) => l.slots)))}</b>
           </span>
         )}
         {kind === 'C' && (
           <span>
-            Ремонт <b>{decimal(sum(lines, (l) => (l.repair ? l.speed : 0)))} IC/сут</b>
+            {msg.repairs}
+            <b>
+              {decimal(sum(lines, (l) => (l.repair ? l.speed : 0)))}
+              {msg.icDay}
+            </b>
           </span>
         )}
       </div>
       {!!inputs.length && (
         <div className="eco-tools eco-resources">
-          <span>Расход</span>
+          <span>{msg.consumption}</span>
           {inputs.map(({ key, used, lack }) => (
             <button
               key={key}
               aria-pressed={resource === key}
               onClick={() => setResource(resource === key ? '' : key)}
-              title={`Линии с ресурсом «${repo.term(key)}» · выделено ${fmt(used, 5)} · не хватает ${fmt(lack, 5)}`}
+              title={msg.linesUsingResource(repo.term(key), fmt(used, 5), fmt(lack, 5))}
             >
               {repo.term(key)} <b>{decimal(used)}</b>
               {lack > 0 && <b className="eco-loss">−{decimal(lack)}</b>}
@@ -1305,15 +1344,15 @@ function Production({ all }: { all: Work[] }) {
         />
       )}
       <p className="eco-note">
-        {kind !== 'C' ? 'Предприятия · занято / запрошено. ' : ''}IC/сут взяты из скорости линий. Ед/сут
-        рассчитаны по текущей цене. Прогресс в полночь может относиться к прошлому обновлению.
+        {kind !== 'C' ? msg.facilitiesInUseRequested : ''}
+        {msg.lineRatesHint}
       </p>
     </Section>
   )
 }
 
 function direction(tags: string[], r: Contract) {
-  return tags.includes(r.seller) ? (tags.includes(r.buyer) ? 'Внутри' : 'Продажа') : 'Покупка'
+  return tags.includes(r.seller) ? (tags.includes(r.buyer) ? msg.internal : msg.sale) : msg.purchase
 }
 function ResourceSummary() {
   const { repo, data, tags, coalition } = useEconomy()
@@ -1330,9 +1369,9 @@ function ResourceSummary() {
       l.resources.filter((r) => r[0] === key).map(([, used, lack]) => ({ kind: l.kind, used, lack })),
     )
     const raw = trades.filter((t) => t.resource === key)
-    const incoming = raw.filter((t) => direction(members, t) === 'Покупка')
-    const outgoing = raw.filter((t) => direction(members, t) === 'Продажа')
-    const internal = raw.filter((t) => direction(members, t) === 'Внутри')
+    const incoming = raw.filter((t) => direction(members, t) === msg.purchase)
+    const outgoing = raw.filter((t) => direction(members, t) === msg.sale)
+    const internal = raw.filter((t) => direction(members, t) === msg.internal)
     const used = sum(consumption, (r) => r.used),
       lack = sum(consumption, (r) => r.lack)
     return {
@@ -1350,24 +1389,24 @@ function ResourceSummary() {
     }
   })
   const columns: Column<(typeof rows)[number]>[] = [
-    { label: 'Ресурс', left: true, value: (r) => r.name, up: true },
-    amount('Заводы', (r) => r.mil, 2),
-    amount('Верфи', (r) => r.dock, 2),
-    amount('Нужно', (r) => r.required, 2, 'Выделено + не хватает'),
+    { label: msg.resource, left: true, value: (r) => r.name, up: true },
+    amount(msg.militaryFactories, (r) => r.mil, 2),
+    amount(msg.dockyards, (r) => r.dock, 2),
+    amount(msg.required, (r) => r.required, 2, msg.allocatedShortage),
     {
-      label: 'Дефицит',
+      label: msg.economyShortage,
       value: (r) => r.lack,
       cell: (r) => <span className={r.lack ? 'eco-loss' : 'eco-sub'}>{decimal(r.lack, 3)}</span>,
     },
-    amount('Ввоз', (r) => r.imports, 3),
-    amount('Вывоз', (r) => r.exports, 3),
+    amount(msg.imports, (r) => r.imports, 3),
+    amount(msg.exports, (r) => r.exports, 3),
   ]
   if (coalition && !tag)
-    columns.push(amount('Внутри', (r) => r.internal, 3, 'Поставки между странами альянса'))
+    columns.push(amount(msg.internal, (r) => r.internal, 3, msg.deliveriesBetweenFactionMembers))
   columns.push({
-    label: 'Фабрики',
+    label: msg.civilianFactories,
     value: (r) => r.earned - r.spent,
-    title: 'Получено за вывоз / отдано за ввоз',
+    title: msg.receivedForExportsPaidForImports,
     cell: (r) => (
       <>
         <span className="eco-gain">+{fmt(r.earned)}</span> / <span className="eco-loss">−{fmt(r.spent)}</span>
@@ -1377,32 +1416,37 @@ function ResourceSummary() {
   const count = rows.filter((r) => r.lack > 0).length
   return (
     <Section
-      title="Сырьё и поставки"
+      title={msg.resourcesAndDeliveries}
       icon={Pickaxe}
       open
       aside={
         <>
-          Ресурсов · {fmt(rows.length)}
-          {count > 0 && <span className="eco-loss"> · дефицит {fmt(count)}</span>}
+          {msg.economyResources}
+          {fmt(rows.length)}
+          {count > 0 && (
+            <span className="eco-loss">
+              {msg.economyShort}
+              {fmt(count)}
+            </span>
+          )}
         </>
       }
     >
       <div className="eco-tools">
         <TagSelect tag={tag} onChange={setTag} />
-        <span className="eco-note">Заводы и верфи · выделенное сырьё. Фабрики · получено / отдано.</span>
+        <span className="eco-note">{msg.militaryFactoriesAndDockyardsShowAllocated}</span>
       </div>
       <Grid
-        label="Сырьё для промышленности и торговля"
+        label={msg.industrialResourcesAndTrade}
         items={rows}
         columns={columns}
-        initial="Нужно"
+        initial={msg.required}
         rowKey={(r) => r.key}
         scope={tag}
       />
       <p className="eco-note">
-        Ввоз и вывоз по договорам покупателя и продавца.{' '}
-        {coalition && !tag && 'Внутренние поставки показаны отдельно. '}Потребность учитывает дефицит на
-        линиях.
+        {msg.importsAndExportsFromBuyerAnd} {coalition && !tag && msg.internalDeliveriesAreListedSeparately}
+        {msg.demandIncludesProductionLineShortages}
       </p>
     </Section>
   )
@@ -1414,60 +1458,60 @@ function Ledger() {
     <>
       <div className="eco-ledger">
         <div>
-          <strong>Гражданские фабрики</strong>
+          <strong>{msg.economyCivilianFactories}</strong>
           <div>
-            <span>Исправно</span>
-            <Plot metric="healthy_civ" label="Исправные фабрики">
+            <span>{msg.operational}</span>
+            <Plot metric="healthy_civ" label={msg.operationalCivilianFactories}>
               {fmt(m('healthy_civ'))}
             </Plot>
           </div>
           {(
             [
-              ['trade', 'За ресурсы'],
-              ['license', 'За лицензии'],
+              ['trade', msg.forResources],
+              ['license', msg.forLicences],
             ] as const
           ).map(([prefix, name]) => (
             <div key={prefix}>
               <span>{name}</span>
               <span className="eco-gain">
-                <Plot metric={prefix + '_in'} label={name + ' · получено'}>
+                <Plot metric={prefix + '_in'} label={name + msg.economyReceived}>
                   +{fmt(m(prefix + '_in'))}
                 </Plot>
               </span>
               <span className="eco-loss">
-                <Plot metric={prefix + '_out'} label={name + ' · отдано'}>
+                <Plot metric={prefix + '_out'} label={name + msg.paid}>
                   −{fmt(m(prefix + '_out'))}
                 </Plot>
               </span>
             </div>
           ))}
           <div>
-            <strong>После сделок</strong>
-            <Plot metric="civ_after_trade" label="Фабрики после торговли и лицензий">
+            <strong>{msg.afterTrade}</strong>
+            <Plot metric="civ_after_trade" label={msg.civilianFactoriesAfterTradeAndLicences}>
               {fmt(m('civ_after_trade'))}
             </Plot>
           </div>
         </div>
         <div>
-          <strong>Международный рынок</strong>
+          <strong>{msg.internationalMarket}</strong>
           <div>
-            <span>Приход, CIC/сут</span>
+            <span>{msg.incomeCicDay}</span>
             <span className="eco-gain">
-              <Plot metric="market_in_ic" label="Рынок · приход CIC">
+              <Plot metric="market_in_ic" label={msg.marketCicIncome}>
                 {decimal(m('market_in_ic'), 5)}
               </Plot>
             </span>
           </div>
           <div>
-            <span>Расход, CIC/сут</span>
+            <span>{msg.expenditureCicDay}</span>
             <span className="eco-loss">
-              <Plot metric="market_out_ic" label="Рынок · расход CIC">
+              <Plot metric="market_out_ic" label={msg.marketCicExpenditure}>
                 {decimal(m('market_out_ic'), 5)}
               </Plot>
             </span>
           </div>
           <div>
-            <span>Баланс, CIC/сут</span>
+            <span>{msg.balanceCicDay}</span>
             <b>
               {m('market_in_ic') != null && m('market_out_ic') != null
                 ? signed(m('market_in_ic')! - m('market_out_ic')!, 5)
@@ -1475,17 +1519,16 @@ function Ledger() {
             </b>
           </div>
           <div>
-            <strong>Резерв, CIC</strong>
-            <Plot metric="cic_bank" label="Резерв CIC">
+            <strong>{msg.reserveCic}</strong>
+            <Plot metric="cic_bank" label={msg.cicReserve}>
               {decimal(m('cic_bank'), 5)}
             </Plot>
           </div>
         </div>
       </div>
       <p className="eco-note">
-        Баланс фабрик после сделок не учитывает потребительские товары, ограничения оккупации и автономию.{' '}
-        {coalition && 'Обороты включают внутренние сделки, в балансе они сокращаются. '}Очки гражданской
-        промышленности (CIC) на рынке учтены отдельно.
+        {msg.factoryBalanceHint} {coalition && msg.internalDealsCountTowardsTurnoverAnd}
+        {msg.marketCivilianIndustrialCapacityCicIs}
       </p>
     </>
   )
@@ -1493,26 +1536,28 @@ function Ledger() {
 function parties<T extends Contract>(repo: Replay, tags: string[]): Column<T>[] {
   return [
     {
-      label: 'Сделка',
+      label: msg.deal,
       value: (r) => direction(tags, r),
       left: true,
       up: true,
       cell: (r) => {
         const d = direction(tags, r)
         return (
-          <span className={d === 'Продажа' ? 'eco-gain' : d === 'Покупка' ? 'eco-warn' : 'eco-sub'}>{d}</span>
+          <span className={d === msg.sale ? 'eco-gain' : d === msg.purchase ? 'eco-warn' : 'eco-sub'}>
+            {d}
+          </span>
         )
       },
     },
     {
-      label: 'Продавец',
+      label: msg.seller,
       value: (r) => repo.name(r.seller),
       left: true,
       up: true,
       cell: (r) => <Nation tag={r.seller} short />,
     },
     {
-      label: 'Покупатель',
+      label: msg.buyer,
       value: (r) => repo.name(r.buyer),
       left: true,
       up: true,
@@ -1523,9 +1568,9 @@ function parties<T extends Contract>(repo: Replay, tags: string[]): Column<T>[] 
 function payment<T extends Payment>(): Column<T>[] {
   return [
     {
-      label: 'Фабрики',
+      label: msg.civilianFactories,
       value: (r) => r.lent_cic,
-      title: 'Передано / требуется',
+      title: msg.transferredRequired,
       cell: (r) => (
         <>
           {fmt(r.lent_cic)}
@@ -1533,7 +1578,7 @@ function payment<T extends Payment>(): Column<T>[] {
         </>
       ),
     },
-    { label: 'Начало', value: (r) => r.start_hours, cell: (r) => gameDate(r.start_hours) },
+    { label: msg.start, value: (r) => r.start_hours, cell: (r) => gameDate(r.start_hours) },
   ]
 }
 function Contracts() {
@@ -1560,29 +1605,29 @@ function Contracts() {
   const market = data.market.filter((t) => include(t, t.contract))
   const scope = JSON.stringify([query, tag, side])
   const tradeColumns: Column<Trade>[] = [
-    { label: 'Ресурс', left: true, up: true, value: (t) => repo.term(t.resource) },
+    { label: msg.resource, left: true, up: true, value: (t) => repo.term(t.resource) },
     ...parties<Trade>(repo, members),
   ]
   if (hasReceiver)
     tradeColumns.push({
-      label: 'Получатель',
+      label: msg.recipient,
       left: true,
       value: (r) => r.receiver,
       cell: (r) => <Nation tag={r.receiver} short />,
     })
   tradeColumns.push(
-    amount('Доставка', (r) => r.delivered, 5),
+    amount(msg.delivery, (r) => r.delivered, 5),
     ...payment<Trade>(),
-    amount('За 1', (r) => ratio(r.delivered, r.lent_cic), 3, 'Доставлено на одну переданную фабрику'),
+    amount(msg.perFactory, (r) => ratio(r.delivered, r.lent_cic), 3, msg.deliveredPerTransferredFactory),
     {
-      label: 'Эфф.',
-      title: 'Эффективность договора',
+      label: msg.eff,
+      title: msg.dealEfficiency,
       value: (r) => r.efficiency,
       cell: (r) => percent(100 * r.efficiency, 3),
     },
     {
-      label: 'Конвои',
-      title: 'Коэффициент с учётом потерь конвоев',
+      label: msg.convoys,
+      title: msg.factorIncludingConvoyLosses,
       value: (r) => r.convoy_efficiency,
       cell: (r) => percent(100 * r.convoy_efficiency, 3),
     },
@@ -1590,7 +1635,7 @@ function Contracts() {
   )
   const licenseColumns: Column<License>[] = [
     {
-      label: 'Модель',
+      label: msg.economyModelLabel,
       left: true,
       up: true,
       value: (r) => r.model,
@@ -1609,28 +1654,28 @@ function Contracts() {
   const marketColumns: Column<Market>[] = [
     { label: '№', value: (r) => r.contract },
     ...parties<Market>(repo, members),
-    amount('CIC/сут', (r) => r.cic, 5),
-    amount('Темп', (r) => r.speed, 0, 'Параметр скорости контракта'),
-    amount('Дней', (r) => r.days, 0, 'Дней в текущем цикле'),
-    amount('Этапов', (r) => r.completed, 0, 'Завершено циклов'),
-    amount('Прогресс', (r) => r.progress, 5, 'Прогресс платежа в CIC'),
-    amount('Передано', (r) => r.transfer, 5, 'Прогресс передачи снаряжения в CIC'),
-    amount('Собрано', (r) => r.collected, 5, 'Накоплено по контракту в CIC'),
+    amount(msg.cicDay, (r) => r.cic, 5),
+    amount(msg.rate, (r) => r.speed, 0, msg.contractSpeedSetting),
+    amount(msg.days, (r) => r.days, 0, msg.daysInCurrentCycle),
+    amount(msg.stages, (r) => r.completed, 0, msg.completedCycles),
+    amount(msg.progress, (r) => r.progress, 5, msg.paymentProgressInCic),
+    amount(msg.transferred, (r) => r.transfer, 5, msg.equipmentTransferProgressInCic),
+    amount(msg.collected, (r) => r.collected, 5, msg.accumulatedUnderThisContractInCic),
   ]
   return (
     <Section
-      title="Торговля, лицензии и рынок"
+      title={msg.tradeLicencesAndMarket}
       icon={ArrowLeftRight}
-      aside={`После сделок · ${fmt(repo.atIndex(code, 'civ_after_trade', s.i))} фабр.`}
+      aside={msg.afterTradeCount(fmt(repo.atIndex(code, 'civ_after_trade', s.i)))}
     >
       <Ledger />
       <div className="eco-tools">
         <div className="eco-switch">
           {(
             [
-              ['trade', 'Торговля'],
-              ['licenses', 'Лицензии'],
-              ['market', 'Рынок'],
+              ['trade', msg.trade],
+              ['licenses', msg.licences],
+              ['market', msg.market],
             ] as const
           ).map(([key, name]) => (
             <button
@@ -1650,7 +1695,7 @@ function Contracts() {
         <SearchBox
           value={query}
           change={setQuery}
-          placeholder={tab === 'trade' ? 'Страна, ресурс или номер' : 'Страна или номер'}
+          placeholder={tab === 'trade' ? msg.countryResourceOrNumber : msg.countryOrNumber}
         />
         <TagSelect
           tag={tag}
@@ -1659,54 +1704,52 @@ function Contracts() {
             setSide('')
           }}
         />
-        <select value={side} aria-label="Направление сделки" onChange={(e) => setSide(e.target.value)}>
-          <option value="">Все сделки</option>
-          <option>Покупка</option>
-          <option>Продажа</option>
-          {coalition && !tag && <option>Внутри</option>}
+        <select value={side} aria-label={msg.dealDirection} onChange={(e) => setSide(e.target.value)}>
+          <option value="">{msg.allDeals}</option>
+          <option>{msg.purchase}</option>
+          <option>{msg.sale}</option>
+          {coalition && !tag && <option>{msg.internal}</option>}
         </select>
       </div>
       {tab === 'trade' ? (
         <Grid
-          label="Торговые договоры"
+          label={msg.tradeAgreements}
           key={tab}
           items={trades}
           columns={tradeColumns}
-          initial="Доставка"
+          initial={msg.delivery}
           scope={scope}
           rowKey={(r) => `${r.seller}-${r.contract}`}
         />
       ) : tab === 'licenses' ? (
         <Grid
-          label="Лицензии"
+          label={msg.licences}
           key={tab}
           items={licenses}
           columns={licenseColumns}
-          initial="Начало"
+          initial={msg.start}
           scope={scope}
           rowKey={(r) => `${r.seller}-${r.buyer}-${r.model}-${r.start_hours}`}
         />
       ) : (
         <Grid
-          label="Контракты рынка"
+          label={msg.marketContracts}
           key={tab}
           items={market}
           columns={marketColumns}
-          initial="CIC/сут"
+          initial={msg.cicDay}
           scope={scope}
           rowKey={(r) => String(r.contract)}
         />
       )}
       {tab === 'market' ? (
-        <p className="eco-note">
-          Прогресс платежа, передача снаряжения и накопления указаны в CIC. Темп взят из контракта.
-        </p>
+        <p className="eco-note">{msg.marketHint}</p>
       ) : (
         <p className="eco-note">
-          Фабрики · передано / требуется.{' '}
+          {msg.civilianFactoriesTransferredRequired}{' '}
           {tab === 'trade'
-            ? 'За 1 · объём доставки на переданную фабрику.'
-            : 'Если у лицензии нет названия, указан номер модели в сохранении.'}
+            ? msg.perFactoryDeliveredQuantityPerFactory
+            : msg.unnamedLicencesShowTheModelNumber}
         </p>
       )}
     </Section>
@@ -1716,10 +1759,10 @@ function Contracts() {
 // Some report keys share the localization of the unit that uses the equipment.
 // Keep campaign-specific names, clarify ambiguous generic Russian labels.
 const productNames = new Map([
-  ['Пехота', 'Пехотное снаряжение'],
-  ['Моторизированная пехота', 'Автотранспорт'],
-  ['Механизированная пехота', 'Механизированное снаряжение'],
-  ['Охранение', 'Корабли охранения'],
+  [msg.economyInfantry, msg.infantryEquipment],
+  [msg.motorizedInfantry, msg.motorized],
+  [msg.mechanizedInfantry, msg.mechanizedEquipment],
+  [msg.screens, msg.screenShips],
 ])
 function Reports() {
   const { repo, s, code, start, data, coalition } = useEconomy()
@@ -1744,7 +1787,8 @@ function Reports() {
       const reports = recorded.get(metric) ?? []
       const [, kind, ...parts] = metric.split('_'),
         category = parts.join('_')
-      const type = kind === 'construction' ? 'Постройки' : kind === 'equipment' ? 'Оснащение' : keyText(kind)
+      const type =
+        kind === 'construction' ? msg.buildings : kind === 'equipment' ? msg.support : keyText(kind)
       const term = repo.term(category)
       const name = kind === 'equipment' ? (productNames.get(term) ?? term) : term
       return {
@@ -1764,50 +1808,50 @@ function Reports() {
     )
   type Row = (typeof rows)[number]
   const columns: Column<Row>[] = [
-    { label: 'Категория', left: true, value: (r) => r.name, up: true },
-    { label: 'Раздел', left: true, value: (r) => r.type, up: true },
-    amount('За период', (r) => r.delta, 2, 'Прирост с выбранной даты'),
+    { label: msg.category, left: true, value: (r) => r.name, up: true },
+    { label: msg.section, left: true, value: (r) => r.type, up: true },
+    amount(msg.period, (r) => r.delta, 2, msg.increaseSinceSelectedDate),
     {
-      label: 'С начала',
+      label: msg.fromStart,
       value: (r) => r.total,
       cell: (r) => (
-        <Plot metric={r.metric} label={`Выпуск · ${r.name}`}>
+        <Plot metric={r.metric} label={msg.productionFor(r.name)}>
           {decimal(r.total)}
         </Plot>
       ),
-      title: 'Выпуск с начала текущей ветки записи',
+      title: msg.productionSinceTheStartOfThis,
     },
-    amount('Счётчик', (r) => r.counter, 2, 'Сохранённое значение на дату снимка'),
+    amount(msg.counter, (r) => r.counter, 2, msg.recordedValueOnTheSaveDate),
   ]
-  if (coalition) columns.push(amount('Стран', (r) => r.reports.length))
+  if (coalition) columns.push(amount(msg.economyCountries, (r) => r.reports.length))
   else
     columns.push(
       {
-        label: 'Дата отчёта',
+        label: msg.reportDate,
         value: (r) => r.reports[0]?.report_hours ?? null,
         cell: (r) => gameDate(r.reports[0]?.report_hours),
       },
-      amount('Дней', (r) => r.reports[0]?.days ?? null),
-      amount('№', (r) => r.reports[0]?.report_index ?? null, 0, 'Индекс отчёта'),
+      amount(msg.days, (r) => r.reports[0]?.days ?? null),
+      amount('№', (r) => r.reports[0]?.report_index ?? null, 0, msg.reportIndex),
     )
   function breakdown(row: Row) {
     const reports = row.reports.map((r) => ({ ...r, ...figures(r.tag, row.metric), counter: r.total }))
     const cols: Column<(typeof reports)[number]>[] = [
       country(repo),
-      amount('За период', (r) => r.delta, 2),
-      amount('С начала', (r) => r.total, 2),
-      amount('Счётчик', (r) => r.counter, 2),
-      { label: 'Дата отчёта', value: (r) => r.report_hours, cell: (r) => gameDate(r.report_hours) },
-      amount('Дней', (r) => r.days),
+      amount(msg.period, (r) => r.delta, 2),
+      amount(msg.fromStart, (r) => r.total, 2),
+      amount(msg.counter, (r) => r.counter, 2),
+      { label: msg.reportDate, value: (r) => r.report_hours, cell: (r) => gameDate(r.report_hours) },
+      amount(msg.days, (r) => r.days),
       amount('№', (r) => r.report_index),
     ]
     return (
       <Grid
-        label={`Выпуск по странам · ${row.name}`}
+        label={msg.productionByCountry(row.name)}
         items={reports}
         columns={cols}
         rowKey={(r) => r.tag}
-        initial="С начала"
+        initial={msg.fromStart}
       />
     )
   }
@@ -1819,16 +1863,16 @@ function Reports() {
   }))
   return (
     <Section
-      title="Готовая продукция и постройки"
+      title={msg.finishedProductsAndBuildings}
       icon={PackageCheck}
-      aside={`Категорий · ${fmt(keys.size)}`}
+      aside={msg.categoryCount(fmt(keys.size))}
     >
       <div className="eco-tools">
-        <SearchBox value={query} change={setQuery} placeholder="Категория выпуска" />
-        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Раздел отчёта">
-          <option value="">Все разделы</option>
-          <option value="equipment">Оснащение</option>
-          <option value="construction">Постройки</option>
+        <SearchBox value={query} change={setQuery} placeholder={msg.productionCategory} />
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label={msg.reportSection}>
+          <option value="">{msg.allSections}</option>
+          <option value="equipment">{msg.support}</option>
+          <option value="construction">{msg.buildings}</option>
         </select>
         {valid && (
           <span className="eco-note">
@@ -1839,36 +1883,31 @@ function Reports() {
       {valid && estimates.some((e) => e.amount != null) && (
         <>
           <div className="eco-rollup eco-estimate">
-            <strong>Оценка за период, IC</strong>
+            <strong>{msg.periodEstimateIc}</strong>
             {estimates.map((e) => (
               <span key={e.key}>
                 {e.unit}{' '}
-                <Plot metric={e.key} label={`${e.name} · оценка IC с начала ветки`}>
+                <Plot metric={e.key} label={msg.estimatedSinceBranchStart(e.name)}>
                   {decimal(e.amount)}
                 </Plot>
               </span>
             ))}
           </div>
-          <p className="eco-note">
-            До следующего снимка выработка считается равной последней сохранённой скорости. Графики показывают
-            накопленную оценку с начала ветки.
-          </p>
+          <p className="eco-note">{msg.cumulativeEstimateHint}</p>
         </>
       )}
       <Grid
-        label="Готовая продукция"
+        label={msg.finishedProducts}
         items={rows}
         columns={columns}
         rowKey={(r) => r.metric}
-        initial="С начала"
+        initial={msg.fromStart}
         scope={kind + query}
         detail={coalition ? breakdown : undefined}
       />
       <p className="eco-note">
-        Выпуск за период и с начала ветки получен из приростов счётчиков с учётом сбросов.{' '}
-        {coalition &&
-          'Выпуск альянса учитывает состав на каждом снимке. Счётчики и детализация относятся к нынешним участникам. '}
-        Прочерк означает отсутствие данных для сравнения.
+        {msg.productionCounterHint} {coalition && msg.factionOutputHint}
+        {msg.aDashIndicatesMissingComparisonData}
       </p>
     </Section>
   )
@@ -1897,7 +1936,7 @@ function Buildings() {
   )
   const columns: Column<Building>[] = [
     {
-      label: 'Регион',
+      label: msg.economyState,
       left: true,
       up: true,
       value: (r) => repo.state(r.state),
@@ -1906,69 +1945,75 @@ function Buildings() {
   ]
   if (coalition) columns.push(country(repo, true))
   columns.push(
-    { label: 'Предприятие', left: true, up: true, value: (r) => repo.term(r.building) },
-    amount('Уровней', (r) => r.level),
-    amount('Исправно', (r) => r.healthy),
+    { label: msg.facility, left: true, up: true, value: (r) => repo.term(r.building) },
+    amount(msg.levels, (r) => r.level),
+    amount(msg.operational, (r) => r.healthy),
     {
-      label: 'Повреждено',
+      label: msg.damaged,
       value: (r) => r.level - r.healthy,
       cell: (r) => (
         <span className={r.level > r.healthy ? 'eco-loss' : 'eco-sub'}>{fmt(r.level - r.healthy)}</span>
       ),
     },
     {
-      label: 'Частичный',
+      label: msg.partial,
       value: (r) => r.partial,
       cell: (r) => (r.partial ? percent(r.partial, 3) : '—'),
-      title: 'Состояние частично повреждённого уровня',
+      title: msg.conditionOfThePartiallyDamagedLevel,
     },
   )
   const levels = sum(buildings, (r) => r.level),
     healthy = sum(buildings, (r) => r.healthy)
   return (
-    <Section title="Предприятия на карте" icon={MapPin} aside={`Исправно · ${fmt(healthy)} / ${fmt(levels)}`}>
+    <Section
+      title={msg.facilitiesOnMap}
+      icon={MapPin}
+      aside={msg.operationalCount(fmt(healthy), fmt(levels))}
+    >
       <div className="eco-tools">
-        <SearchBox value={query} change={setQuery} placeholder="Регион, номер или предприятие" />
+        <SearchBox value={query} change={setQuery} placeholder={msg.stateNumberOrFacility} />
         <TagSelect tag={tag} onChange={setTag} />
-        <select aria-label="Вид предприятия" value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="">Все предприятия</option>
+        <select aria-label={msg.facilityType} value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">{msg.allFacilities}</option>
           {[...new Set(buildings.map((r) => r.building))].map((k) => (
             <option key={k} value={k}>
               {repo.term(k)}
             </option>
           ))}
         </select>
-        <select aria-label="Состояние предприятий" value={damage} onChange={(e) => setDamage(e.target.value)}>
-          <option value="">Любое состояние</option>
-          <option value="broken">С повреждениями</option>
-          <option value="healthy">Исправные</option>
+        <select aria-label={msg.facilityCondition} value={damage} onChange={(e) => setDamage(e.target.value)}>
+          <option value="">{msg.anyCondition}</option>
+          <option value="broken">{msg.economyDamaged}</option>
+          <option value="healthy">{msg.economyOperational}</option>
         </select>
       </div>
       <div className="eco-rollup">
         <span>
-          Регионов <b>{fmt(new Set(items.map((r) => r.state)).size)}</b>
+          {msg.economyStates}
+          <b>{fmt(new Set(items.map((r) => r.state)).size)}</b>
         </span>
         <span>
-          Уровней <b>{fmt(sum(items, (r) => r.level))}</b>
+          {msg.economyLevels}
+          <b>{fmt(sum(items, (r) => r.level))}</b>
         </span>
         <span>
-          Исправно <b>{fmt(sum(items, (r) => r.healthy))}</b>
+          {msg.economyOperationalLabel}
+          <b>{fmt(sum(items, (r) => r.healthy))}</b>
         </span>
         <span>
-          Повреждено <b>{fmt(sum(items, (r) => r.level - r.healthy))}</b>
+          {msg.economyDamagedLabel}
+          <b>{fmt(sum(items, (r) => r.level - r.healthy))}</b>
         </span>
       </div>
       <Grid
-        label="Предприятия по регионам"
+        label={msg.facilitiesByState}
         items={items}
         columns={columns}
         rowKey={(r) => `${r.state}-${r.building}`}
-        initial="Повреждено"
+        initial={msg.damaged}
         scope={JSON.stringify([query, tag, kind, damage])}
       />
-      <p className="eco-note">
-        Контроль на дату снимка. Последний столбец показывает остаток прочности частично повреждённого уровня.
-      </p>
+      <p className="eco-note">{msg.controlHint}</p>
     </Section>
   )
 }
@@ -2004,7 +2049,7 @@ function EconomyLoader(props: ReportProps) {
       })
       .catch((error) => {
         if (!controller.signal.aborted)
-          setResult({ repo, url, error: error instanceof Error ? error.message : 'Ошибка загрузки' })
+          setResult({ repo, url, error: error instanceof Error ? error.message : msg.loadingError })
       })
     return () => controller.abort()
   }, [repo, url, attempt])
@@ -2025,7 +2070,7 @@ function EconomyLoader(props: ReportProps) {
     <div className="eco">
       {!current && (
         <p className="eco-note" role="status">
-          Загрузка экономики…
+          {msg.loadingEconomy}
         </p>
       )}
       {current?.error && (
@@ -2038,7 +2083,7 @@ function EconomyLoader(props: ReportProps) {
               retry((n) => n + 1)
             }}
           >
-            Повторить
+            {msg.retry}
           </button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { createContext, useContext, useSyncExternalStore } from 'react'
 import {
   DEFAULT_OPTIONS,
@@ -311,7 +312,7 @@ export class Player {
     const r = this.repo
     if (sel.kind === 'front') {
       const f = this.s.tracks.get(sel.track)
-      return f ? r.title(f, this.s) : `Фронт №${sel.track}`
+      return f ? r.title(f, this.s) : msg.frontNumber(sel.track)
     }
     if (sel.kind === 'country') return r.name(sel.code, this.s)
     if (sel.kind === 'province')
@@ -358,10 +359,9 @@ export class Player {
       id: this.repo.c.id,
       camps: this.repo.c.camps || (urlParams().has('camps') ? 'off' : ''),
       theme: this.options.theme === 'neon' ? 'neon' : '',
-      layers:
-        layerKeys.every((k) => this.options[k] === DEFAULT_OPTIONS[k])
-          ? ''
-          : layerKeys.map((k) => +this.options[k]).join(''),
+      layers: layerKeys.every((k) => this.options[k] === DEFAULT_OPTIONS[k])
+        ? ''
+        : layerKeys.map((k) => +this.options[k]).join(''),
       frame: this.closest + 1,
       episode:
         this.page === 'events' && this.episode && present(this.episode, this.closest + 1)
@@ -391,8 +391,8 @@ export class Player {
   share() {
     saveParams(this.params())
     navigator.clipboard.writeText(location.href).then(
-      () => this.message('Ссылка на сейв и вид карты скопирована'),
-      () => this.message('Ссылка на сейв в адресной строке'),
+      () => this.message(msg.linkToSaveAndMapView),
+      () => this.message(msg.linkToSaveIsInThe),
     )
   }
   adjust(patch: Partial<Options>) {
@@ -466,7 +466,7 @@ export class Player {
       .then(() => {
         if (this.#alive && id === this.#wanted) {
           const v = r.at(this.requested ?? clock)
-          if (!v) throw Error('Кадр временно недоступен')
+          if (!v) throw Error(msg.saveTemporarilyUnavailable)
           this.#accept(v)
           this.#previous = 0
         }
@@ -593,7 +593,7 @@ export class Player {
       camera: this.camera,
     }
     this.bookmarks = [...this.bookmarks.filter((x) => x.frame !== frame), b].sort((a, b) => a.frame - b.frame)
-    if (!writeLocal(this.store, this.bookmarks)) this.message('Браузер не сохранил закладку на диск')
+    if (!writeLocal(this.store, this.bookmarks)) this.message(msg.browserCouldNotSaveTheBookmark)
     this.popup('')
   }
   removeBookmark(frame: number) {
@@ -614,7 +614,7 @@ export class Player {
         api(this.repo.c, `route/${this.i + 1}?kind=${kind}&number=${unit}`),
         ac.signal,
       )
-      if (!path.points?.length) throw Error('Нет позиций в этом интервале')
+      if (!path.points?.length) throw Error(msg.noPositionsInThisInterval)
       this.path = path
       this.follow = true
       this.panel = false

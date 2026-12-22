@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useId, useMemo, useState, type PointerEvent } from 'react'
 import { clamp, dateLabel, fmt, type Replay } from './data'
 import { usePlayer } from './player'
@@ -115,7 +116,7 @@ export function Graph({
   spark = false,
   places = 0,
   unit = '',
-  label = 'Динамика',
+  label = msg.overTime,
   base,
   onBase,
 }: GraphProps) {
@@ -306,7 +307,7 @@ export function Graph({
           ))}
         </div>
       ) : (
-        none && <div className="graph-empty">Нет данных на выбранных датах</div>
+        none && <div className="graph-empty">{msg.noDataForTheSelectedDates}</div>
       )}
     </div>
   )

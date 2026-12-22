@@ -672,3 +672,23 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
   await button(p, 'Показать обзор графиков').click()
   await expect(cells).toHaveCount(7)
 })
+
+test('settings and library share language without changing the frame, totals or import draft', async ({
+  page: p,
+}) => {
+  await button(p, 'Настройки плеера').click()
+  await p.getByLabel('Язык', { exact: true }).selectOption('en')
+  await expect(p.getByLabel('Language', { exact: true })).toHaveValue('en')
+  await expect(p.locator('html')).toHaveAttribute('lang', 'en')
+  await p.keyboard.press('Escape')
+  await expect(p.locator('.b-heading')).toContainText('Eastern Front')
+  await expect(p.locator('.b-total')).toHaveText(['3,650,336', '2,236,681'])
+  await expect(p.getByRole('slider', { name: 'Timeline' })).toHaveAttribute('aria-valuenow', '841')
+  await p.reload()
+  await button(p, 'Library and import').click()
+  await button(p, 'Import campaign').click()
+  await p.getByLabel('Campaign name', { exact: true }).fill('Test · Партия')
+  await p.getByLabel('Language', { exact: true }).selectOption('ru')
+  await expect(p.getByLabel('Название партии', { exact: true })).toHaveValue('Test · Партия')
+  await frame(p, 841)
+})

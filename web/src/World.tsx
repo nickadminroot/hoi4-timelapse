@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -267,12 +268,12 @@ function viewport(
           return
         }
       }
-      p.message('Нет позиции на этой дате')
+      p.message(msg.noPositionOnThisDate)
     }
     if (v.kind === 'garrison') {
       const g = p.s.garrisons.get(`${v.code}/${v.district}`)
       if (g && r.prov[g.center]) place(g.center, 3.6)
-      else p.message('Для этого гарнизона нет позиции')
+      else p.message(msg.noPositionForThisGarrison)
     }
     if (v.kind === 'route' && p.path) {
       const pt = pathPos(r, p.m, p.path)
@@ -454,10 +455,10 @@ export function Theme({ p }: { p: Player }) {
           key={k}
           aria-pressed={p.options.theme === k}
           onClick={() => p.theme(k)}
-          title={i ? 'Карта в стиле видео' : 'Цифровая карта'}
+          title={i ? msg.filmMapStyle : msg.digitalMap}
         >
           {i ? <ScrollText size={15} /> : <RadioTower size={15} />}
-          <span>{i ? 'Хроника' : 'Неон'}</span>
+          <span>{i ? msg.worldChronicle : msg.neon}</span>
         </button>
       ))}
     </div>
@@ -466,7 +467,7 @@ export function Theme({ p }: { p: Player }) {
 export function LocateButton({ p, here = p.sel }: { p: Player; here?: Selection }) {
   return (
     <Button
-      tip="Показать на карте"
+      tip={msg.showOnMap}
       icon={Locate}
       onClick={() => {
         p.open('map')
@@ -492,7 +493,7 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
       <div ref={a.ref} className="toolhost">
         <div className="maptools floatbar">
           <Button
-            tip="Линза карты"
+            tip={msg.mapLens}
             icon={lensIcon[o.lens]}
             lit={a.panel === 'lens'}
             onClick={() => open('lens')}
@@ -504,7 +505,7 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
           {forces.map(([k, title, sign]) => (
             <Button
               key={k}
-              tip={k === 'army' ? `${title} · от ${DIVISION_ZOOM}×` : title}
+              tip={k === 'army' ? msg.layerZoom(title, DIVISION_ZOOM) : title}
               aria-pressed={o[k]}
               className={'layer ' + (o[k] ? 'enabled' : '')}
               onClick={() => toggleLayer(p, k)}
@@ -514,13 +515,13 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
           ))}
           <hr />
           <Button
-            tip="Настроить слои"
+            tip={msg.configureLayers}
             icon={SlidersHorizontal}
             onClick={() => open('layers')}
             lit={a.panel === 'layers'}
           />
           <Button
-            tip="Фильтр сил"
+            tip={msg.filterForces}
             icon={Filter}
             onClick={() => open('filter')}
             lit={!!o.filter || a.panel === 'filter'}
@@ -530,7 +531,7 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
           <button
             className={'filter-chip floatbar ' + (paper ? 'onpaper' : '')}
             onClick={() => filter('')}
-            title="Сбросить фильтр карты"
+            title={msg.resetMapFilter}
           >
             <Actor p={p} code={o.filter} />
             <X size={15} />
@@ -542,13 +543,13 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
               <ActorList onSelect={filter}>
                 <button onClick={() => filter('')}>
                   <Globe2 size={16} />
-                  Все силы
+                  {msg.allForces}
                 </button>
               </ActorList>
             ) : a.panel === 'layers' ? (
               <Layers p={p}>
                 <button className="action" onClick={() => p.popup('settings')}>
-                  Условия привязки к фронту
+                  {msg.frontAssignmentRules}
                 </button>
               </Layers>
             ) : (
@@ -585,15 +586,15 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
       </div>
       <Theme p={p} />
       <div className="mapzoom floatbar">
-        <span className="zoom-level" title={`Масштаб карты · дивизии видны от ${DIVISION_ZOOM}×`}>
+        <span className="zoom-level" title={msg.mapZoom(DIVISION_ZOOM)}>
           {fmt(Math.floor(scale * 100) / 100, scale >= 10 ? 1 : 2)}×
         </span>
         {(
           [
-            ['in', 'Приблизить (+)', Plus],
-            ['out', 'Отдалить (−)', Minus],
-            ['home', 'Европа (H)', House],
-            ['world', 'Весь мир (0)', Globe2],
+            ['in', msg.zoomIn, Plus],
+            ['out', msg.zoomOut, Minus],
+            ['home', msg.europeH, House],
+            ['world', msg.world0, Globe2],
           ] as const
         ).map(([kind, tip, icon]) => (
           <Button
@@ -608,7 +609,7 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
         ))}
         <hr />
         <Button
-          tip="Скрыть интерфейс (F)"
+          tip={msg.hideInterfaceF}
           icon={Maximize}
           onClick={() => {
             p.immersive = true
@@ -619,14 +620,14 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
       {!p.panel && (
         <Button
           className="floatbar reveal"
-          tip="Показать сводку (I)"
+          tip={msg.showOverviewI}
           icon={ChevronsLeft}
           onClick={() => {
             p.panel = true
             p.emit()
           }}
         >
-          Сводка
+          {msg.overview}
         </Button>
       )}
     </>
@@ -647,7 +648,7 @@ function LocalWars({ p }: { p: Player }) {
     return (
       <button
         key={side}
-        title={front ? `Показать фронт · ${p.repo.title(front, p.s)}` : `Показать на карте · ${name}`}
+        title={front ? msg.showFrontTitle(p.repo.title(front, p.s)) : msg.locateOnMap(name)}
         onClick={() => {
           menu.close()
           if (front) p.select({ kind: 'front', track: front.track }, true)
@@ -661,11 +662,12 @@ function LocalWars({ p }: { p: Player }) {
   })
   return (
     <div className="local-wars" ref={menu.ref}>
-      <Swords size={13} aria-label="Отдельные войны" />
+      <Swords size={13} aria-label={msg.worldSeparateWars} />
       {buttons.slice(0, 3)}
       {buttons.length > 3 && (
         <button aria-expanded={!!menu.panel} onClick={() => menu.toggle('wars')}>
-          Ещё {buttons.length - 3}
+          {msg.more}
+          {buttons.length - 3}
         </button>
       )}
       {menu.panel && buttons.length > 3 && <div className="flyout">{buttons.slice(3)}</div>}
@@ -723,7 +725,7 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
             {lens === 'fronts' && (
               <span>
                 <i className="square" style={{ background: paper ? '#eeeece' : '#828f9f' }} />
-                Нейтральные
+                {msg.worldNeutral}
               </span>
             )}
           </>
@@ -739,13 +741,14 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
           o.contacts && (
             <span className="contact-key">
               <Swords size={13} />
-              Линия фронта
+              {msg.worldFrontLine}
             </span>
           )
         )}
       </div>
       <span className="ruler" style={{ minWidth: Math.max(44, (value * scale) / r.c.scale) }}>
-        {fmt(value)} км
+        {fmt(value)}
+        {msg.km}
       </span>
     </>
   )
@@ -766,8 +769,8 @@ function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElemen
           .map((v) => short(r.name(v, s)))
           .join(' × ')
       : k.kind === 'garrison'
-        ? 'Гарнизон · ' + r.name(k.code, s)
-        : 'Нажмите для разбора'
+        ? msg.worldGarrison + r.name(k.code, s)
+        : msg.clickForDetails
   return (
     <div
       className={'map-hint' + (m.stats ? ' stats-tip' : '')}
@@ -792,7 +795,7 @@ function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElemen
             ))}
           </div>
           <div className="event-detail">{event.detail}</div>
-          <small>Нажмите, чтобы открыть событие</small>
+          <small>{msg.clickToOpenEvent}</small>
         </>
       ) : (
         <>
@@ -856,23 +859,24 @@ function Track({ p }: { p: Player }) {
       <div>
         <b>{path.name}</b>
         <small>
-          {point ? p.repo.city(point.province) : 'Вне интервала'} · {v.length} поз.
+          {point ? p.repo.city(point.province) : msg.outsideInterval} · {v.length}
+          {msg.positions}
         </small>
       </div>
-      <Button tip="В начало пути" size={14} onClick={() => p.jump(path.first)}>
+      <Button tip={msg.startOfRoute} size={14} onClick={() => p.jump(path.first)}>
         #{path.first}
       </Button>
       <Button
-        tip="Следующая смена позиции"
+        tip={msg.nextPositionChange}
         onClick={() => p.jump(v.find((x) => x.i > idx)?.v.frame ?? v[current].v.frame)}
       >
-        Далее
+        {msg.next}
       </Button>
-      <Button tip="В конец пути" onClick={() => p.jump(path.last)}>
+      <Button tip={msg.endOfRoute} onClick={() => p.jump(path.last)}>
         #{path.last}
       </Button>
       <Button
-        tip="Следовать за частью"
+        tip={msg.followUnit}
         icon={Locate}
         lit={p.follow}
         onClick={() => {
@@ -881,7 +885,7 @@ function Track({ p }: { p: Player }) {
         }}
       />
       <Button
-        tip="Скрыть маршрут"
+        tip={msg.hideRoute}
         icon={X}
         onClick={() => {
           p.path = undefined
@@ -912,18 +916,18 @@ export function World({ mapFoot }: { mapFoot: (node: HTMLDivElement | null) => v
   return (
     <div ref={box} className={'world' + (paper ? ' ispaper' : '')}>
       <canvas ref={base} />
-      <canvas ref={over} aria-label="Интерактивная карта мира" />
+      <canvas ref={over} aria-label={msg.interactiveWorldMap} />
       {error ? (
         <div className="gpu-error">
           {error}
           <Button
-            tip="Повторить"
+            tip={msg.retry}
             onClick={() => {
               fail('')
               retry((x) => x + 1)
             }}
           >
-            Повторить
+            {msg.retry}
           </Button>
         </div>
       ) : (
@@ -937,7 +941,7 @@ export function World({ mapFoot }: { mapFoot: (node: HTMLDivElement | null) => v
             </>
           ) : (
             <Button
-              tip="Вернуть интерфейс (F)"
+              tip={msg.restoreInterfaceF}
               className="floatbar restore"
               icon={Minimize}
               onClick={() => {

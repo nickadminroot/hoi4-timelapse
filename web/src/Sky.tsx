@@ -1,3 +1,4 @@
+import { msg, locale } from './i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -78,42 +79,42 @@ type Context = { report: ReportProps; data: Flights; centers: Map<number, number
 
 // Some tokens also name units or equipment in the general dictionary (e.g. recon).
 const tasks: Record<string, [string, LucideIcon, string]> = {
-  air_superiority: ['Превосходство в воздухе', Plane, 'var(--mint)'],
-  cas: ['Поддержка с воздуха', Target, 'var(--amber)'],
-  interception: ['Перехват', Shield, 'var(--blue)'],
-  strategic_bomber: ['Стратегическая бомбардировка', Bomb, 'var(--red)'],
-  naval_bomber: ['Удар по надводным целям', Ship, '#7edaf9'],
-  naval_patrol: ['Морской патруль', Radar, 'var(--mint)'],
-  naval_kamikaze: ['Самоубийственная атака', Plane, 'var(--red)'],
-  naval_mine_planting: ['Постановка морских мин', Anchor, 'var(--amber)'],
-  naval_mine_sweeping: ['Траление морских мин', Anchor, 'var(--blue)'],
-  port_strike: ['Удар по порту', Anchor, 'var(--red)'],
-  attack_logistics: ['Удар по логистике', Truck, '#f499b8'],
-  air_supply: ['Снабжение по воздуху', PlaneTakeoff, '#7edaf9'],
-  training: ['Воздушные учения', PlaneTakeoff, 'var(--blue)'],
-  recon: ['Разведка с воздуха', ScanEye, '#b7a3ff'],
-  paradrop: ['Воздушный десант', PlaneTakeoff, 'var(--amber)'],
-  drop_nuke: ['Атомный удар', Bomb, 'var(--red)'],
+  air_superiority: [msg.airSuperiority, Plane, 'var(--mint)'],
+  cas: [msg.skyCloseAirSupport, Target, 'var(--amber)'],
+  interception: [msg.interception, Shield, 'var(--blue)'],
+  strategic_bomber: [msg.strategicBombing, Bomb, 'var(--red)'],
+  naval_bomber: [msg.navalStrike, Ship, '#7edaf9'],
+  naval_patrol: [msg.navalPatrol, Radar, 'var(--mint)'],
+  naval_kamikaze: [msg.kamikazeStrike, Plane, 'var(--red)'],
+  naval_mine_planting: [msg.navalMinelaying, Anchor, 'var(--amber)'],
+  naval_mine_sweeping: [msg.navalMinesweeping, Anchor, 'var(--blue)'],
+  port_strike: [msg.portStrike, Anchor, 'var(--red)'],
+  attack_logistics: [msg.logisticsStrike, Truck, '#f499b8'],
+  air_supply: [msg.airSupply, PlaneTakeoff, '#7edaf9'],
+  training: [msg.airExercises, PlaneTakeoff, 'var(--blue)'],
+  recon: [msg.airRecon, ScanEye, '#b7a3ff'],
+  paradrop: [msg.paradrop, PlaneTakeoff, 'var(--amber)'],
+  drop_nuke: [msg.nuclearStrike, Bomb, 'var(--red)'],
 }
 const roles: Record<string, string> = {
-  fighter: 'Истребители',
-  heavy_fighter: 'Тяжёлые истребители',
-  bomber: 'Бомбардировщики',
-  cas: 'Штурмовики',
-  cv_cas: 'Палубные штурмовики',
-  cv_fighter: 'Палубные истребители',
-  nav_bomber: 'Морские бомбардировщики',
-  cv_nav_bomber: 'Палубные бомбардировщики',
-  strat_bomber: 'Стратегические бомбардировщики',
-  tac_bomber: 'Тактические бомбардировщики',
-  scout: 'Разведчики',
-  scout_plane: 'Разведчики',
-  transport: 'Транспортные самолёты',
-  transport_plane: 'Транспортные самолёты',
-  maritime_patrol_plane: 'Морские патрульные самолёты',
-  jet_fighter: 'Реактивные истребители',
-  jet_strat_bomber: 'Реактивные стратегические бомбардировщики',
-  jet_tac_bomber: 'Реактивные тактические бомбардировщики',
+  fighter: msg.lossesFighters,
+  heavy_fighter: msg.heavyFighters,
+  bomber: msg.bombers,
+  cas: msg.closeAirSupport,
+  cv_cas: msg.carrierCas,
+  cv_fighter: msg.carrierFighters,
+  nav_bomber: msg.metricsNavalBombers,
+  cv_nav_bomber: msg.carrierBombers,
+  strat_bomber: msg.strategicBombers,
+  tac_bomber: msg.tacticalBombers,
+  scout: msg.scoutPlanes,
+  scout_plane: msg.scoutPlanes,
+  transport: msg.transportPlanes,
+  transport_plane: msg.transportPlanes,
+  maritime_patrol_plane: msg.maritimePatrolAircraft,
+  jet_fighter: msg.jetFighters,
+  jet_strat_bomber: msg.jetStrategicBombers,
+  jet_tac_bomber: msg.jetTacticalBombers,
 }
 // Bits observed alongside a matching execution token. Keep any remaining bits visible.
 const orders: [number, string][] = [
@@ -129,39 +130,38 @@ const orders: [number, string][] = [
   [32768, 'naval_patrol'],
 ]
 const gaps: Record<string, string> = {
-  no_history: 'Нет истории воздушной войны',
-  unsupported_queue: 'Неизвестный формат истории',
-  no_baseline: 'Нет начальных значений',
-  history_expired: 'Предыдущие данные перезаписаны',
-  inconsistent_counters: 'Счётчики расходятся',
-  history_removed: 'История района удалена',
+  no_history: msg.noAirWarHistory,
+  unsupported_queue: msg.unknownHistoryFormat,
+  no_baseline: msg.noStartingValues,
+  history_expired: msg.previousDataOverwritten,
+  inconsistent_counters: msg.countersDisagree,
+  history_removed: msg.regionHistoryRemoved,
 }
 const causes: [keyof Losses, string, string, string?][] = [
-  ['air_combat', 'Воздушный бой', 'air_fight_lost', 'air_victories'],
-  ['aa', 'Зенитный огонь', 'air_aa_lost', 'aa_victories'],
-  ['accident', 'Аварии', 'air_accidents'],
-  ['bombed', 'Бомбардировки', 'air_bombed_lost'],
-  ['armored_train', 'Бронепоезда', 'air_train_lost'],
-  ['kamikaze', 'Камикадзе', 'air_kamikaze'],
+  ['air_combat', msg.skyAirCombat, 'air_fight_lost', 'air_victories'],
+  ['aa', msg.skyAntiAirFire, 'air_aa_lost', 'aa_victories'],
+  ['accident', msg.accidents, 'air_accidents'],
+  ['bombed', msg.skyBombing, 'air_bombed_lost'],
+  ['armored_train', msg.armouredTrains, 'air_train_lost'],
+  ['kamikaze', msg.kamikaze, 'air_kamikaze'],
 ]
 const targets: [keyof Damage, string][] = [
-  ['buildings', 'Здания'],
-  ['divisions', 'Войска'],
-  ['ships', 'Корабли'],
-  ['trains', 'Поезда'],
-  ['trucks', 'Грузовики'],
-  ['railway_guns', 'Ж/д орудия'],
+  ['buildings', msg.skyBuildings],
+  ['divisions', msg.skyTroops],
+  ['ships', msg.ships],
+  ['trains', msg.trains],
+  ['trucks', msg.trucks],
+  ['railway_guns', msg.railwayGuns],
 ]
 const taskName = (repo: Replay, token: string) =>
   repo.labels.terms?.[`AIRWING_MISSION_TYPE_${token.toUpperCase()}`] || tasks[token]?.[0] || repo.term(token)
 const roleName = (repo: Replay, token: string) => roles[token] || repo.term(token)
 const zoneName = (repo: Replay, id: Zone) =>
-  id == null ? 'Район не указан' : repo.labels.regions?.[id] || `Район №${id}`
+  id == null ? msg.regionUnspecified : repo.labels.regions?.[id] || msg.regionId(id)
 const rate = (n: number | null, d: number) => (n == null || !d ? null : n / d)
 const pct = (n: number | null) => (n == null ? '—' : `${fmt(n * 100, 1)} %`)
 const exchange = (v: Score) => rate(v.enemy.air_combat, v.own.air_combat)
-const exchangeHint =
-  'Потери противника на один свой потерянный самолёт в воздушных боях. Без своих потерь отношение не определено.'
+const exchangeHint = msg.airRatioHint
 const date = (repo: Replay, frame: number) => {
   const stamp = repo.meta.frames[frame - 1]
   return stamp ? dateLabel(stamp.date, 'numbers') : `№${frame}`
@@ -176,7 +176,7 @@ function period(repo: Replay, from: number, to: number) {
   return `${begin} — ${end}`
 }
 function assignment(repo: Replay, mask: number) {
-  if (!mask) return 'Без кода приказа'
+  if (!mask) return msg.noOrderCode
   const names: string[] = []
   let rest = mask
   for (const [bit, name] of orders)
@@ -184,7 +184,7 @@ function assignment(repo: Replay, mask: number) {
       rest -= bit
       names.push(taskName(repo, name))
     }
-  if (rest) names.push(`Код ${rest}`)
+  if (rest) names.push(msg.orderCode(rest))
   return names.join(' + ')
 }
 
@@ -219,11 +219,7 @@ function ZoneLink({ ctx, id }: { ctx: Context; id: Zone }) {
   const province = id == null ? undefined : ctx.centers.get(id)
   const name = zoneName(ctx.report.repo, id)
   return province ? (
-    <button
-      className="sky-location"
-      title={`Показать район №${id} на карте`}
-      onClick={() => ctx.report.go(province)}
-    >
+    <button className="sky-location" title={msg.showRegionOnMap(id!)} onClick={() => ctx.report.go(province)}>
       <MapPin size={13} />
       {name}
     </button>
@@ -244,7 +240,7 @@ function Stat({
 }) {
   const { repo, plot } = ctx.report
   return metric && repo.series.fields.includes(metric) ? (
-    <button className="sky-stat" title={`${hint} · Открыть график`} onClick={() => plot(metric)}>
+    <button className="sky-stat" title={msg.openMetricChart(hint)} onClick={() => plot(metric)}>
       {children}
       <ChartNoAxesCombined size={13} />
     </button>
@@ -265,42 +261,39 @@ function Summary({ ctx }: { ctx: Context }) {
       <section className="sky-instrument">
         <div className="sky-title">
           <Radar size={17} />
-          На задании
+          {msg.onMission}
           <small>
             {date(repo, data.frame)} · {s.stamp.date.slice(11, 16)}
           </small>
         </div>
         <div className="sky-values">
-          <Stat
-            ctx={ctx}
-            metric="mission_planes"
-            hint="Участвующие самолёты и их доля в задействованных крыльях"
-          >
-            <span>Самолёты</span>
+          <Stat ctx={ctx} metric="mission_planes" hint={msg.participatingAircraftAndTheirShareOf}>
+            <span>{msg.aircraft}</span>
             <strong>{fmt(a.effective_planes)}</strong>
             <small>
-              из {fmt(a.planes, 2)} · {pct(rate(a.effective_planes, a.planes))}
+              {msg.skyOf}
+              {fmt(a.planes, 2)} · {pct(rate(a.effective_planes, a.planes))}
             </small>
           </Stat>
-          <Stat ctx={ctx} metric="mission_wings" hint="Крылья с выполняемой задачей">
-            <span>Крылья</span>
+          <Stat ctx={ctx} metric="mission_wings" hint={msg.wingsOnActiveMissions}>
+            <span>{msg.wings}</span>
             <strong>{fmt(a.wings)}</strong>
             <small>
-              районов {fmt(new Set(data.missions.flatMap((m) => (m.region == null ? [] : [m.region]))).size)}
+              {msg.regions}
+              {fmt(new Set(data.missions.flatMap((m) => (m.region == null ? [] : [m.region]))).size)}
             </small>
           </Stat>
-          <Stat
-            ctx={ctx}
-            metric="mission_superiority"
-            hint="Сумма известных вкладов в превосходство, в очках. Внизу указано число крыльев с данными."
-          >
+          <Stat ctx={ctx} metric="mission_superiority" hint={msg.totalKnownAirSuperiorityPointsThe}>
             <span>
-              <span className="sky-wide">Превосходство</span>
-              <span className="sky-short">Вклад</span>
+              <span className="sky-wide">{msg.superiority}</span>
+              <span className="sky-short">{msg.contribution}</span>
             </span>
             <strong>{fmt(a.superiority, 2)}</strong>
             <small>
-              {fmt(a.superiority_wings)} из {fmt(a.wings)} кр.
+              {fmt(a.superiority_wings)}
+              {msg.of}
+              {fmt(a.wings)}
+              {msg.skyWings}
             </small>
           </Stat>
         </div>
@@ -308,28 +301,31 @@ function Summary({ ctx }: { ctx: Context }) {
       <section className="sky-instrument sky-period">
         <div className="sky-title">
           <Crosshair size={17} />
-          Потери<small>{period(repo, data.start, data.frame)}</small>
+          {msg.losses}
+          <small>{period(repo, data.start, data.frame)}</small>
         </div>
         {data.start === data.frame ? (
-          <p className="sky-empty">Выберите более раннее сохранение для начала периода.</p>
+          <p className="sky-empty">{msg.chooseAnEarlierSaveToStart}</p>
         ) : (
           <div className="sky-values">
-            <Stat
-              ctx={ctx}
-              metric="loss_plane"
-              hint="Все свои потери за период. Внизу указаны потери в воздушных боях."
-            >
-              <span>Свои</span>
+            <Stat ctx={ctx} metric="loss_plane" hint={msg.allFriendlyLossesDuringThePeriod}>
+              <span>{msg.friendly}</span>
               <strong className="sky-bad">{fmt(own.total)}</strong>
-              <small>в бою {fmt(own.air_combat)}</small>
+              <small>
+                {msg.inCombat}
+                {fmt(own.air_combat)}
+              </small>
             </Stat>
-            <Stat ctx={ctx} hint="Все засчитанные потери противника. Внизу указаны победы в воздушных боях.">
-              <span>Противник</span>
+            <Stat ctx={ctx} hint={msg.allCreditedEnemyLossesAirCombat}>
+              <span>{msg.enemy}</span>
               <strong>{fmt(enemy.total)}</strong>
-              <small>в бою {fmt(enemy.air_combat)}</small>
+              <small>
+                {msg.inCombat}
+                {fmt(enemy.air_combat)}
+              </small>
             </Stat>
             <Stat ctx={ctx} hint={exchangeHint}>
-              <span>Обмен в бою</span>
+              <span>{msg.combatRatio}</span>
               <strong className="sky-ratio">{fmt(exchange(data), 2)}</strong>
               <small>
                 {fmt(enemy.air_combat)} / {fmt(own.air_combat)}
@@ -353,12 +349,13 @@ function Gaps({ ctx }: { ctx: Context }) {
     <details className="sky-warning">
       <summary>
         <CircleAlert size={15} />
-        Итоги периода неполные · пропусков {fmt(data.gaps.length)}
+        {msg.periodTotalsIncompleteGaps}
+        {fmt(data.gaps.length)}
       </summary>
-      <p>Показаны только известные потери и урон. Нажмите на дату для перехода к сохранению.</p>
+      <p>{msg.onlyKnownLossesAndDamageAre}</p>
       {data.gaps.slice(0, limit).map((g, i) => (
         <div key={i}>
-          <button title={`Кадр №${g.frame}`} onClick={() => jump(g.frame)}>
+          <button title={msg.frame(g.frame)} onClick={() => jump(g.frame)}>
             {date(repo, g.frame)}
           </button>
           <span>
@@ -372,14 +369,16 @@ function Gaps({ ctx }: { ctx: Context }) {
           </span>
         </div>
       ))}
-      {limit < data.gaps.length && <button onClick={() => setLimit(limit + 30)}>Показать ещё</button>}
+      {limit < data.gaps.length && (
+        <button onClick={() => setLimit(limit + 30)}>{msg.libraryShowMore}</button>
+      )}
     </details>
   )
 }
 
 type SortValue = string | number | null
 type Sorters<T> = Record<string, (item: T) => SortValue>
-const collate = new Intl.Collator('ru', { numeric: true })
+const collate = new Intl.Collator(locale, { numeric: true })
 function sorted<T>(items: T[], get: (row: T) => SortValue, ascending: boolean) {
   return items.toSorted((a, b) => {
     const x = get(a),
@@ -394,7 +393,7 @@ function SearchBox({ value, change, label }: { value: string; change: (v: string
       <Search size={15} />
       <input value={value} aria-label={label} placeholder={label} onChange={(e) => change(e.target.value)} />
       {value && (
-        <button type="button" aria-label="Очистить поиск" onClick={() => change('')}>
+        <button type="button" aria-label={msg.clearSearch} onClick={() => change('')}>
           <X size={14} />
         </button>
       )}
@@ -416,12 +415,12 @@ function Sort({
 }) {
   return (
     <div className="sky-sort">
-      <select aria-label="Сортировать по" value={name} onChange={(e) => choose(e.target.value)}>
+      <select aria-label={msg.sortBy} value={name} onChange={(e) => choose(e.target.value)}>
         {names.map((n) => (
           <option key={n}>{n}</option>
         ))}
       </select>
-      <button title={asc ? 'По возрастанию · изменить' : 'По убыванию · изменить'} onClick={flip}>
+      <button title={asc ? msg.ascendingChange : msg.descendingChange} onClick={flip}>
         {asc ? <ArrowUpNarrowWide size={16} /> : <ArrowDownWideNarrow size={16} />}
       </button>
     </div>
@@ -437,17 +436,19 @@ function Pages({ children }: { children: ReactNode[] }) {
   const size = 24,
     count = children.length,
     start = Math.min(at, Math.floor((count - 1) / size) * size)
-  if (!count) return <p className="sky-empty">По этим условиям ничего не найдено.</p>
+  if (!count) return <p className="sky-empty">{msg.noMatchesForTheseFilters}</p>
   const pages = (top: boolean) =>
     count > size && (
       <div className="sky-pages" ref={top ? first : undefined}>
         <span>
-          {fmt(start + 1)}–{fmt(Math.min(count, start + size))} из {fmt(count)}
+          {fmt(start + 1)}–{fmt(Math.min(count, start + size))}
+          {msg.of}
+          {fmt(count)}
         </span>
-        <button title="Назад" disabled={!start} onClick={() => turn(start - size)}>
+        <button title={msg.back} disabled={!start} onClick={() => turn(start - size)}>
           <ChevronLeft size={16} />
         </button>
-        <button title="Далее" disabled={start + size >= count} onClick={() => turn(start + size)}>
+        <button title={msg.next} disabled={start + size >= count} onClick={() => turn(start + size)}>
           <ChevronRight size={16} />
         </button>
       </div>
@@ -499,15 +500,15 @@ function TaskList({ ctx, scope, filter }: { ctx: Context; scope: Scope; filter: 
   return (
     <>
       <div className="sky-caption">
-        <div className="sky-group" role="group" aria-label="Распределение сил">
+        <div className="sky-group" role="group" aria-label={msg.forceDistribution}>
           <button aria-pressed={byTask} onClick={() => setGroup('task')}>
-            По задачам
+            {msg.byMission}
           </button>
           <button aria-pressed={!byTask} onClick={() => setGroup('zone')}>
-            По районам
+            {msg.byRegion}
           </button>
         </div>
-        <span>Самолёты · участвуют / в крыльях</span>
+        <span>{msg.aircraftParticipatingInWings}</span>
       </div>
       <div className="sky-tasks">
         {list.slice(0, expanded ? list.length : 6).map(([token, a]) => (
@@ -515,7 +516,7 @@ function TaskList({ ctx, scope, filter }: { ctx: Context; scope: Scope; filter: 
             key={token}
             aria-pressed={scope[group] === token}
             onClick={() => filter({ ...scope, [group]: scope[group] === token ? '' : token })}
-            title={`Фильтр · вклад в превосходство ${fmt(a.superiority, 5)} · учтено крыльев ${fmt(a.superiority_wings)} из ${fmt(a.wings)}`}
+            title={msg.superiorityFilter(fmt(a.superiority, 5), fmt(a.superiority_wings), fmt(a.wings))}
           >
             {byTask ? (
               <Task repo={repo} token={token} />
@@ -527,7 +528,8 @@ function TaskList({ ctx, scope, filter }: { ctx: Context; scope: Scope; filter: 
             )}
             <span className="sky-totals">
               <span>
-                Крыльев <b>{fmt(a.wings)}</b>
+                {msg.skyWingsLabel}
+                <b>{fmt(a.wings)}</b>
               </span>
               <span>
                 <b>{fmt(a.effective_planes)}</b> / {fmt(a.planes, 2)}
@@ -548,7 +550,7 @@ function TaskList({ ctx, scope, filter }: { ctx: Context; scope: Scope; filter: 
       </div>
       {list.length > 6 && (
         <button className="sky-link sky-more" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-          {expanded ? 'Свернуть' : `Показать все · ${fmt(list.length)}`}
+          {expanded ? msg.collapse : msg.showAllCount(fmt(list.length))}
         </button>
       )}
     </>
@@ -560,10 +562,11 @@ function Participation({ row }: { row: Wing | Mission }) {
   return (
     <span
       className="sky-cell"
-      title={`Участвуют ${fmt(row.effective_planes)} из ${fmt(row.planes, 5)} · ${pct(share)}`}
+      title={msg.participationCount(fmt(row.effective_planes), fmt(row.planes, 5), pct(share))}
     >
       <small>
-        Участвуют<span className="sky-wide"> / всего</span>
+        {msg.participating}
+        <span className="sky-wide">{msg.skyTotal}</span>
       </small>
       <span className="sky-number">
         <b>{fmt(row.effective_planes)}</b> / {fmt(row.planes, 2)}
@@ -576,15 +579,18 @@ function Participation({ row }: { row: Wing | Mission }) {
 }
 function Superiority({ row }: { row: Wing | Mission }) {
   return (
-    <span className="sky-cell" title={`Известный вклад в превосходство · ${fmt(row.superiority, 5)}`}>
+    <span className="sky-cell" title={msg.knownSuperiority(fmt(row.superiority, 5))}>
       <small>
-        <span className="sky-wide">Превосходство</span>
-        <span className="sky-short">Вклад</span>
+        <span className="sky-wide">{msg.superiority}</span>
+        <span className="sky-short">{msg.contribution}</span>
       </small>
       <b>{fmt(row.superiority, 2)}</b>
       {'wings' in row && (
         <span className="sky-sub">
-          {fmt(row.superiority_wings)} из {fmt(row.wings)} кр.
+          {fmt(row.superiority_wings)}
+          {msg.of}
+          {fmt(row.wings)}
+          {msg.skyWings}
         </span>
       )}
     </span>
@@ -595,7 +601,7 @@ function WingRow({ ctx, wing: w }: { ctx: Context; wing: Wing }) {
   const flag = repo.flag(w.tag, s)
   const base = w.base_state && repo.stateCities[w.base_state]?.[0]
   const order = assignment(repo, w.mission)
-  const title = w.name || `Крыло №${w.name_order || w.unit}`
+  const title = w.name || msg.wingId(w.name_order || w.unit)
   return (
     <article className="sky-wing sky-row">
       <div className="sky-unit">
@@ -604,13 +610,13 @@ function WingRow({ ctx, wing: w }: { ctx: Context; wing: Wing }) {
             <button
               className="sky-country"
               onClick={() => select(w.tag)}
-              title={`Открыть досье · ${repo.name(w.tag, s)}`}
+              title={msg.openDossierFor(repo.name(w.tag, s))}
             >
               {flag && <img alt="" src={flag} />}
               {w.tag}
             </button>
           )}
-          <button className="sky-link" onClick={() => route('W', w.unit)} title={`Маршрут крыла №${w.unit}`}>
+          <button className="sky-link" onClick={() => route('W', w.unit)} title={msg.wingRoute(w.unit)}>
             {title}
           </button>
         </div>
@@ -619,14 +625,15 @@ function WingRow({ ctx, wing: w }: { ctx: Context; wing: Wing }) {
           {w.name || w.name_order ? ` · №${w.unit}` : null}
         </span>
         <div className="sky-sub">
-          База{' '}
+          {msg.skyBase}{' '}
           {w.carrier ? (
-            <button className="sky-link" title="Маршрут авианосца" onClick={() => route('S', w.carrier!)}>
-              авианосец №{w.carrier}
+            <button className="sky-link" title={msg.carrierRoute} onClick={() => route('S', w.carrier!)}>
+              {msg.carrier}
+              {w.carrier}
             </button>
           ) : w.base_state ? (
             base ? (
-              <button className="sky-link" title="Показать регион базирования" onClick={() => go(base)}>
+              <button className="sky-link" title={msg.showBaseState} onClick={() => go(base)}>
                 {repo.state(w.base_state)}
               </button>
             ) : (
@@ -640,31 +647,30 @@ function WingRow({ ctx, wing: w }: { ctx: Context; wing: Wing }) {
       <div className="sky-orders">
         <Task repo={repo} token={w.executing} />
         <ZoneLink ctx={ctx} id={w.region} />
-        <span className="sky-sub" title={`Маска приказа ${w.mission} · ${order}`}>
+        <span className="sky-sub" title={msg.orderMask(w.mission, order)}>
           {order === taskName(repo, w.executing)
-            ? `Приказ совпадает · код ${w.mission}`
+            ? msg.orderMatches(w.mission)
             : w.mission
-              ? `Приказ · ${order} (${w.mission})`
+              ? msg.orderDetails(order, w.mission)
               : order}
         </span>
       </div>
       <div className="sky-strength">
         <Participation row={w} />
-        <span className="sky-sub">Штат {fmt(w.capacity)}</span>
+        <span className="sky-sub">
+          {msg.skyRequired}
+          {fmt(w.capacity)}
+        </span>
       </div>
-      <span className="sky-cell" title={`Эффективность крыла · ${fmt(w.effectiveness, 5)}`}>
+      <span className="sky-cell" title={msg.wingEfficiency(fmt(w.effectiveness, 5))}>
         <small>
-          <span className="sky-wide">Эффективность</span>
-          <span className="sky-short">Эффект.</span>
+          <span className="sky-wide">{msg.efficiency}</span>
+          <span className="sky-short">{msg.skyEff}</span>
         </small>
         <b>{pct(w.effectiveness)}</b>
       </span>
       <Superiority row={w} />
-      <button
-        className="sky-icon"
-        title={`Маршрут крыла №${w.unit} на карте`}
-        onClick={() => route('W', w.unit)}
-      >
+      <button className="sky-icon" title={msg.wingRouteOnMap(w.unit)} onClick={() => route('W', w.unit)}>
         <Route size={17} />
       </button>
     </article>
@@ -682,7 +688,7 @@ function wingText(ctx: Context, w: Wing) {
       w.tag,
       repo.name(w.tag, s),
       w.base_state && repo.state(w.base_state),
-      w.carrier && `авианосец ${w.carrier}`,
+      w.carrier && msg.carrierName(w.carrier),
       w.region,
       zoneName(repo, w.region),
       w.executing,
@@ -714,7 +720,7 @@ function Operations({
   } = ctx
   const [query, setQuery] = useState('')
   const [tag, setTag] = useState('')
-  const [sort, setSort] = useState('Участвуют')
+  const [sort, setSort] = useState(msg.participating)
   const [asc, setAsc] = useState(false)
   const names = useMemo(() => (wings ? data.wings.map((w) => wingText(ctx, w)) : []), [data, wings, repo, s])
   const tags = [...new Set(data.wings.map((w) => w.tag))].sort()
@@ -741,43 +747,42 @@ function Operations({
       )
     : []
   const common: Sorters<Mission | Wing> = {
-    Участвуют: (m) => m.effective_planes,
-    Самолёты: (m) => m.planes,
-    Превосходство: (m) => m.superiority,
-    Район: (m) => zoneName(repo, m.region),
-    Задача: (m) => taskName(repo, m.executing),
+    [msg.participating]: (m) => m.effective_planes,
+    [msg.aircraft]: (m) => m.planes,
+    [msg.superiority]: (m) => m.superiority,
+    [msg.region]: (m) => zoneName(repo, m.region),
+    [msg.skyMission]: (m) => taskName(repo, m.executing),
   }
   const byTask: Sorters<Mission> = {
     ...common,
-    Крылья: (m) => m.wings,
-    'Доля участия': (m) => rate(m.effective_planes, m.planes),
+    [msg.wings]: (m) => m.wings,
+    [msg.participationRate]: (m) => rate(m.effective_planes, m.planes),
   }
   const byWing: Sorters<Wing> = {
     ...common,
-    Эффективность: (w) => w.effectiveness,
-    Название: (w) => w.name,
-    Тип: (w) => roleName(repo, w.role),
-    Страна: (w) => repo.name(w.tag, s),
-    Штат: (w) => w.capacity,
+    [msg.efficiency]: (w) => w.effectiveness,
+    [msg.name]: (w) => w.name,
+    [msg.type]: (w) => roleName(repo, w.role),
+    [msg.country]: (w) => repo.name(w.tag, s),
+    [msg.skyRequiredLabel]: (w) => w.capacity,
   }
   const list = wings ? units : ops
   const effective = list.every((m) => m.effective_planes != null)
     ? list.reduce((sum, m) => sum + (m.effective_planes ?? 0), 0)
     : null
   const filtered = !!(query || tag || scope.task || scope.zone)
-  if (!data.wings.length)
-    return <p className="sky-empty">В этом сохранении нет крыльев с выполняемой задачей.</p>
+  if (!data.wings.length) return <p className="sky-empty">{msg.noWingsOnActiveMissionsIn}</p>
   return (
     <section className="sky-section">
       {!wings && <TaskList ctx={ctx} scope={scope} filter={filter} />}
       <div className="sky-filters">
-        <SearchBox label={wings ? 'Крыло, тип, база' : 'Район или задача'} value={query} change={setQuery} />
+        <SearchBox label={wings ? msg.wingTypeBase : msg.regionOrMission} value={query} change={setQuery} />
         <select
-          aria-label="Район выполнения"
+          aria-label={msg.missionRegion}
           value={scope.zone}
           onChange={(e) => filter({ ...scope, zone: e.target.value })}
         >
-          <option value="">Все районы</option>
+          <option value="">{msg.allRegions}</option>
           {zones.map((id) => (
             <option key={String(id)} value={String(id)}>
               {zoneName(repo, id)}
@@ -786,11 +791,11 @@ function Operations({
         </select>
         {(wings || scope.task) && (
           <select
-            aria-label="Выполняемая задача"
+            aria-label={msg.activeMission}
             value={scope.task}
             onChange={(e) => filter({ ...scope, task: e.target.value })}
           >
-            <option value="">Все задачи</option>
+            <option value="">{msg.allMissions}</option>
             {[...new Set(data.missions.map((m) => m.executing))].map((t) => (
               <option key={t} value={t}>
                 {taskName(repo, t)}
@@ -799,8 +804,8 @@ function Operations({
           </select>
         )}
         {wings && tags.length > 1 && (
-          <select aria-label="Страна крыла" value={tag} onChange={(e) => setTag(e.target.value)}>
-            <option value="">Все страны</option>
+          <select aria-label={msg.wingCountry} value={tag} onChange={(e) => setTag(e.target.value)}>
+            <option value="">{msg.allCountries}</option>
             {tags.map((t) => (
               <option key={t} value={t}>
                 {repo.name(t, s)}
@@ -813,7 +818,7 @@ function Operations({
           name={sort}
           choose={(n) => {
             setSort(n)
-            setAsc(['Задача', 'Район', 'Страна', 'Тип', 'Название'].includes(n))
+            setAsc([msg.skyMission, msg.region, msg.country, msg.type, msg.name].includes(n))
           }}
           asc={asc}
           flip={() => setAsc(!asc)}
@@ -821,12 +826,15 @@ function Operations({
       </div>
       <div className="sky-caption">
         <span>
-          {wings ? 'Крыльев' : 'Операций'} <b>{fmt(list.length)}</b> · участвуют <b>{fmt(effective)}</b> из{' '}
+          {wings ? msg.skyWingsLabelText : msg.operations} <b>{fmt(list.length)}</b>
+          {msg.skyParticipating}
+          <b>{fmt(effective)}</b>
+          {msg.skyOfSuffix}{' '}
           {fmt(
             list.reduce((sum, m) => sum + m.planes, 0),
             2,
           )}{' '}
-          самолётов
+          {msg.skyAircraft}
         </span>
         {filtered && (
           <button
@@ -838,7 +846,7 @@ function Operations({
             }}
           >
             <X size={13} />
-            Сбросить фильтры
+            {msg.resetFilters}
           </button>
         )}
       </div>
@@ -857,7 +865,8 @@ function Operations({
                         className="sky-link sky-sub"
                         onClick={() => show('history', { zone: String(m.region), task: '' })}
                       >
-                        Итоги района <ChevronRight size={12} />
+                        {msg.regionTotals}
+                        <ChevronRight size={12} />
                       </button>
                     )}
                   </div>
@@ -865,17 +874,19 @@ function Operations({
                   <Participation row={m} />
                   <span className="sky-cell">
                     <small>
-                      Доля<span className="sky-wide"> участия</span>
+                      {msg.share}
+                      <span className="sky-wide">{msg.participation}</span>
                     </small>
                     <b>{pct(rate(m.effective_planes, m.planes))}</b>
                   </span>
                   <Superiority row={m} />
                   <button
                     className="sky-open"
-                    title="Показать авиакрылья этой операции"
+                    title={msg.showAirWingsInThisOperation}
                     onClick={() => show('wings', { task: m.executing, zone: String(m.region) })}
                   >
-                    Крыльев <b>{fmt(m.wings)}</b>
+                    {msg.skyWingsLabel}
+                    <b>{fmt(m.wings)}</b>
                     <ChevronRight size={14} />
                   </button>
                 </article>
@@ -883,12 +894,8 @@ function Operations({
         </Pages>
       </div>
       <p className="sky-note">
-        Учитываются крылья с выполняемой задачей.{' '}
-        {wings
-          ? 'Эффективность взята из сохранения для каждого крыла.'
-          : 'Доля участия равна отношению участвующих самолётов ко всем самолётам крыльев операции.'}{' '}
-        Вклад в превосходство показан в очках. Учитываются только крылья с данными. Прочерк означает
-        отсутствие данных.
+        {msg.includesWingsOnActiveMissions} {wings ? msg.efficiencyComesFromEachWingS : msg.participationHint}{' '}
+        {msg.airSuperiorityHint}
       </p>
     </section>
   )
@@ -919,7 +926,7 @@ function Pair({
       <Stat
         ctx={ctx}
         metric={leftMetric}
-        hint={`${damage ? 'Получено' : 'Свои потери'} · ${label} · ${number(left)}`}
+        hint={`${damage ? msg.taken : msg.ourLosses} · ${label} · ${number(left)}`}
       >
         {number(left)}
       </Stat>
@@ -937,7 +944,7 @@ function Pair({
       <Stat
         ctx={ctx}
         metric={rightMetric}
-        hint={`${damage ? 'Нанесено' : 'Потери противника'} · ${label} · ${number(right)}`}
+        hint={`${damage ? msg.dealt : msg.enemyLosses} · ${label} · ${number(right)}`}
       >
         {number(right)}
       </Stat>
@@ -949,10 +956,16 @@ function Causes({ ctx, score }: { ctx: Context; score: Score }) {
   const global = score === ctx.data
   return (
     <section className="sky-compare">
-      <h4>Причины потерь</h4>
+      <h4>{msg.causesOfLosses}</h4>
       <div className="sky-legend">
-        <span>Свои · {fmt(score.own.total)}</span>
-        <span>Противник · {fmt(score.enemy.total)}</span>
+        <span>
+          {msg.skyFriendly}
+          {fmt(score.own.total)}
+        </span>
+        <span>
+          {msg.skyEnemy}
+          {fmt(score.enemy.total)}
+        </span>
       </div>
       {causes.map(([key, label, own, enemy]) => (
         <Pair
@@ -974,10 +987,10 @@ function Results({ ctx, history }: { ctx: Context; history: History }) {
     <div className="sky-comparisons">
       <Causes ctx={ctx} score={history} />
       <section className="sky-compare">
-        <h4>Урон по целям</h4>
+        <h4>{msg.damageByTarget}</h4>
         <div className="sky-legend">
-          <span>Получено</span>
-          <span>Нанесено</span>
+          <span>{msg.taken}</span>
+          <span>{msg.dealt}</span>
         </div>
         {targets.map(([key, label]) => (
           <Pair
@@ -998,22 +1011,22 @@ function ScoreCells({ score }: { score: Score }) {
   return (
     <>
       <span className="sky-cell">
-        <small>Свои</small>
+        <small>{msg.friendly}</small>
         <b className="sky-bad">{fmt(score.own.total)}</b>
       </span>
       <span className="sky-cell">
-        <small>Противник</small>
+        <small>{msg.enemy}</small>
         <b className="sky-good">{fmt(score.enemy.total)}</b>
       </span>
       <span className="sky-cell">
-        <small>В бою</small>
+        <small>{msg.inBattle}</small>
         <span className="sky-number">
           <span className="sky-bad">{fmt(score.own.air_combat)}</span> /{' '}
           <span className="sky-good">{fmt(score.enemy.air_combat)}</span>
         </span>
       </span>
       <span className="sky-cell" title={exchangeHint}>
-        <small>Обмен</small>
+        <small>{msg.ratio}</small>
         <b>{fmt(exchange(score), 2)}</b>
       </span>
     </>
@@ -1025,18 +1038,18 @@ function RegionList({ ctx, show }: { ctx: Context; show: (view: Mode, scope: Sco
     report: { repo },
   } = ctx
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState('Свои потери')
+  const [sort, setSort] = useState(msg.ourLosses)
   const [asc, setAsc] = useState(false)
   const by: Sorters<Region> = {
-    'Свои потери': (r) => r.own.total,
-    'Потери врага': (r) => r.enemy.total,
-    'Победы в бою': (r) => r.enemy.air_combat,
-    'Обмен в бою': exchange,
-    Район: (r) => zoneName(repo, r.region),
+    [msg.ourLosses]: (r) => r.own.total,
+    [msg.skyEnemyLosses]: (r) => r.enemy.total,
+    [msg.combatVictories]: (r) => r.enemy.air_combat,
+    [msg.combatRatio]: exchange,
+    [msg.region]: (r) => zoneName(repo, r.region),
   }
   for (const [key, label] of targets) {
-    by[`${label} · нанесено`] = (r) => r.dealt[key]
-    by[`${label} · получено`] = (r) => r.taken[key]
+    by[msg.dealtByTarget(label)] = (r) => r.dealt[key]
+    by[msg.takenByTarget(label)] = (r) => r.taken[key]
   }
   const rows = data.regions.filter((r) =>
     norm(`${zoneName(repo, r.region)} ${r.region}`).includes(norm(query.trim())),
@@ -1044,17 +1057,20 @@ function RegionList({ ctx, show }: { ctx: Context; show: (view: Mode, scope: Sco
   return (
     <section className="sky-section">
       <div className="sky-caption">
-        <h3>По районам · {fmt(rows.length)}</h3>
-        <span>В бою · свои / противник</span>
+        <h3>
+          {msg.skyByRegion}
+          {fmt(rows.length)}
+        </h3>
+        <span>{msg.inCombatFriendlyEnemy}</span>
       </div>
       <div className="sky-filters">
-        <SearchBox value={query} change={setQuery} label="Название или номер района" />
+        <SearchBox value={query} change={setQuery} label={msg.regionNameOrNumber} />
         <Sort
           names={Object.keys(by)}
           name={sort}
           choose={(k) => {
             setSort(k)
-            setAsc(k === 'Район')
+            setAsc(k === msg.region)
           }}
           asc={asc}
           flip={() => setAsc(!asc)}
@@ -1084,7 +1100,8 @@ function RegionList({ ctx, show }: { ctx: Context; show: (view: Mode, scope: Sco
                     className="sky-link"
                     onClick={() => show('ops', { zone: String(r.region), task: '' })}
                   >
-                    Текущие операции <ChevronRight size={14} />
+                    {msg.currentOperations}
+                    <ChevronRight size={14} />
                   </button>
                 )}
               </div>
@@ -1110,45 +1127,36 @@ function Outcomes({
     report: { repo, code },
   } = ctx
   const area = data.regions.find((r) => String(r.region) === zone)
-  if (data.start === data.frame)
-    return (
-      <p className="sky-empty">
-        Для сравнения нужны два сохранения одной ветки. Доступны задачи и крылья на текущую дату.
-      </p>
-    )
+  if (data.start === data.frame) return <p className="sky-empty">{msg.comparisonRequiresTwoSavesFromThe}</p>
   if (!data.regions.length && !data.classes.length)
-    return <p className="sky-empty">За выбранный период нет записей о потерях и уроне.</p>
+    return <p className="sky-empty">{msg.noLossOrDamageEntriesFor}</p>
   return (
     <section className="sky-section">
       <div className="sky-caption">
-        <h3>{area ? <ZoneLink ctx={ctx} id={area.region} /> : 'Все районы'}</h3>
+        <h3>{area ? <ZoneLink ctx={ctx} id={area.region} /> : msg.allRegions}</h3>
         {area ? (
           <button className="sky-link" onClick={() => show('history', all)}>
             <X size={14} />
-            Все районы
+            {msg.allRegions}
           </button>
         ) : (
-          <span>{faction(code) ? 'По составу альянса на конец периода' : 'По данным выбранной страны'}</span>
+          <span>{faction(code) ? msg.basedOnFactionMembershipAtThe : msg.basedOnTheSelectedCountryS}</span>
         )}
       </div>
       <Results ctx={ctx} history={area || data} />
-      <p className="sky-note">
-        Период начинается сразу после первого выбранного сохранения и включает текущее. Воздушные победы
-        входят в строку «Воздушный бой». Игра засчитывает потери противника без разбивки по его странам. Урон
-        дан в игровых единицах, у каждой цели своя шкала. По этим значениям нельзя определить число
-        уничтоженных объектов.
-      </p>
+      <p className="sky-note">{msg.airPeriodHint}</p>
       {area ? (
         <button className="sky-link" onClick={() => show('ops', { zone, task: '' })}>
-          К операциям района <ChevronRight size={14} />
+          {msg.goToOperationsInRegion}
+          <ChevronRight size={14} />
         </button>
       ) : (
         <>
           {!!data.classes.length && (
             <section className="sky-section">
               <div className="sky-caption">
-                <h3>По классам самолётов</h3>
-                <span>В бою · свои / противник</span>
+                <h3>{msg.byAircraftClass}</h3>
+                <span>{msg.inCombatFriendlyEnemy}</span>
               </div>
               <div className="sky-list">
                 {sorted(data.classes, (c) => c.own.total, false).map((c) => (
@@ -1196,19 +1204,22 @@ function SkyContent({
       <Summary ctx={ctx} />
       {data.start > report.start && (
         <p className="sky-note">
-          Начало расчёта сдвинуто на первое сохранение этой ветки · {date(report.repo, data.start)}
+          {msg.calculationStartsAtTheFirstSave}
+          {date(report.repo, data.start)}
         </p>
       )}
       <Gaps ctx={ctx} />
-      <div className="sky-tabs" ref={tabs} role="group" aria-label="Раздел авиации">
+      <div className="sky-tabs" ref={tabs} role="group" aria-label={msg.airForceSection}>
         <button aria-pressed={view === 'ops'} onClick={() => show('ops', all)}>
-          Операции <b>{fmt(data.missions.length)}</b>
+          {msg.skyOperations}
+          <b>{fmt(data.missions.length)}</b>
         </button>
         <button aria-pressed={view === 'wings'} onClick={() => show('wings', all)}>
-          Авиакрылья <b>{fmt(data.wings.length)}</b>
+          {msg.skyAirWings}
+          <b>{fmt(data.wings.length)}</b>
         </button>
         <button aria-pressed={view === 'history'} onClick={() => show('history', all)}>
-          Потери и урон
+          {msg.lossesAndDamage}
         </button>
       </div>
       {view === 'history' ? (
@@ -1234,7 +1245,7 @@ function SkyPanel({ report }: { report: ReportProps }) {
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          setResult({ path, error: error instanceof Error ? error.message : 'Ошибка запроса' })
+          setResult({ path, error: error instanceof Error ? error.message : msg.requestError })
       })
     return () => controller.abort()
   }, [path, attempt])
@@ -1242,7 +1253,7 @@ function SkyPanel({ report }: { report: ReportProps }) {
     return (
       <p className="sky-empty" role="status">
         <Gauge size={17} />
-        Загрузка данных авиации…
+        {msg.loadingAirData}
       </p>
     )
   if (result.error)
@@ -1257,12 +1268,11 @@ function SkyPanel({ report }: { report: ReportProps }) {
           }}
         >
           <RotateCw size={14} />
-          Повторить
+          {msg.retry}
         </button>
       </div>
     )
-  if (!result.data?.available)
-    return <p className="sky-empty">В этом архиве нет данных о воздушных операциях.</p>
+  if (!result.data?.available) return <p className="sky-empty">{msg.thisArchiveHasNoAirOperations}</p>
   return <SkyContent key={path} ctx={{ report, data: result.data, centers }} mode={mode} choose={choose} />
 }
 export function Sky(report: ReportProps) {

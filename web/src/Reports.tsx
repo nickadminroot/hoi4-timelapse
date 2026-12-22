@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import {
   ArrowLeft,
@@ -28,14 +29,18 @@ import { Sky } from './Sky'
 import './reports.css'
 
 const tabs: Record<Tab, [string, typeof Warehouse, ComponentType<ReportProps>]> = {
-  overview: ['Обзор', ChartNoAxesCombined, ({ code }) => <Dashboard place="report" codes={[code]} />],
-  units: ['Состав', Users, Companies],
-  sky: ['Авиация', Plane, Sky],
-  economy: ['Экономика', Factory, Economy],
-  stock: ['Склады', Warehouse, Stock],
-  losses: ['Потери', HeartCrack, Attrition],
-  battles: ['Бои', Swords, Battles],
-  bureau: ['Страна', FlagIcon, Bureau],
+  overview: [
+    msg.mapLayersOverview,
+    ChartNoAxesCombined,
+    ({ code }) => <Dashboard place="report" codes={[code]} />,
+  ],
+  units: [msg.unitRoster, Users, Companies],
+  sky: [msg.airForce, Plane, Sky],
+  economy: [msg.bureauEconomy, Factory, Economy],
+  stock: [msg.stockpiles, Warehouse, Stock],
+  losses: [msg.losses, HeartCrack, Attrition],
+  battles: [msg.battles, Swords, Battles],
+  bureau: [msg.country, FlagIcon, Bureau],
 }
 function Since({ p }: { p: Player }) {
   const frames = p.repo.meta.frames,
@@ -48,12 +53,12 @@ function Since({ p }: { p: Player }) {
   return (
     <div className="periods row">
       <CalendarRange size={16} />
-      <span>С</span>
+      <span>{msg.periodFrom}</span>
       <label className="row">
         {dateLabel(frames[p.since - 1].date, 'short')}
         <ChevronDown size={14} />
         <select
-          aria-label="Начало периода"
+          aria-label={msg.startOfPeriod}
           value={p.since}
           onChange={(e) => {
             p.since = Number(e.target.value)
@@ -67,12 +72,15 @@ function Since({ p }: { p: Player }) {
           ))}
         </select>
       </label>
-      <span>по {dateLabel(p.date, 'short')}</span>
+      <span>
+        {msg.reportsTo}
+        {dateLabel(p.date, 'short')}
+      </span>
       <div className="period-actions row">
-        <button onClick={() => quick(7)}>7 дн.</button>
-        <button onClick={() => quick(30)}>30 дн.</button>
-        <button onClick={() => quick(90)}>90 дн.</button>
-        <button onClick={() => quick(Infinity)}>Всё</button>
+        <button onClick={() => quick(7)}>{msg.reportsPeriod7D}</button>
+        <button onClick={() => quick(30)}>{msg.period30D}</button>
+        <button onClick={() => quick(90)}>{msg.period90D}</button>
+        <button onClick={() => quick(Infinity)}>{msg.reportsAll}</button>
       </div>
     </div>
   )
@@ -83,12 +91,12 @@ function Countries({ p, code, pick }: { p: Player; code: string; pick: (k: strin
   const members = faction(code) ? rows.filter((k) => p.s.data.nations[k]?.[0] === code) : []
   return (
     <aside className="r-countries">
-      <Field q={q} set={set} hint="Страна или альянс" />
+      <Field q={q} set={set} hint={msg.countryOrFaction} />
       <div className="r-list">
         {[
-          ['Альянсы', rows.filter(faction)],
-          ['В альянсе', members],
-          ['Страны', rows.filter((k) => !faction(k) && !members.includes(k))],
+          [msg.factions, rows.filter(faction)],
+          [msg.inFaction, members],
+          [msg.countries, rows.filter((k) => !faction(k) && !members.includes(k))],
         ].map(
           ([name, list]) =>
             !!list.length && (
@@ -105,7 +113,7 @@ function Countries({ p, code, pick }: { p: Player; code: string; pick: (k: strin
               </div>
             ),
         )}
-        {!rows.length && <p className="muted">Нет совпадений</p>}
+        {!rows.length && <p className="muted">{msg.noMatches}</p>}
       </div>
     </aside>
   )
@@ -141,7 +149,7 @@ export function Reports() {
     province: area ? sel.id : undefined,
     go: (id, i) => {
       if (!r.prov[id]) {
-        p.message('Нет координат провинции №' + id)
+        p.message(msg.noCoordinatesForProvince + id)
         return
       }
       if (i) p.jump(i)
@@ -159,23 +167,18 @@ export function Reports() {
         <div className="r-top">
           <div className="row between r-heading">
             <div className="row">
-              <Button
-                tip="Вернуться к карте"
-                icon={ArrowLeft}
-                className="box"
-                onClick={() => p.open('map')}
-              />
+              <Button tip={msg.backToMap} icon={ArrowLeft} className="box" onClick={() => p.open('map')} />
               <div>
                 <div className="eyebrow">
                   {front
-                    ? 'Фронт ' + sel.track
+                    ? msg.front + sel.track
                     : area
-                      ? 'Провинция №' + sel.id
+                      ? msg.reportsProvince + sel.id
                       : local
-                        ? 'Гарнизон'
+                        ? msg.boardGarrison
                         : faction(code)
-                          ? 'Альянс'
-                          : 'Страна · ' + code}
+                          ? msg.faction
+                          : msg.reportsCountry + code}
                 </div>
                 <h2 className="ellipsis">
                   {local ? p.title() : <Actor p={p} code={code} compact={false} dim={31} />}
@@ -183,11 +186,11 @@ export function Reports() {
               </div>
             </div>
             <div className="row r-tools">
-              <SelectActor label="Сменить страну" onSelect={pick} />
+              <SelectActor label={msg.changeCountry} onSelect={pick} />
               {!area && (
-                <Button tip="Показать график" icon={ChartNoAxesCombined} onClick={() => p.plot('soldiers')} />
+                <Button tip={msg.showChart} icon={ChartNoAxesCombined} onClick={() => p.plot('soldiers')} />
               )}
-              <Button tip="Найти на карте" icon={Crosshair} onClick={() => p.select(sel, true)} />
+              <Button tip={msg.findOnMap} icon={Crosshair} onClick={() => p.select(sel, true)} />
             </div>
           </div>
           {local && (
@@ -211,12 +214,13 @@ export function Reports() {
               {sel.kind === 'garrison' && <Actor p={p} code={code} />}
               {!area && (
                 <span className="muted">
-                  {front ? 'На фронте' : 'Вне фронта'} · {fmt(r.radius)} км
+                  {front ? msg.atTheFront : msg.offFront} · {fmt(r.radius)}
+                  {msg.km}
                 </span>
               )}
               {!!codes[0] && (
                 <button className="action quiet" onClick={() => pick(code || codes[0])}>
-                  {faction(code) ? 'Весь альянс' : 'Вся страна'} <ChevronRight size={14} />
+                  {faction(code) ? msg.entireFaction : msg.entireCountry} <ChevronRight size={14} />
                 </button>
               )}
             </div>
@@ -250,12 +254,15 @@ export function Reports() {
                   {dateLabel(p.date)} · {p.date.slice(11)}
                 </span>
               )}
-              <span className="mono">Сейв {p.i + 1}</span>
+              <span className="mono">
+                {msg.reportsSave}
+                {p.i + 1}
+              </span>
             </div>
             {front && !p.front ? (
               <First track={sel.track} p={p} />
             ) : !local && !r.series.values[code]?.[p.i] ? (
-              <p className="muted">В этом сейве нет данных по выбранной стороне.</p>
+              <p className="muted">{msg.noDataForTheSelectedSide}</p>
             ) : (
               <Body {...props} />
             )}

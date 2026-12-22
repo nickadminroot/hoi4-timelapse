@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
@@ -34,10 +35,10 @@ import type { Sign } from './symbols'
 import './board.css'
 
 const tabNames = [
-  ['detail', 'Сводка'],
-  ['fronts', 'Фронты'],
-  ['actors', 'Страны'],
-  ['garrisons', 'Гарнизоны'],
+  ['detail', msg.overview],
+  ['fronts', msg.fronts],
+  ['actors', msg.countries],
+  ['garrisons', msg.garrisons],
 ] as const
 const tools: Record<string, Sign> = {
   soldiers: 'soldier',
@@ -73,20 +74,23 @@ export function First({ p, track, children }: { p: Player; track: number; childr
   const t = p.repo.series.fronts[track],
     a = t?.points[0]?.[0],
     b = t?.points.at(-1)?.[0]
-  if (!a || !b) return <p>Фронт не найден</p>
+  if (!a || !b) return <p>{msg.frontNotFound}</p>
   const date = (i: number) => dateLabel(p.repo.meta.frames[i - 1].date, 'short')
   return (
     <div className="note-frame">
-      <b>{p.i < a - 1 ? 'Фронт ещё не сформирован' : 'Фронт не наблюдается на этой дате'}</b>
+      <b>{p.i < a - 1 ? msg.frontHasYetToForm : msg.frontAbsentOnThisDate}</b>
       <p>
-        Период наблюдения с {date(a)} по {date(b)}
+        {msg.observedFrom}
+        {date(a)}
+        {msg.to}
+        {date(b)}
       </p>
       <div className="row">
         <button className="action" onClick={() => p.jump(a)}>
-          К началу
+          {msg.goToStart}
         </button>
         <button className="action quiet" onClick={() => p.jump(b)}>
-          К последнему сейву
+          {msg.goToLastSave}
         </button>
       </div>
       {children}
@@ -104,7 +108,7 @@ function Title({ p, sub, text, extra }: { p: Player; sub: ReactNode; text: React
         {extra}
         <Button
           className="point"
-          tip="Показать на карте"
+          tip={msg.showOnMap}
           icon={LocateFixed}
           onClick={() => {
             p.follow = false
@@ -129,7 +133,7 @@ function FrontReadout({ p, f, field }: { p: Player; f: Front; field: string }) {
           {current(f.a)}
         </b>
         <span>
-          {field === 'front_losses' && 'Всего · '}
+          {field === 'front_losses' && msg.total}
           {dateLabel(p.repo.date(p.m.clock), 'short')}
         </span>
         <b className="num" style={{ color: colors[f.b] }}>
@@ -152,7 +156,7 @@ function FrontReadout({ p, f, field }: { p: Player; f: Front; field: string }) {
               <b className="num" style={{ color: colors[f.a] }}>
                 {value(f.a)}
               </b>
-              <span>{i ? 'Оценка без отчёта' : 'По отчётам'}</span>
+              <span>{i ? msg.estimatedWithoutReports : msg.reported}</span>
               <b className="num" style={{ color: colors[f.b] }}>
                 {value(f.b)}
               </b>
@@ -181,7 +185,7 @@ function LossCurves({ p, track }: { p: Player; track: number }) {
           }
           return (
             <div className="b-curve" key={key}>
-              <button onClick={open} aria-label={'Развернуть · ' + curveTitles[i]} title={hint}>
+              <button onClick={open} aria-label={msg.expand + curveTitles[i]} title={hint}>
                 {curveTitles[i]}
                 <Maximize2 size={11} />
               </button>
@@ -209,7 +213,7 @@ function LossCurves({ p, track }: { p: Player; track: number }) {
       </div>
       <div className="b-dates row between">
         <span>{dateLabel(p.repo.date(range.a), 'short')}</span>
-        <span>IC · оценка потерь</span>
+        <span>{msg.icEstimatedLosses}</span>
         <span>{dateLabel(p.repo.date(p.m.clock), 'short')}</span>
       </div>
     </>
@@ -250,7 +254,7 @@ function MiniChart({ p }: { p: Player }) {
           <ChevronDown size={13} />
           <select
             value={field}
-            aria-label="Показатель на графике"
+            aria-label={msg.chartMetric}
             onChange={(e) => {
               p.mini = e.target.value
               p.emit()
@@ -268,7 +272,7 @@ function MiniChart({ p }: { p: Player }) {
           </select>
         </div>
         <ChartScaleControl slot="detail" compact />
-        {!multi && <Button icon={Maximize2} size={14} tip="Развернуть график" onClick={expand} />}
+        {!multi && <Button icon={Maximize2} size={14} tip={msg.expandChart} onClick={expand} />}
       </div>
       {multi ? (
         <LossCurves p={p} track={track} />
@@ -292,7 +296,7 @@ function Focus({
   p,
   code,
   tab = 'units',
-  children = 'Состав войск',
+  children = msg.forces,
 }: {
   p: Player
   code?: string
@@ -323,7 +327,11 @@ function frontValue(p: Player, f: Front, code: string, field: string, value: num
   return frontNumber(field, value, (p.repo.value(p.m, code, 'estimated_losses', f.track) || 0) > 0)
 }
 function describe(p: Player, field: string) {
-  return `${chartLabel(field)}. ${origin(field, p.subject())}${inverse(field) ? ' Полоса в пользу меньших потерь.' : ''} Нажмите для графика.`
+  return msg.plotHint(
+    chartLabel(field),
+    origin(field, p.subject()),
+    inverse(field) ? msg.theBarFavoursLowerLosses : '',
+  )
 }
 function Ratio({
   p,
@@ -367,21 +375,22 @@ function Joined({ p, f }: { p: Player; f: Front }) {
     <details className="b-fold">
       <summary className="row">
         <ChevronRight size={15} />
-        Участки линии<span>{f.sections.length}</span>
+        {msg.frontSections}
+        <span>{f.sections.length}</span>
       </summary>
       {f.sections.map(({ kind, area, gap, joined, side, edge }, i) => {
         const pt = f.edges.find((e) => e[0] === edge),
           pr = pt && p.repo.prov[pt[side === f.b ? 2 : 1]],
           name =
             kind === 'ring'
-              ? 'Котёл'
+              ? msg.pocket
               : kind === 'salient'
-                ? 'Прижатый участок'
+                ? msg.pinnedSector
                 : kind === 'lake'
-                  ? 'Разрыв у озера'
+                  ? msg.lakeGap
                   : kind === 'third'
-                    ? 'Стык с третьей стороной'
-                    : 'Разрыв у побережья'
+                    ? msg.thirdPartyBorder
+                    : msg.coastalGap
         return (
           <button
             className="b-part"
@@ -404,9 +413,9 @@ function Joined({ p, f }: { p: Player; f: Front }) {
             </b>
             <small>
               {pr ? p.repo.state(pr[3]) + ' · ' : ''}
-              {joined ? 'включён' : 'отдельно'}
-              {area > 0 ? ` · ${fmt(area)} км²` : ''}
-              {gap != null ? ` · ${fmt(gap, 1)} км` : ''}
+              {joined ? msg.included : msg.separate}
+              {area > 0 ? msg.areaValue(fmt(area)) : ''}
+              {gap != null ? msg.distanceValue(fmt(gap, 1)) : ''}
             </small>
           </button>
         )
@@ -415,17 +424,17 @@ function Joined({ p, f }: { p: Player; f: Front }) {
   )
 }
 const techNames: Record<string, string> = {
-  field_guns: 'Буксируемые',
-  field_spg: 'САУ',
-  field_rockets: 'Реактивные',
-  field_anti_tank: 'ПТО',
-  field_anti_air: 'ПВО',
-  field_infantry: 'Оружие пехоты',
-  field_support: 'Доп. оснащение',
-  field_mechanized: 'БТР',
-  tac_bombers: 'Тактические',
-  nav_bombers: 'Морские',
-  strat_bombers: 'Стратегические',
+  field_guns: msg.towed,
+  field_spg: msg.spArtillery,
+  field_rockets: msg.rocket,
+  field_anti_tank: msg.at,
+  field_anti_air: msg.aa,
+  field_infantry: msg.infantryWeapons,
+  field_support: msg.supportEquipment,
+  field_mechanized: msg.apcs,
+  tac_bombers: msg.tactical,
+  nav_bombers: msg.naval,
+  strat_bombers: msg.strategic,
 }
 function Composition({ p, f, colors }: { p: Player; f: Front; colors: string[] }) {
   const r = p.repo
@@ -441,7 +450,7 @@ function Composition({ p, f, colors }: { p: Player; f: Front; colors: string[] }
             className="b-gear"
             key={key}
             aria-pressed={p.mini === key}
-            title={`${label(key)} · на графике`}
+            title={msg.onChart(label(key))}
             onClick={() => {
               p.mini = key
               p.emit()
@@ -466,9 +475,9 @@ function Composition({ p, f, colors }: { p: Player; f: Front; colors: string[] }
       })
       .filter(Boolean)
   const groups = [
-    ['Танки', ['light_tanks', 'medium_tanks', 'heavy_tanks', 'other_tanks']],
+    [msg.tanks, ['light_tanks', 'medium_tanks', 'heavy_tanks', 'other_tanks']],
     [
-      'Орудия и установки',
+      msg.gunsAndLaunchers,
       [
         'field_guns',
         'field_spg',
@@ -479,14 +488,14 @@ function Composition({ p, f, colors }: { p: Player; f: Front; colors: string[] }
         'field_tank_aa',
       ],
     ],
-    ['Снабжение', ['field_infantry', 'field_support', 'field_motorized', 'field_mechanized']],
-    ['Самолёты по ролям', ['fighters', 'cas', 'tac_bombers', 'nav_bombers', 'strat_bombers', 'other_planes']],
+    [msg.supply, ['field_infantry', 'field_support', 'field_motorized', 'field_mechanized']],
+    [msg.aircraftByRole, ['fighters', 'cas', 'tac_bombers', 'nav_bombers', 'strat_bombers', 'other_planes']],
   ] as [string, string[]][]
   return (
     <details className="b-fold">
       <summary className="row">
         <ChevronRight size={15} />
-        Вооружение по типам
+        {msg.weaponsByType}
       </summary>
       {groups.map(([name, keys]) => {
         const list = rows(keys)
@@ -499,9 +508,7 @@ function Composition({ p, f, colors }: { p: Player; f: Front; colors: string[] }
           )
         )
       })}
-      <small className="subtext">
-        Нажмите на строку для графика выше. Двойной щелчок раскроет сравнение.
-      </small>
+      <small className="subtext">{msg.plotRowHint}</small>
     </details>
   )
 }
@@ -528,14 +535,19 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
         sub={
           <>
             <Swords size={14} />
-            Фронт {f.track} <i /> <span>{fmt(r.value(p.m, f.a, 'length', f.track))} км</span>
+            {msg.front}
+            {f.track} <i />{' '}
+            <span>
+              {fmt(r.value(p.m, f.a, 'length', f.track))}
+              {msg.km}
+            </span>
           </>
         }
         text={p.title()}
         extra={
           <Button
             className="point"
-            tip="Настроить показатели фронта"
+            tip={msg.configureFrontMetrics}
             icon={SlidersHorizontal}
             lit={settings}
             aria-expanded={settings}
@@ -549,7 +561,7 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
           <div key={c} className="b-side">
             <button
               className="b-side-name row"
-              title={`Сводка · ${r.name(c, p.s)}`}
+              title={msg.overviewFor(r.name(c, p.s))}
               onClick={() => p.show(c)}
             >
               <i className="square" />
@@ -584,7 +596,7 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
         <div className="row between">
           <b style={{ color: colors[0] }}>{share != null ? fmt(share * 100, 1) + '%' : '—'}</b>
           <span>
-            {inverse(primary) ? 'Меньше потерь · ' : ''}
+            {inverse(primary) ? msg.lowerLosses : ''}
             {chartLabel(primary)}
           </span>
           <b style={{ color: colors[1] }}>{share != null ? fmt((1 - share) * 100, 1) + '%' : '—'}</b>
@@ -598,13 +610,14 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
         </div>
       )}
       <MiniChart p={p} />
-      <Focus p={p}>Состав и техника</Focus>
+      <Focus p={p}>{msg.forcesAndEquipment}</Focus>
       <Composition p={p} f={f} colors={colors} />
       <Joined p={p} f={f} />
       <details className="b-fold">
         <summary className="row">
           <ChevronRight size={15} />
-          Участники<span>{list[0].length + list[1].length}</span>
+          {msg.participants}
+          <span>{list[0].length + list[1].length}</span>
         </summary>
         {codes.map((c, i) => (
           <div className="b-contingent" key={c}>
@@ -623,7 +636,9 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
       </details>
       <button className="b-radius row" onClick={() => p.popup('settings')}>
         <ShieldHalf size={14} />
-        Дивизии до {fmt(r.radius)} км · авиация по базам
+        {msg.divisionsWithin}
+        {fmt(r.radius)}
+        {msg.kmAircraftByBase}
         <ChevronRight size={13} />
       </button>
     </>
@@ -648,7 +663,7 @@ function Boxes({
           <button
             key={k}
             onClick={() => (act ? act(k) : p.plot(k))}
-            title={act ? label(k) + ' · к составу' : label(k) + ' · график'}
+            title={act ? label(k) + msg.composition : label(k) + msg.chart}
           >
             <span>
               {tools[k] && <Unit type={tools[k]} size={15} />}
@@ -675,9 +690,15 @@ function Nation({ p, code }: { p: Player; code: string }) {
         p={p}
         sub={
           <>
-            {all ? 'Альянс' : code}
+            {all ? msg.faction : code}
             <i />
-            {all ? `Стран · ${members.length}` : n ? (n[1] ? 'Воюет' : 'Вне войны') : 'Нет в сейве'}
+            {all
+              ? msg.boardCountries(members.length)
+              : n
+                ? n[1]
+                  ? msg.atWar
+                  : msg.atPeace
+                : msg.absentFromSave}
           </>
         }
         text={
@@ -696,7 +717,7 @@ function Nation({ p, code }: { p: Player; code: string }) {
       <div className="row b-reports">
         <button className="action" onClick={() => p.report('overview')}>
           <BookOpen size={15} />
-          Досье
+          {msg.dossier}
         </button>
         <button
           className="action quiet"
@@ -710,14 +731,14 @@ function Nation({ p, code }: { p: Player; code: string }) {
           }
         >
           <ChartNoAxesCombined size={15} />
-          Сравнить
+          {msg.compare}
         </button>
       </div>
       <Dashboard place="board" codes={[code]} />
       <Boxes p={p} list={quick.slice(0, 6)} />
       {all && (
         <div className="b-contingent">
-          <div className="eyebrow">Участники · бойцы</div>
+          <div className="eyebrow">{msg.membersTroops}</div>
           {members.map((k) => (
             <button key={k} className="row between" onClick={() => p.show(k)}>
               <Actor code={k} p={p} />
@@ -729,19 +750,20 @@ function Nation({ p, code }: { p: Player; code: string }) {
       <div className="b-block">
         <button className="row eyebrow" onClick={() => p.report('economy')}>
           <Factory size={14} />
-          Экономика <ChevronRight size={13} />
+          {msg.economy}
+          <ChevronRight size={13} />
         </button>
         <Boxes p={p} list={['military', 'mil_ic', 'dockyards', 'naval_ic', 'civilian', 'civ_after_trade']} />
       </div>
       <div className="b-block">
         <button className="row eyebrow" onClick={() => p.report('losses')}>
-          Наблюдаемые потери
+          {msg.observedLosses}
           <ChevronRight size={13} />
         </button>
         <Boxes p={p} list={['observed_casualties', 'loss_plane', 'ships_lost', 'convoys_lost']} />
       </div>
       <Focus p={p} tab={all ? 'economy' : 'bureau'}>
-        Подробное досье
+        {msg.fullDossier}
       </Focus>
     </>
   )
@@ -762,7 +784,7 @@ function Garrison({ p }: { p: Player }) {
         sub={
           <>
             <ShieldHalf size={14} />
-            Гарнизон
+            {msg.boardGarrison}
           </>
         }
         text={p.title()}
@@ -772,7 +794,9 @@ function Garrison({ p }: { p: Player }) {
         <ChevronRight size={14} />
       </button>
       <p className="subtext">
-        Дивизии без доступной линии в пределах {fmt(r.radius)} км. Авиация и корабли не включены.
+        {msg.divisionsWithNoEligibleFrontWithin}
+        {fmt(r.radius)}
+        {msg.kmAircraftAndShipsAreExcluded}
       </p>
       <Boxes
         p={p}
@@ -784,7 +808,7 @@ function Garrison({ p }: { p: Player }) {
         <>
           <Focus p={p} />
           <div className="b-contingent">
-            <div className="eyebrow">Дислокация · личный состав</div>
+            <div className="eyebrow">{msg.deploymentManpower}</div>
             {units.map(([id, tag, , , , v], i) => (
               <button
                 className="row"
@@ -793,14 +817,14 @@ function Garrison({ p }: { p: Player }) {
                 onClick={() => p.select({ kind: 'province', id }, true)}
               >
                 <Flag p={p} code={tag} />
-                <span className="ellipsis">{id ? r.city(id) + ' #' + id : 'В пути'}</span>
+                <span className="ellipsis">{id ? r.city(id) + ' #' + id : msg.inTransit}</span>
                 <b className="num">{fmt(v)}</b>
               </button>
             ))}
           </div>
         </>
       ) : (
-        <div className="note-frame">На этой дате в районе нет гарнизона выбранной стороны.</div>
+        <div className="note-frame">{msg.thisSideHasNoGarrisonIn}</div>
       )}
     </>
   )
@@ -825,14 +849,20 @@ function Province({ p, id }: { p: Player; id: number }) {
         sub={
           <>
             <CircleDot size={13} />
-            Провинция {id} <i />
+            {msg.boardProvince}
+            {id} <i />
             {terrain}
           </>
         }
         text={r.labels.cities[id] || (area && r.state(pr[3])) || zone || terrain}
       />
       <div className="subtext row">
-        {[r.labels.cities[id] && area && r.state(pr[3]), zone, !!vp && vp + ' ПО', pr[6] ? 'Непроходимо' : '']
+        {[
+          r.labels.cities[id] && area && r.state(pr[3]),
+          zone,
+          !!vp && vp + msg.vp,
+          pr[6] ? msg.impassable : '',
+        ]
           .filter(Boolean)
           .join(' · ')}
       </div>
@@ -840,7 +870,7 @@ function Province({ p, id }: { p: Player; id: number }) {
         (c, i) =>
           c && (
             <button className="row between b-occupy" key={c} onClick={() => p.show(c)}>
-              <span>{i ? 'Владелец' : 'Контроль'}</span>
+              <span>{i ? msg.owner : msg.control}</span>
               <Actor code={c} p={p} />
             </button>
           ),
@@ -860,16 +890,19 @@ function Province({ p, id }: { p: Player; id: number }) {
       <div className="b-reports row">
         <button className="action" onClick={reports}>
           <BookOpen size={15} />
-          Состав
+          {msg.boardComposition}
         </button>
         <button className="action quiet" onClick={() => p.report('battles')}>
           <Swords size={14} />
-          Бои
+          {msg.battles}
         </button>
       </div>
       {units.length > 0 && (
         <div className="b-contingent">
-          <div className="eyebrow">Части на сейве №{p.i + 1}</div>
+          <div className="eyebrow">
+            {msg.unitsInSave}
+            {p.i + 1}
+          </div>
           {units.map((u, i) => {
             const f = s.data.fronts.find((f) => f.id === u[3]),
               land = u[4] > 0
@@ -888,9 +921,9 @@ function Province({ p, id }: { p: Player; id: number }) {
                   </b>
                 </div>
                 <small>
-                  {f ? `Фронт №${f.track}` : land ? 'Гарнизон' : u[9] ? 'Авиабаза' : 'Флот'}
-                  {land && u[13] > 0 ? ` · ${fmt(u[13])} км` : ''}
-                  {land ? ` · ${fmt(u[5])} чел.` : ''}
+                  {f ? msg.frontNumber(f.track) : land ? msg.boardGarrison : u[9] ? msg.airBase : msg.navy}
+                  {land && u[13] > 0 ? msg.distanceValue(fmt(u[13])) : ''}
+                  {land ? msg.troopCount(fmt(u[5])) : ''}
                 </small>
               </button>
             )
@@ -899,9 +932,12 @@ function Province({ p, id }: { p: Player; id: number }) {
       )}
       {area && (
         <div className="b-block">
-          <div className="eyebrow">Регион · {r.state(pr[3])}</div>
+          <div className="eyebrow">
+            {msg.state}
+            {r.state(pr[3])}
+          </div>
           <div className="b-areas">
-            {['Фабрики', 'Заводы', 'Верфи'].map((k, i) => (
+            {[msg.civilianFactories, msg.militaryFactories, msg.dockyards].map((k, i) => (
               <div key={k}>
                 {k}
                 <b className="num">{area[i + 3]}</b>
@@ -920,10 +956,11 @@ function Detail({ p }: { p: Player }) {
       <FrontCard p={p} f={p.front} />
     ) : (
       <>
-        <Title p={p} sub="Линия соприкосновения" text={p.title()} />
+        <Title p={p} sub={msg.frontLine} text={p.title()} />
         <First p={p} track={k.track} />
         <button className="action" onClick={() => p.boardTo('fronts')}>
-          Фронты на эту дату <ArrowRight size={14} />
+          {msg.frontsOnThisDate}
+          <ArrowRight size={14} />
         </button>
         <MiniChart p={p} />
       </>
@@ -966,19 +1003,16 @@ function Roster({ p, type }: { p: Player; type: BoardType }) {
   const codes = actors(r, p.m, true)
     .filter((c) => filter(name(c)))
     .sort((a, b) => (r.value(p.m, b, k) ?? -Infinity) - (r.value(p.m, a, k) ?? -Infinity))
-  const no = <div className="note-frame">На эту дату совпадений нет.</div>
+  const no = <div className="note-frame">{msg.noMatchesOnThisDate}</div>
   return (
     <div className="roster">
-      <Field
-        q={q}
-        set={set}
-        hint={type === 'actors' ? 'Страна, альянс или тег' : 'Поиск по сторонам и регионам'}
-      />
+      <Field q={q} set={set} hint={type === 'actors' ? msg.countryFactionOrTag : msg.searchSidesAndRegions} />
       {type === 'fronts' ? (
         <>
           <div className="row eyebrow">
             <Swords size={15} />
-            Фронты · {fronts.length}
+            {msg.boardFronts}
+            {fronts.length}
           </div>
           {fronts.map((f) => (
             <FrontEntry
@@ -993,7 +1027,10 @@ function Roster({ p, type }: { p: Player; type: BoardType }) {
       ) : type === 'garrisons' ? (
         <>
           <button className="row b-radius" onClick={() => p.popup('settings')}>
-            Вне радиуса {fmt(r.radius)} км и без фронта <ChevronsUpDown size={14} />
+            {msg.beyond}
+            {fmt(r.radius)}
+            {msg.kmOrWithoutAFront}
+            <ChevronsUpDown size={14} />
           </button>
           {groups.map((g) => (
             <button
@@ -1007,7 +1044,10 @@ function Roster({ p, type }: { p: Player; type: BoardType }) {
                 <b className="num">{fmt(g.n.soldiers)}</b>
               </div>
               <small>
-                {r.name(g.code, p.s)} · {g.n.divisions} див. · {fmt(g.n.tanks)} танк.
+                {r.name(g.code, p.s)} · {g.n.divisions}
+                {msg.div}
+                {fmt(g.n.tanks)}
+                {msg.boardTanks}
               </small>
             </button>
           ))}
@@ -1017,7 +1057,7 @@ function Roster({ p, type }: { p: Player; type: BoardType }) {
         <>
           <div className="row between b-order">
             <Users size={16} />
-            <select aria-label="Сортировка по показателю" value={k} onChange={(e) => sort(e.target.value)}>
+            <select aria-label={msg.sortByMetric} value={k} onChange={(e) => sort(e.target.value)}>
               {quick.map((x) => (
                 <option key={x} value={x}>
                   {label(x)}
@@ -1027,7 +1067,7 @@ function Roster({ p, type }: { p: Player; type: BoardType }) {
             <Button
               icon={ChartNoAxesCombined}
               size={16}
-              tip="Сравнить лидеров"
+              tip={msg.compareLeaders}
               onClick={() =>
                 p.plot(k, { kind: 'world', codes: codes.filter((c) => !faction(c)).slice(0, 5) })
               }
@@ -1041,7 +1081,7 @@ function Roster({ p, type }: { p: Player; type: BoardType }) {
                 <div key={String(coal)} className="b-contingent">
                   <div className="row eyebrow">
                     <CountryFlag size={14} />
-                    {coal ? 'Альянсы' : 'Страны'} · {rows.length}
+                    {coal ? msg.factions : msg.countries} · {rows.length}
                   </div>
                   {rows.map((c) => (
                     <button key={c} className="row between" onClick={() => p.show(c, true)}>
@@ -1072,7 +1112,7 @@ export function Board() {
           </button>
         ))}
         <Button
-          tip="Скрыть сводку (I)"
+          tip={msg.hideOverviewI}
           icon={ChevronsRight}
           size={16}
           onClick={() => {

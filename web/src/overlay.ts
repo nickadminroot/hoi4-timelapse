@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { episodeLabels } from './episodeLabels'
 import { drawRivers } from './rivers'
 import { abbreviated, clamp, empty, equipment, fmt, lerp, mixTotals } from './data'
@@ -13,7 +14,8 @@ export type RoutePoint = { frame: number; province: number; tag: string }
 export type Path = { kind: string; points: RoutePoint[]; first: number; last: number; name: string }
 const font = '"Manrope Variable", sans-serif',
   digits = '"Roboto Condensed Variable", sans-serif'
-const printedInk = (repo: Replay, code: string, s: Snapshot) => hex(tint(pigment(repo, code, s), 0x111416, 0.51))
+const printedInk = (repo: Replay, code: string, s: Snapshot) =>
+  hex(tint(pigment(repo, code, s), 0x111416, 0.51))
 const icons = Object.fromEntries(Object.entries(signs).map(([k, v]) => [k, new Path2D(v)])) as Record<
   Sign,
   Path2D
@@ -313,8 +315,8 @@ export function atProvince(m: Moment, id: number, filter = '') {
 }
 const shortSide = (s: string) =>
   s
-    .replace('Восточноазиатская сфера сопроцветания', 'Сфера сопроцветания')
-    .replace('Объединенный китайский фронт', 'Китайский фронт')
+    .replace(msg.greaterEastAsianCoProsperitySphere, msg.coProsperitySphere)
+    .replace(msg.chineseUnitedFront, msg.chineseFront)
 const label = (s: string) => (s.length > 24 ? s.slice(0, 22) + '…' : s)
 function trim(n: number) {
   return Math.round(n) > 9999 ? abbreviated(Math.round(n)) : fmt(n)
@@ -605,7 +607,14 @@ export class Overlay {
       }
     }
   }
-  plaque(s: Snapshot, m: Mark, caption: string, main: StatLine, detail: StatLine | undefined, selected: boolean) {
+  plaque(
+    s: Snapshot,
+    m: Mark,
+    caption: string,
+    main: StatLine,
+    detail: StatLine | undefined,
+    selected: boolean,
+  ) {
     const { x, y, w, h } = m,
       c = this.ctx,
       ink = color(this.repo, m.tag!, s),

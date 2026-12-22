@@ -1,12 +1,16 @@
 """Миниатюрная вымышленная игра. Установка HOI4 для тестов не нужна."""
 
+import gzip
 import json
 import sqlite3
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from replay.localize import localize
+from replay.core import store
+from replay.library import Campaign
+from replay.localize import localize, translated_labels
+from replay.rules import rules
 
 _SCHEMA = Path(__file__).resolve().parents[2] / "parser" / "schema.sql"
 
@@ -110,6 +114,54 @@ class LocalizationTest(unittest.TestCase):
             custom_template = { name = "alliance" nested = { name = direct } }
         """,
         )
+
+    def test_language_and_mod_order_are_independent_of_saved_data(self):
+        _write(
+            self.game,
+            "localisation/en_l_english.yml",
+            'l_english:\n AAA: "North"\nalliance: "League"',
+        )
+        _write(
+            self.mod,
+            "localisation/mod_l_english.yml",
+            'l_english:\n AAA: "Northern Union"',
+        )
+        original = localize(self.db, self.game, [self.mod])
+        translated = translated_labels(self.db, self.game, [self.mod], "en", original)
+        self.assertEqual(translated["countries"]["AAA"], "Northern Union")
+        self.assertEqual(original["countries"]["AAA"], "Север")
+        self.assertEqual(translated["countries"]["D04"], "Юг")
+        self.assertEqual(translated["factions"]["custom_template"], "League")
+        self.assertEqual(translated["vp"], original["vp"])
+        self.assertEqual(translated["zone"], original["zone"])
+
+    def test_older_campaign_freezes_matching_names_only(self):
+        (self.game / "map").mkdir()
+        file = "localisation/en_l_english.yml"
+        _write(self.game, file, 'l_english:\n AAA: "North"')
+        folder = self.game.parent / "archive"
+        folder.mkdir()
+        with sqlite3.connect(folder / "campaign.sqlite") as db:
+            self.db.backup(db)
+        db.close()
+        store(folder / "labels.gz", localize(self.db, self.game, []))
+        campaign = Campaign(
+            folder,
+            {
+                "game": str(self.game),
+                "source": str(folder),
+                "fingerprint": rules(self.game, [])["fingerprint"],
+            },
+        )
+        original = campaign.labels("ru")
+        _write(self.game, file, 'l_english:\n AAA: "Changed"')
+        self.assertEqual(campaign.labels("en"), original)
+        self.assertEqual(campaign.labels("../outside"), original)
+        _write(self.game, file, 'l_english:\n AAA: "North"')
+        self.assertNotEqual(campaign.labels("en"), original)
+        _write(self.game, file, 'l_english:\n AAA: "Changed again"')
+        with gzip.open(campaign.labels("en")) as stream:
+            self.assertEqual(json.load(stream)["countries"]["AAA"], "North")
 
     def test_names(self):
         self.db.row_factory = sqlite3.Row

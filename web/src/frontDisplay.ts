@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import type { Series } from './data'
 import { counterSign } from './frontStats'
 import { display, frontFields, label, metric } from './metrics'
@@ -55,42 +56,42 @@ export function frontGroups(keys: string[]) {
 }
 
 const titles: Record<string, string> = {
-  field_artillery: 'Орудия',
-  fill: 'По штату',
-  soft_attack: 'Против пехоты',
-  hard_attack: 'Против бронецелей',
-  air_attack: 'Атака ПВО',
-  combat_width: 'Ширина фронта',
-  mobile_share: 'Подвижные части',
-  line_battalions: 'Батальоны',
-  mobile_battalions: 'Подв. батальоны',
-  unit_fuel: 'Запас топлива',
-  fuel_demand: 'Топливо / сутки',
-  supply_demand: 'Снабжение',
-  air_power: 'Прев. в воздухе',
-  planes_lost: 'Потери самолётов · 7 дн.',
-  loss_per_battle: 'Потери за бой',
-  reported_losses: 'По отчётам',
-  estimated_losses: 'Без отчёта',
-  front_losses: 'Потери людей',
-  week_casualties: 'Потери людей · 7 дн.',
-  week_ground_ic: 'Потери техники · IC · 7 дн.',
-  week_air_ic: 'Потери авиации · IC · 7 дн.',
-  week_total_ic: 'Всего · IC · 7 дн.',
-  org_damage: 'Урон по орг. · 7 дн.',
-  str_damage: 'Урон по прочн. · 7 дн.',
-  air_org_damage: 'Авиация по орг. · 7 дн.',
-  air_str_damage: 'Авиация по прочн. · 7 дн.',
-  field_anti_tank: 'Орудия ПТО',
-  field_anti_air: 'Зенитки',
-  field_infantry: 'Оружие пехоты',
-  field_support: 'Доп. оснащение',
-  field_guns: 'Букс. орудия',
-  field_rockets: 'Реакт. артиллерия',
-  field_spg: 'САУ',
-  tac_bombers: 'Тактич. бомб.',
-  strat_bombers: 'Страт. бомб.',
-  nav_bombers: 'Морские бомб.',
+  field_artillery: msg.companiesGuns,
+  fill: msg.frontDisplayRequired,
+  soft_attack: msg.frontDisplaySoftAttack,
+  hard_attack: msg.frontDisplayHardAttack,
+  air_attack: msg.frontDisplayAirAttack,
+  combat_width: msg.combatWidth,
+  mobile_share: msg.mobileUnits,
+  line_battalions: msg.battalions,
+  mobile_battalions: msg.mobileBattalions,
+  unit_fuel: msg.fuelStock,
+  fuel_demand: msg.fuelDay,
+  supply_demand: msg.supply,
+  air_power: msg.frontDisplayAirSuperiority,
+  planes_lost: msg.aircraftLost7D,
+  loss_per_battle: msg.lossesPerBattle,
+  reported_losses: msg.reported,
+  estimated_losses: msg.unreported,
+  front_losses: msg.dashboardCasualties,
+  week_casualties: msg.frontDisplayCasualties7D,
+  week_ground_ic: msg.equipmentLostIc7D,
+  week_air_ic: msg.aircraftLostIc7D,
+  week_total_ic: msg.totalIc7D,
+  org_damage: msg.orgDamage7D,
+  str_damage: msg.strDamage7D,
+  air_org_damage: msg.airOrgDamage7D,
+  air_str_damage: msg.airStrDamage7D,
+  field_anti_tank: msg.atGuns,
+  field_anti_air: msg.aaGuns,
+  field_infantry: msg.infantryWeapons,
+  field_support: msg.supportEquipment,
+  field_guns: msg.towedGuns,
+  field_rockets: msg.frontDisplayRocketArtillery,
+  field_spg: msg.spArtillery,
+  tac_bombers: msg.tacBombers,
+  strat_bombers: msg.stratBombers,
+  nav_bombers: msg.navalBombers,
 }
 const icons: Record<string, Sign> = {
   organisation: 'gauge',
@@ -122,7 +123,7 @@ export const inverse = (k: string) =>
   k.endsWith('_losses') || k === 'planes_lost' || k === 'loss_per_battle' || k === weekPeople || lostCost(k)
 export const rowSign = (k: string): Sign => icons[k] || counterSign(k) || (inverse(k) ? 'lost' : 'battle')
 export const rowLabel = (k: string) => (inverse(k) ? '↓ ' : '') + (titles[k] || label(k))
-export const chartLabel = (k: string) => label(k) + (k.endsWith('_damage') ? ' · 7 суток' : '')
+export const chartLabel = (k: string) => label(k) + (k.endsWith('_damage') ? msg.period7Days : '')
 export const calculated = (k: string) =>
   [
     'soft_attack',

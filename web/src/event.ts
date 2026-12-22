@@ -1,23 +1,24 @@
+import { msg } from './i18n'
 import type { Occurrence } from './data'
 import { short } from './common'
 import type { Player } from './player'
 export const eventTypes: Record<string, string> = {
-  pocket_siege: 'Котёл',
-  naval_battle: 'Морское сражение',
-  camp_change: 'Смена лагеря',
-  faction_join: 'Вступление в альянс',
-  faction_leave: 'Выход из альянса',
-  war_start: 'Начало боевых действий',
-  war_end: 'Прекращение боевых действий',
-  capital_lost: 'Потеря столичного региона',
-  capital_return: 'Возвращение столицы',
-  capital_control: 'Смена контроля над столицей',
-  capital_move: 'Перенос столицы',
-  territory_gain: 'Переход территорий',
-  territory_return: 'Возврат территорий',
-  front_open: 'Новый фронт',
-  front_close: 'Закрытие фронта',
-  front_peak: 'Пик численности на фронте',
+  pocket_siege: msg.pocket,
+  naval_battle: msg.eventNavalBattle,
+  camp_change: msg.campSwitch,
+  faction_join: msg.joinedFaction,
+  faction_leave: msg.leftFaction,
+  war_start: msg.hostilitiesBegan,
+  war_end: msg.hostilitiesEnded,
+  capital_lost: msg.capitalStateLost,
+  capital_return: msg.capitalRetaken,
+  capital_control: msg.capitalChangedHands,
+  capital_move: msg.capitalRelocated,
+  territory_gain: msg.territoryChangedHands,
+  territory_return: msg.territoryRetaken,
+  front_open: msg.newFront,
+  front_close: msg.frontClosed,
+  front_peak: msg.peakFrontStrength,
 }
 export function eventName(p: Player, e: Occurrence) {
   const name = (k: string) => short(p.repo.name(k))

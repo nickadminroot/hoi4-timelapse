@@ -1,9 +1,11 @@
-"""Русские подписи для одной кампании из её установки HOI4 и модов."""
+"""Подписи для одной кампании из её установки HOI4 и модов."""
 
 import re
 import sqlite3
 from collections import defaultdict
 from pathlib import Path
+
+LANGUAGES = {"ru": "russian", "en": "english"}
 
 # В history/states и шаблонах фракций важна вложенность. Например, изменения
 # в блоке 1939.1.1 не являются начальными значениями. Повторы ключей допустимы.
@@ -59,14 +61,16 @@ _REF = re.compile(r"\$([\w.\-]+)(?:\|[^$]*)?\$")
 
 
 class _Names:
-    def __init__(self, roots):
+    def __init__(self, roots, language):
+        self.language = language
+        header = "l_" + LANGUAGES[language]
         self.raw = {}
         self.overrides = set()
         for path in _files(roots, "localisation", "**/*.yml"):
-            if "_l_" in path.stem and not path.stem.endswith("_l_russian"):
+            if "_l_" in path.stem and not path.stem.endswith("_" + header):
                 continue
             text = path.read_text(encoding="utf-8-sig", errors="replace")
-            if not re.search(r"(?m)^\s*l_russian\s*:", text):
+            if not re.search(rf"(?m)^\s*{header}\s*:", text):
                 continue
             entries = dict(_LINE.findall(text))
             self.raw.update(entries)
@@ -155,12 +159,21 @@ def _factions(db, roots, names):
 # Историческая партия. В ваниле общий ключ у CHI, PRC, MAN и RNG имеет
 # одинаковое значение. Для коротких форм используем другие ключи самой игры.
 _HISTORICAL = {
-    "SOV": "SOV_THE_USSR_NAME_COMMUNIST",
-    "PRC": "PRC_communism_RU_Acc",
+    "SOV": "SOV_communism",
+    "PRC": "PRC_communism",
     "MAN": "MAN_JAP_fascism_autonomy_puppet",
     "SAU": "SAU_neutrality",
     "SPR_republican_spain": "SPR_communism",
-    "SPR_anarchist_spain": "SPR_anarchist_spain_neutrality_adj",
+    "SPR_anarchist_spain": "SPR_anarchist_spain_neutrality",
+}
+_HISTORICAL_BY_LANGUAGE = {
+    "ru": {
+        **_HISTORICAL,
+        "SOV": "SOV_THE_USSR_NAME_COMMUNIST",
+        "PRC": "PRC_communism_RU_Acc",
+        "SPR_anarchist_spain": "SPR_anarchist_spain_neutrality_adj",
+    },
+    "en": {**_HISTORICAL, "USA": "USA_democratic", "ENG": "ENG_democratic"},
 }
 
 
@@ -169,14 +182,16 @@ def _country(names, tag):
         return ""
     if tag not in names.overrides:
         if (
-            tag == "USA"
+            names.language == "ru"
+            and tag == "USA"
             and "USA_democratic" not in names.overrides
             and (long := names("USA_democratic"))
         ):
             words = long.split()
             if len(words) == 3 and all(w[0].isupper() for w in words):
                 return "".join(w[0] for w in words)
-        if name := names(_HISTORICAL.get(tag)):
+        keys = _HISTORICAL_BY_LANGUAGE.get(names.language, _HISTORICAL)
+        if name := names(keys.get(tag)):
             return name
     return names(
         tag,
@@ -304,7 +319,9 @@ def _ruleset(db, roots, names):
             if not isinstance(number, str) or not number.isdigit():
                 continue
             name = region.get("name")
-            regions[number] = names(name, "STRATEGICREGION_" + number) or name or number
+            label = names(name, "STRATEGICREGION_" + number)
+            if label or names.language == "ru":
+                regions[number] = label or name or number
             for province in region.get("provinces", []):
                 if province.isdigit():
                     zone[province] = int(number)
@@ -341,7 +358,9 @@ def _ruleset(db, roots, names):
     return {"terms": terms, "regions": regions, "zone": zone}
 
 
-def localize(db: sqlite3.Connection, game: Path, mods: list[Path]) -> dict:
+def localize(
+    db: sqlite3.Connection, game: Path, mods: list[Path], language: str = "ru"
+) -> dict:
     """Собрать JSON-словари один раз при открытии архива, без записи в БД.
 
     Каталоги модов идут в порядке загрузки. countries индексируется по тегу,
@@ -351,7 +370,7 @@ def localize(db: sqlite3.Connection, game: Path, mods: list[Path]) -> dict:
     переводы опускаются, клиент может показать исходный ключ.
     """
     roots = [game, *mods]
-    names = _Names(roots)
+    names = _Names(roots, language)
     states, cities, vp = _map(db, roots, names)
     return {
         "countries": _countries(db, names, states),
@@ -362,3 +381,20 @@ def localize(db: sqlite3.Connection, game: Path, mods: list[Path]) -> dict:
         "equipment": _equipment(db, names),
         **_ruleset(db, roots, names),
     }
+
+
+def translated_labels(db, game, mods, language, original):
+    """Fill gaps from the import, retaining its victory points and region assignments."""
+    translated = localize(db, game, mods, language)
+    result = dict(original)
+    for field in (
+        "countries",
+        "states",
+        "cities",
+        "factions",
+        "equipment",
+        "terms",
+        "regions",
+    ):
+        result[field] = original.get(field, {}) | translated[field]
+    return result

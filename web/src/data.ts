@@ -1,3 +1,5 @@
+import { diagnostic } from './i18n/diagnostics'
+import { msg, language, locale } from './i18n'
 import { campAt, groupFrame, groupReplay, type CampPlan } from './camps'
 import { addFrontLosses, CountryLosses, costKey, weekPeople, type LossData } from './losses'
 
@@ -241,6 +243,7 @@ export type Atlas = {
   leaders?: Dict<[frame: number, tag: string][]>
 }
 export type Labels = {
+  fallback?: boolean
   countries: Dict<string>
   states: Dict<string>
   cities: Dict<string>
@@ -352,7 +355,7 @@ export async function request<T>(path: string, signal?: AbortSignal, body?: unkn
   })
   if (!res.ok) {
     const e = await res.json().catch(() => null)
-    throw Error(e?.error || `Ошибка ${res.status}`)
+    throw Error(e?.error ? diagnostic(e.error) : msg.httpError(res.status))
   }
   return res.json()
 }
@@ -370,7 +373,7 @@ export function saveParams(params: Record<string, string | number | undefined>) 
   for (const [key, v] of Object.entries(params))
     if (v === undefined || v === '') p.delete(key)
     else p.set(key, String(v))
-  history.replaceState(null, '', `#${p.toString()}`)
+  history.replaceState(history.state, '', `#${p.toString()}`)
 }
 export function frameAt(c: Campaign) {
   const hash = urlParams()
@@ -388,8 +391,7 @@ export function parseRaster(buf: ArrayBuffer) {
 export type Raster = ReturnType<typeof parseRaster>
 // Calendar in the save is fixed at 365 days. Never use JS leap years or a local timezone.
 const months = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-export const monthNames =
-  'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
+export const monthNames = msg.months
 export const pad = (n: number) => String(n).padStart(2, '0')
 export function parts(date: string) {
   const [y, m, d, h] = date.split(/[- :]/).map(Number)
@@ -410,15 +412,17 @@ export function addHours(date: string, dt: number) {
   }
   return `${y}-${pad(m)}-${pad(d)} ${pad(h)}:00`
 }
-export function dateLabel(date: string, form: 'full' | 'short' | 'mini' | 'numbers' = 'full') {
+export function dateLabel(date: string, form: 'full' | 'short' | 'mini' | 'numbers' | 'month' = 'full') {
   const { y, m, d } = parts(date)
-  const mo = monthNames[m - 1] || ''
-  if (form === 'numbers') return `${pad(d)}.${pad(m)}.${y}`
-  return `${d} ${form === 'full' ? mo : mo.slice(0, 3)}${form === 'mini' ? '' : ' ' + y}`
+  if (form === 'numbers') return msg.numericDate(pad(d), pad(m), y)
+  const name = (form === 'full' ? monthNames : msg.shortMonths)[m - 1] || ''
+  if (form === 'month') return msg.monthYear(name, y)
+  if (form === 'mini') return msg.dayMonth(d, name)
+  return msg.calendarDate(d, name, y)
 }
-export const numFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0, useGrouping: 'always' })
+export const numFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0, useGrouping: 'always' })
 const decFmt = [0, 1, 2, 3, 4, 5].map(
-  (maximumFractionDigits) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits, useGrouping: 'always' }),
+  (maximumFractionDigits) => new Intl.NumberFormat(locale, { maximumFractionDigits, useGrouping: 'always' }),
 )
 export function fmt(n?: number | null, places = 0) {
   return n == null || !Number.isFinite(n) ? '—' : decFmt[places].format(n || 0).replaceAll('\u00a0', '\u202f')
@@ -427,19 +431,23 @@ export function compact(n?: number | null, places = 1) {
   if (n == null) return '—'
   const v = Math.abs(n)
   return v >= 1e9
-    ? `${fmt(n / 1e9, places)} млрд`
+    ? msg.billions(fmt(n / 1e9, places))
     : v >= 1e6
-      ? `${fmt(n / 1e6, places)} млн`
+      ? msg.millions(fmt(n / 1e6, places))
       : v >= 1e4
-        ? `${fmt(n / 1e3, places)} тыс.`
+        ? msg.thousands(fmt(n / 1e3, places))
         : fmt(n)
 }
 export const abbreviated = (n: number) =>
-  Math.abs(n) >= 1e6 ? `${fmt(n / 1e6, 2)}М` : Math.abs(n) >= 10000 ? `${fmt(n / 1e3, 1)}к` : fmt(n)
+  Math.abs(n) >= 1e6
+    ? msg.shortMillions(fmt(n / 1e6, 2))
+    : Math.abs(n) >= 10000
+      ? msg.shortThousands(fmt(n / 1e3, 1))
+      : fmt(n)
 export const signed = (n: number, places = 0) => (n > 0 ? '+' : '') + fmt(n, places)
 export const keyText = (key: string) =>
   key?.replaceAll('_', ' ').replace(/^./u, (c) => c.toUpperCase()) || '—'
-export const norm = (s: string) => s.toLocaleLowerCase().replaceAll('ё', 'е')
+export const norm = (s: string) => s.toLocaleLowerCase(locale).replaceAll('ё', 'е')
 export const matches = (s: string, q: string) => norm(s).includes(norm(q.trim()))
 export const faction = (tag: string) => tag?.startsWith('F:')
 export function runTime(frames: Stamp[]) {
@@ -630,10 +638,10 @@ export class Replay {
   }
   zone(id: number) {
     return id === 0
-      ? 'В пути и без позиции'
+      ? msg.inTransitOrPositionUnknown
       : id < 0
         ? this.state(-id)
-        : this.labels.regions?.[id] || `Район №${id}`
+        : this.labels.regions?.[id] || msg.regionId(id)
   }
   // Reuse the interval index when the user changes the cutoff. This is
   // intentionally independent of decoded map frames and the animation loop.
@@ -656,7 +664,7 @@ export class Replay {
         }
       } else {
         for (let i = from; i < to; i++) {
-          const code = this.plan ? campAt(this.plan, side, i + 1) ?? v[2] : side
+          const code = this.plan ? (campAt(this.plan, side, i + 1) ?? v[2]) : side
           const key = garrisonKey(code, district)
           let g = this.#groups.get(key)
           if (!g) {
@@ -722,7 +730,7 @@ export class Replay {
     const get = <T>(k: string) => request<T>(api(c, k), signal)
     const raw = async () => {
       const res = await fetch(api(c, 'raster'), { signal })
-      if (!res.ok) throw Error('Не удалось прочитать карту')
+      if (!res.ok) throw Error(msg.couldNotReadMap)
       return parseRaster(await res.arrayBuffer())
     }
     const replay = new Replay(
@@ -731,7 +739,7 @@ export class Replay {
         // Older imports can acquire new journal entries without changing the save data.
         get<Meta>(`meta?events=${c.events}`),
         get<Atlas>('atlas?palette=2'),
-        get<Labels>('labels'),
+        get<Labels>(language === 'ru' ? 'labels' : `labels?lang=${language}`),
         get<Series>('series?combat=2'),
         raw(),
         get<Flags>('flags'),
@@ -816,7 +824,7 @@ export class Replay {
     return this.labels.cities[id] || this.labels.states[this.prov[id]?.[3]] || `#${id}`
   }
   state(id: number) {
-    return this.labels.states[id] || `Регион ${id}`
+    return this.labels.states[id] || msg.stateId(id)
   }
   term(k: string) {
     return this.labels.terms?.[k] || this.labels.equipment[k] || keyText(k)
@@ -878,7 +886,7 @@ export class Replay {
       pair.includes('faction_template_comintern') &&
       f.length > 250
     )
-      return 'Восточный фронт'
+      return msg.easternFront
     const states = new Map<number, number>()
     for (const [, a, b] of f.edges)
       for (const p of [a, b]) {
@@ -889,6 +897,6 @@ export class Replay {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 2)
       .map(([id]) => this.state(id))
-    return names.join(' · ') || `Фронт №${f.track}`
+    return names.join(' · ') || msg.frontNumber(f.track)
   }
 }

@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useLayoutEffect, useRef } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { clamp } from './data'
@@ -7,8 +8,8 @@ import { defaultDays, type ChartScale } from './chartWindow'
 
 const presets = [7, 30, 90, defaultDays, 365]
 const modes = [
-  ['relative', 'Относительный', 'Масштаб по значениям за выбранный период'],
-  ['absolute', 'Абсолютный', 'От начала партии до текущей даты, шкала от нуля'],
+  ['relative', msg.relative, msg.fitValuesWithinTheSelectedPeriod],
+  ['absolute', msg.absolute, msg.fromCampaignStartToTheCurrent],
 ] as const
 
 type Props = { slot: keyof Player['scales']; compact?: boolean }
@@ -19,8 +20,8 @@ export function ChartScaleControl({ slot, compact }: Props) {
   const flyout = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const active = mode === 'relative'
-  const summary = active ? `${days} дн.` : 'С начала'
-  const title = `Масштаб графика · ${active ? 'Относительный' : 'Абсолютный'} · ${summary}`
+  const summary = active ? msg.chartDays(days) : msg.fromStart
+  const title = msg.chartScaleTitle(active ? msg.relative : msg.absolute, summary)
   function apply(mode: ChartScale['mode'], n = days) {
     p.setScale(slot, { mode, days: n })
     close()
@@ -48,7 +49,7 @@ export function ChartScaleControl({ slot, compact }: Props) {
     }
   }, [panel])
   const buttons = (
-    <div className="switcher" role="group" aria-label="Режим графика">
+    <div className="switcher" role="group" aria-label={msg.chartMode}>
       {modes.map(([key, name, hint]) => (
         <button key={key} title={hint} aria-pressed={mode === key} onClick={() => apply(key)}>
           {name}
@@ -73,10 +74,11 @@ export function ChartScaleControl({ slot, compact }: Props) {
         <div className="scale-menu flyout" popover="manual" ref={flyout}>
           {compact && buttons}
           <div className="scale-description">{modes[active ? 0 : 1][2]}</div>
-          <div className="scale-presets" role="group" aria-label="Период в днях">
+          <div className="scale-presets" role="group" aria-label={msg.periodInDays}>
             {presets.map((n) => (
               <button key={n} aria-pressed={active && days === n} onClick={() => apply('relative', n)}>
-                {n} дн.
+                {n}
+                {msg.d}
               </button>
             ))}
           </div>
@@ -88,18 +90,18 @@ export function ChartScaleControl({ slot, compact }: Props) {
             }}
           >
             <label className="row">
-              Свой период
+              {msg.customPeriod}
               <input
                 name="days"
                 type="number"
                 min={1}
                 required
                 defaultValue={days}
-                aria-label="Дней на графике"
+                aria-label={msg.daysOnChart}
               />
-              дн.
+              {msg.chartScaleControlD}
             </label>
-            <button title="Применить период" aria-label="Применить период">
+            <button title={msg.applyPeriod} aria-label={msg.applyPeriod}>
               <Check size={16} />
             </button>
           </form>

@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Anchor,
@@ -31,14 +32,14 @@ import { site, present, location, outcome, results, starts } from './episodes'
 import './journal.css'
 
 const kinds = {
-  pocket: ['Котлы', Crosshair, '#ff9d84'],
-  naval: ['Морские бои', Anchor, '#8ad6ff'],
-  war: ['Войны', Swords, '#ff858a'],
-  front: ['Фронты', Flag, '#ffbf78'],
-  capital: ['Столицы', Crown, '#dfabff'],
-  territory: ['Территории', Map, '#68c2ff'],
-  faction: ['Альянсы', Handshake, '#57e4c8'],
-  mark: ['Закладки', Bookmark, '#ffe17a'],
+  pocket: [msg.pockets, Crosshair, '#ff9d84'],
+  naval: [msg.navalBattles, Anchor, '#8ad6ff'],
+  war: [msg.wars, Swords, '#ff858a'],
+  front: [msg.fronts, Flag, '#ffbf78'],
+  capital: [msg.capitals, Crown, '#dfabff'],
+  territory: [msg.territories, Map, '#68c2ff'],
+  faction: [msg.factions, Handshake, '#57e4c8'],
+  mark: [msg.bookmarks, Bookmark, '#ffe17a'],
 } as const satisfies Record<string, readonly [string, LucideIcon, string]>
 type Group = keyof typeof kinds
 type Story = {
@@ -88,9 +89,9 @@ function stories(p: Player) {
       title = b
       detail = e.members?.map(name).join(', ') || a
     } else if (group === 'front') {
-      detail = `Фронт №${track} · ${v} чел. с обеих сторон${type === 'front_close' ? ' накануне' : ''}`
+      detail = msg.frontStrength(track ?? '—', v, type === 'front_close' ? msg.onThePreviousDay : '')
     } else if (group === 'war') {
-      detail = type === 'war_start' ? 'В сейве появились воюющие пары' : 'Воюющие пары исчезли из сейва'
+      detail = type === 'war_start' ? msg.newWarringPairsInSave : msg.warringPairsDisappearedFromSave
       if (e.pairs?.length && e.pairs.length > 1) {
         detail += ' · ' + v
         extra = [side(0), side(1)]
@@ -98,8 +99,8 @@ function stories(p: Player) {
     } else if (group === 'territory') {
       title = `${b} → ${a}`
       detail =
-        `Перешло под контроль провинций · ${v}` +
-        (type === 'territory_gain' && e.returned ? ` · из них возвращено ${fmt(e.returned)}` : '')
+        msg.provincesChanged(v) +
+        (type === 'territory_gain' && e.returned ? msg.provincesRetaken(fmt(e.returned)) : '')
     } else {
       title = place
       detail =
@@ -107,7 +108,7 @@ function stories(p: Player) {
           ? `${a} · ${r.state(e.previous!)} → ${title}`
           : type === 'capital_lost'
             ? `${a} → ${b}`
-            : `${b} → ${a}` + (e.capital_of ? ` · столица ${name(e.capital_of)}` : '')
+            : `${b} → ${a}` + (e.capital_of ? msg.capitalOf(name(e.capital_of)) : '')
     }
     const sel: Selection =
       track && type !== 'front_close'
@@ -156,8 +157,8 @@ function stories(p: Player) {
     group: 'mark',
     important: true,
     title: mark.note,
-    topic: 'Моя закладка',
-    detail: `Сейв №${mark.frame}`,
+    topic: msg.myBookmark,
+    detail: msg.saveNumber(mark.frame),
     where: '',
     haystack: mark.note + ' ' + mark.frame + ' ' + stamp(mark.frame).date,
     sel: mark.sel,
@@ -217,7 +218,7 @@ function StoryRow({
       id={'story-' + e.key}
       style={vars({ '--e': col })}
     >
-      <button className="j-line" onClick={() => jump(e)} title={`Перейти к сейву №${e.frame}`}>
+      <button className="j-line" onClick={() => jump(e)} title={msg.goToSaveNumber(e.frame)}>
         <time>
           <b>{dateLabel(s.date, 'mini')}</b>
           <span>{s.date.slice(0, 4)}</span>
@@ -270,7 +271,7 @@ function StoryRow({
               <DownloadLink p={p} frame={selected.frame} compact />
               {!!track && (
                 <Button
-                  tip="Численность за весь период"
+                  tip={msg.strengthOverTheFullPeriod}
                   icon={ChartNoAxesCombined}
                   onClick={() => {
                     p.jump(e.frame)
@@ -279,13 +280,13 @@ function StoryRow({
                 />
               )}
               <Button
-                tip="На карту"
+                tip={msg.toMap}
                 className="box"
                 size={14}
                 icon={LocateFixed}
                 onClick={() => go(p, selected, true)}
               >
-                На карту
+                {msg.toMap}
               </Button>
             </div>
           </div>
@@ -352,11 +353,12 @@ export function Journal() {
       <header>
         <div className="row between">
           <h2 className="row">
-            Хроника <span>{list.length}</span>
+            {msg.chronicle}
+            <span>{list.length}</span>
           </h2>
           <div className="row">
             <Button
-              tip="Искать события"
+              tip={msg.searchEvents}
               icon={Search}
               lit={query}
               onClick={() => {
@@ -364,9 +366,9 @@ export function Journal() {
                 if (query) search('')
               }}
             />
-            <Button tip="Только ключевые события" lit={major} icon={Star} onClick={() => toggle(!major)} />
-            <Button tip="Добавить закладку" icon={Bookmark} onClick={() => p.popup('bookmark')} />
-            <Button tip="Вернуться на карту" icon={X} onClick={() => p.open('map')} />
+            <Button tip={msg.keyEventsOnly} lit={major} icon={Star} onClick={() => toggle(!major)} />
+            <Button tip={msg.addBookmark} icon={Bookmark} onClick={() => p.popup('bookmark')} />
+            <Button tip={msg.journalBackToMap} icon={X} onClick={() => p.open('map')} />
           </div>
         </div>
         <div className="j-types">
@@ -379,7 +381,7 @@ export function Journal() {
                 track(true)
               }}
             >
-              {k ? kinds[k][0] : 'Все'}
+              {k ? kinds[k][0] : msg.all}
             </button>
           ))}
         </div>
@@ -391,18 +393,18 @@ export function Journal() {
               track(true)
             }}
             auto
-            hint="Место, страна, год, корабль, № боя или дивизии"
+            hint={msg.placeCountryYearShipBattleOr}
           />
         )}
       </header>
       <div className="j-skip row between">
         <div className="row">
-          <Button tip="Предыдущее событие" icon={ArrowUp} disabled={!before} onClick={() => jump(before!)} />
-          <Button tip="Следующее событие" icon={ArrowDown} disabled={!after} onClick={() => jump(after!)} />
+          <Button tip={msg.previousEvent} icon={ArrowUp} disabled={!before} onClick={() => jump(before!)} />
+          <Button tip={msg.nextEvent} icon={ArrowDown} disabled={!after} onClick={() => jump(after!)} />
           <b>{dateLabel(p.date, 'short')}</b>
         </div>
         <Button
-          tip="Прокручивать журнал вслед за плеером"
+          tip={msg.scrollLogWithPlayback}
           size={14}
           lit={sync}
           icon={LocateFixed}
@@ -411,14 +413,14 @@ export function Journal() {
             track(!sync)
           }}
         >
-          Следить за датой
+          {msg.followDate}
         </Button>
       </div>
       <div className="j-log" ref={log} onWheel={() => track(false)} onTouchMove={() => track(false)}>
         {!list.length ? (
           <div className="j-empty">
             <ListFilter size={30} />
-            <h3>{filter === 'mark' ? 'Нет закладок' : 'Событий не найдено'}</h3>
+            <h3>{filter === 'mark' ? msg.noBookmarks : msg.noEventsFound}</h3>
             <button
               className="action"
               onClick={() => {
@@ -430,7 +432,7 @@ export function Journal() {
                 }
               }}
             >
-              {filter === 'mark' ? 'Запомнить эту дату' : 'Сбросить фильтры'}
+              {filter === 'mark' ? msg.bookmarkThisDate : msg.resetFilters}
             </button>
           </div>
         ) : (
@@ -446,9 +448,7 @@ export function Journal() {
           ))
         )}
       </div>
-      <footer>
-        Даты — первое и последнее наблюдения в сейвах. Нажмите на подпись на карте, чтобы открыть ход боя.
-      </footer>
+      <footer>{msg.eventDatesHint}</footer>
     </section>
   )
 }

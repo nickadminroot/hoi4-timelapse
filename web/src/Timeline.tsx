@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import {
@@ -30,7 +31,7 @@ export function DownloadLink({
   compact?: boolean
 }) {
   const a = p.repo.meta.frames[frame - 1],
-    title = `Скачать сейв №${frame} · ${dateLabel(a.date)} ${a.date.slice(11)} · ${fmt(a.bytes / 1048576, 1)} МБ`
+    title = msg.downloadSaveTitle(frame, dateLabel(a.date), a.date.slice(11), fmt(a.bytes / 1048576, 1))
   return (
     <a
       className={'download ' + (compact ? 'ctrl' : 'action')}
@@ -40,7 +41,7 @@ export function DownloadLink({
       download
     >
       <Download size={compact ? 16 : 17} />
-      {!compact && <span>Скачать сейв</span>}
+      {!compact && <span>{msg.downloadSave}</span>}
     </a>
   )
 }
@@ -49,17 +50,20 @@ function Speed({ p }: { p: Player }) {
   return (
     <div className="rate" ref={a.ref}>
       <Button
-        tip="Скорость воспроизведения"
+        tip={msg.playbackSpeed}
         className="box"
         onClick={() => a.toggle('speed')}
         aria-expanded={!!a.panel}
       >
-        <span>{fmt(p.speed, 2)} д/с</span>
+        <span>
+          {fmt(p.speed, 2)}
+          {msg.dS}
+        </span>
         <ChevronDown size={14} />
       </Button>
       {a.panel && (
         <div className="flyout">
-          <div className="eyebrow">Дней в секунду</div>
+          <div className="eyebrow">{msg.daysPerSecond}</div>
           <div className="speedlist">
             {speeds.map((v) => (
               <button
@@ -75,7 +79,7 @@ function Speed({ p }: { p: Player }) {
               </button>
             ))}
           </div>
-          <small>Скорость по игровому времени</small>
+          <small>{msg.speedInGameTime}</small>
         </div>
       )}
     </div>
@@ -124,7 +128,7 @@ export function ticks(repo: Replay, a: number, b: number, w: number, spacing = 9
       step >= 365
         ? String(v.y)
         : step >= 31
-          ? dateLabel(day, 'short').split(' ').slice(1).join(' ')
+          ? dateLabel(day, 'month')
           : step >= 1
             ? dateLabel(day, 'mini')
             : day.slice(11)
@@ -172,7 +176,7 @@ function scaleMarks(r: Replay, a: number, b: number, w: number, marks: Player['b
         frame: s.frame,
         count: 1,
         kind: 'run',
-        label: `Новая ветка ${s.run}`,
+        label: msg.newBranch(s.run),
       })
   for (const v of candidates.sort((a, b) => a.x - b.x)) {
     if (v.x - last < 15) {
@@ -268,7 +272,7 @@ function Trackbar({ p }: { p: Player }) {
         ref={ref}
         role="slider"
         tabIndex={0}
-        aria-label="Шкала времени"
+        aria-label={msg.timeline}
         aria-valuemin={1}
         aria-valuemax={r.c.count}
         aria-valuenow={p.closest + 1}
@@ -311,13 +315,15 @@ function Trackbar({ p }: { p: Player }) {
                 <span className="mono">№{at.frame}</span>
               </div>
               <small>
-                {at.date.slice(11)} · Фронты {at.fronts}
-                {at.delta_hours && at.delta_hours > 24 ? ` · +${fmt(at.delta_hours / 24, 1)} дн.` : ''}
+                {at.date.slice(11)}
+                {msg.timelineFronts}
+                {at.fronts}
+                {at.delta_hours && at.delta_hours > 24 ? msg.gapInDays(fmt(at.delta_hours / 24, 1)) : ''}
               </small>
               {label && (
                 <p>
                   {label}
-                  {hover.pin && hover.pin.count > 1 ? ` · ещё ${hover.pin.count - 1}` : ''}
+                  {hover.pin && hover.pin.count > 1 ? msg.moreCount(hover.pin.count - 1) : ''}
                 </p>
               )}
             </div>
@@ -326,17 +332,17 @@ function Trackbar({ p }: { p: Player }) {
       </div>
       <div className="time-zoom">
         <Button
-          tip="Уменьшить масштаб шкалы"
+          tip={msg.zoomOutOnTimeline}
           icon={Minus}
           size={14}
           disabled={span >= full}
           onClick={() => zoom(1.75)}
         />
-        <Button tip="Вся партия" onClick={() => set([0, full])}>
-          {span >= full ? 'Всё' : span > 24 ? `${fmt(span / 24)} д` : `${fmt(span)} ч`}
+        <Button tip={msg.entireCampaign} onClick={() => set([0, full])}>
+          {span >= full ? msg.reportsAll : span > 24 ? msg.dayCount(fmt(span / 24)) : msg.hours(fmt(span))}
         </Button>
         <Button
-          tip="Увеличить масштаб шкалы"
+          tip={msg.zoomInOnTimeline}
           icon={Plus}
           size={14}
           disabled={span <= 24}
@@ -356,7 +362,7 @@ export function Timeline() {
       <Trackbar p={p} />
       <div className="transport">
         <div className="readout">
-          <Button tip="Выбрать дату или номер сейва (G)" onClick={() => p.popup('calendar')}>
+          <Button tip={msg.selectDateOrSaveNumberG} onClick={() => p.popup('calendar')}>
             <CalendarDays size={19} />
             <span>
               {p.approximate ? '≈ ' : ''}
@@ -367,7 +373,7 @@ export function Timeline() {
           </Button>
           <button
             className="frame"
-            title={p.approximate ? 'Перейти к ближайшему сохранению' : 'Открыть список сохранений'}
+            title={p.approximate ? msg.goToNearestSave : msg.openSaveList}
             onClick={() => (p.approximate ? p.exact() : p.popup('calendar'))}
           >
             {p.approximate ? (
@@ -375,11 +381,14 @@ export function Timeline() {
                 <span className="live">
                   №{p.i + 1} → {p.i + 2}
                 </span>
-                <span className="timegap">{fmt((p.m.right.stamp.hours - p.s.stamp.hours) / 24, 1)} дн.</span>
+                <span className="timegap">
+                  {fmt((p.m.right.stamp.hours - p.s.stamp.hours) / 24, 1)}
+                  {msg.d}
+                </span>
               </>
             ) : (
               <>
-                <span>Сейв </span>
+                <span>{msg.reportsSave}</span>
                 {frame}
                 <span> / {c.count}</span>
               </>
@@ -388,24 +397,24 @@ export function Timeline() {
         </div>
         <div className="controls">
           <Button
-            tip="Первый сейв (Home)"
+            tip={msg.firstSaveHome}
             className="ends"
             icon={SkipBack}
             size={17}
             onClick={() => p.jump(1)}
           />
-          <Button tip="Предыдущий сейв (←)" icon={StepBack} size={21} onClick={() => p.step(-1)} />
+          <Button tip={msg.previousSave} icon={StepBack} size={21} onClick={() => p.step(-1)} />
           <Button
             className="play"
-            tip={p.playing ? 'Пауза (пробел)' : 'Воспроизвести (пробел)'}
+            tip={p.playing ? msg.pauseSpace : msg.playSpace}
             icon={p.playing ? Pause : Play}
             size={21}
             disabled={c.count < 2}
             onClick={() => p.toggle()}
           />
-          <Button tip="Следующий сейв (→)" icon={StepForward} size={21} onClick={() => p.step(1)} />
+          <Button tip={msg.nextSave} icon={StepForward} size={21} onClick={() => p.step(1)} />
           <Button
-            tip="Последний сейв (End)"
+            tip={msg.lastSaveEnd}
             className="ends"
             icon={SkipForward}
             size={17}
@@ -418,7 +427,7 @@ export function Timeline() {
             icon={Bookmark}
             size={18}
             lit={has}
-            tip="Закладки (B)"
+            tip={msg.bookmarksB}
             onClick={() => p.popup('bookmark')}
           />
           <DownloadLink p={p} />

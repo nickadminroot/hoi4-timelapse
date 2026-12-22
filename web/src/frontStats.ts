@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { abbreviated, fmt, lerp, type Counts, type Options, type Series } from './data'
 import type { Sign } from './symbols'
 
@@ -19,43 +20,43 @@ export function frontSize(o: Options, span: number, selected: boolean, zoom: num
 const counters: Record<string, [Sign, string?]> = {
   soldiers: ['soldier'],
   divisions: ['division'],
-  required: ['soldier', 'шт'],
+  required: ['soldier', msg.requiredSymbol],
   fill: ['gauge'],
   tanks: ['tank'],
-  light_tanks: ['tank', 'Л'],
-  medium_tanks: ['tank', 'С'],
-  heavy_tanks: ['tank', 'Т'],
+  light_tanks: ['tank', msg.lightSymbol],
+  medium_tanks: ['tank', msg.mediumSymbol],
+  heavy_tanks: ['tank', msg.heavySymbol],
   other_tanks: ['tank', '+'],
   field_artillery: ['gun'],
-  field_guns: ['gun', 'Б'],
-  field_spg: ['gun', 'САУ'],
-  field_rockets: ['gun', 'Р'],
-  field_anti_tank: ['gun', 'ПТ'],
-  field_anti_air: ['gun', 'ПВО'],
-  field_tank_destroyer: ['tank', 'ПТ'],
-  field_tank_aa: ['tank', 'ЗСУ'],
+  field_guns: ['gun', msg.towedSymbol],
+  field_spg: ['gun', msg.spgSymbol],
+  field_rockets: ['gun', msg.rocketSymbol],
+  field_anti_tank: ['gun', msg.antiTankSymbol],
+  field_anti_air: ['gun', msg.aa],
+  field_tank_destroyer: ['tank', msg.tdSymbol],
+  field_tank_aa: ['tank', msg.spaaSymbol],
   field_infantry: ['rifle'],
   field_support: ['crate'],
   field_motorized: ['truck'],
   field_mechanized: ['apc'],
   planes: ['plane'],
   wings: ['wing'],
-  fighters: ['plane', 'И'],
-  cas: ['plane', 'Ш'],
-  bombers: ['plane', 'Б'],
-  tac_bombers: ['plane', 'ТАБ'],
-  nav_bombers: ['plane', 'МБ'],
-  strat_bombers: ['plane', 'СБ'],
+  fighters: ['plane', msg.fighterSymbol],
+  cas: ['plane', msg.casSymbol],
+  bombers: ['plane', msg.bombersSymbol],
+  tac_bombers: ['plane', msg.tacticalSymbol],
+  nav_bombers: ['plane', msg.navalSymbol],
+  strat_bombers: ['plane', msg.strategicSymbol],
   other_planes: ['plane', '+'],
 }
 export const counterSign = (key: string) => counters[key]?.[0]
 // Totals are part of each front record even in campaigns that predate
 // separate equipment counts. Offer only the breakdowns in this archive.
 const groups: [string, string[], string[]][] = [
-  ['Личный состав', ['soldiers', 'divisions', 'required', 'fill'], []],
-  ['Танки', ['tanks'], ['light_tanks', 'medium_tanks', 'heavy_tanks', 'other_tanks']],
+  [msg.manpower, ['soldiers', 'divisions', 'required', 'fill'], []],
+  [msg.tanks, ['tanks'], ['light_tanks', 'medium_tanks', 'heavy_tanks', 'other_tanks']],
   [
-    'Артиллерия и установки',
+    msg.artilleryAndLaunchers,
     ['field_artillery'],
     [
       'field_guns',
@@ -67,9 +68,9 @@ const groups: [string, string[], string[]][] = [
       'field_tank_aa',
     ],
   ],
-  ['Снаряжение и транспорт', [], ['field_infantry', 'field_support', 'field_motorized', 'field_mechanized']],
+  [msg.equipmentAndTransport, [], ['field_infantry', 'field_support', 'field_motorized', 'field_mechanized']],
   [
-    'Авиация',
+    msg.airForce,
     ['planes', 'wings'],
     ['fighters', 'cas', 'bombers', 'tac_bombers', 'nav_bombers', 'strat_bombers', 'other_planes'],
   ],

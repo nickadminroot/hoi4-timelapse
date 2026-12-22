@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDown,
@@ -22,7 +23,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { dateLabel, faction, fmt, matches, norm, type Selection } from './data'
+import { LanguageSelect } from './LanguageSelect'
+import { saveParams, dateLabel, faction, fmt, matches, norm, type Selection } from './data'
 import { Button, Actor, Field, short } from './common'
 import { actors, usePlayer, type Player } from './player'
 import { Theme } from './World'
@@ -87,7 +89,7 @@ export function Dialog({
         </h2>
         <div className="row">
           {tools}
-          {close && <Button icon={X} tip="Закрыть окно" onClick={close} />}
+          {close && <Button icon={X} tip={msg.closeWindow} onClick={close} />}
         </div>
       </header>
       {children}
@@ -137,7 +139,7 @@ function FramePicker({ p, close }: { p: Player; close: () => void }) {
       <div className="row d-tabs">
         <div className="switcher">
           <button aria-pressed={!filter} onClick={() => year('')}>
-            Все
+            {msg.all}
           </button>
           {years.map((y) => (
             <button key={y} aria-pressed={y === filter} onClick={() => year(y)}>
@@ -146,7 +148,9 @@ function FramePicker({ p, close }: { p: Player; close: () => void }) {
           ))}
         </div>
         <span className="muted">
-          {rows.length} из {frames.length}
+          {rows.length}
+          {msg.of}
+          {frames.length}
         </span>
       </div>
       <div
@@ -155,20 +159,25 @@ function FramePicker({ p, close }: { p: Player; close: () => void }) {
           if (e.key === 'Enter' && rows.length) go(active)
         }}
       >
-        <Field auto q={q} set={search} hint="Номер, дата, имя файла или SHA-256" />
+        <Field auto q={q} set={search} hint={msg.numberDateFileNameOrSha} />
       </div>
       <div className="save-titles">
         <span>№</span>
-        <span>Дата сейва</span>
-        <span>Шаг</span>
-        <span>Фронты</span>
+        <span>{msg.saveDate}</span>
+        <span>{msg.step}</span>
+        <span>{msg.fronts}</span>
       </div>
       <div className="save-list" ref={list}>
         {rows.map(({ frame, date, run, fronts, delta_hours }, i) => {
           const h = delta_hours || 0
           return (
             <div className="save-item" key={frame}>
-              {r.c.runs > 1 && rows[i - 1]?.run !== run && <div className="run-sep eyebrow">Ветка {run}</div>}
+              {r.c.runs > 1 && rows[i - 1]?.run !== run && (
+                <div className="run-sep eyebrow">
+                  {msg.branch}
+                  {run}
+                </div>
+              )}
               <button
                 className="save-row"
                 onClick={() => point(frame)}
@@ -180,15 +189,15 @@ function FramePicker({ p, close }: { p: Player; close: () => void }) {
                   <b>{dateLabel(date, 'short')}</b>
                   <small>{date.slice(11)}</small>
                 </span>
-                <span>{!h || h < 0 ? '—' : h < 24 ? `+${h} ч` : `+${fmt(h / 24, 2)} дн.`}</span>
+                <span>{!h || h < 0 ? '—' : h < 24 ? msg.stepHours(h) : msg.stepDays(fmt(h / 24, 2))}</span>
                 <span>{fronts}</span>
-                <span>{frame === p.closest + 1 ? 'сейчас' : ''}</span>
+                <span>{frame === p.closest + 1 ? msg.dialogsNow : ''}</span>
               </button>
               <DownloadLink p={p} frame={frame} compact />
             </div>
           )
         })}
-        {!rows.length && <p className="empty-result">Таких сохранений нет</p>}
+        {!rows.length && <p className="empty-result">{msg.noMatchingSaves}</p>}
       </div>
       <div className="save-info">
         <div className="row between">
@@ -197,15 +206,17 @@ function FramePicker({ p, close }: { p: Player; close: () => void }) {
               {dateLabel(chosen.date)} <span className="muted">{chosen.date.slice(11)}</span>
             </h3>
             <p className="subtext">
-              {chosen.source} · {fmt(chosen.bytes / 1048576, 1)} МБ
+              {chosen.source} · {fmt(chosen.bytes / 1048576, 1)}
+              {msg.mb}
             </p>
           </div>
           <button className="action primary" onClick={() => go(active)}>
-            К сейву №{active}
+            {msg.goToSave}
+            {active}
             <CornerDownLeft size={14} />
           </button>
         </div>
-        <div className="sum mono" title="SHA-256 исходного файла">
+        <div className="sum mono" title={msg.originalFileSha256}>
           {chosen.sha256}
         </div>
       </div>
@@ -232,21 +243,24 @@ function Notes({ p }: { p: Player }) {
         <input
           type="text"
           autoFocus
-          placeholder={'Заметка · ' + p.title()}
-          aria-label="Заметка к сейву"
+          placeholder={msg.note + p.title()}
+          aria-label={msg.noteForThisSave}
           value={note}
           maxLength={260}
           onChange={(e) => write(e.target.value)}
         />
         <div className="row between">
-          <p className="subtext">Сохраним сейв, выбор и положение камеры в этом браузере.</p>
+          <p className="subtext">{msg.thisBrowserWillRememberTheSave}</p>
           <button className="action primary">
             <Check size={15} />
-            {ex ? 'Обновить' : 'Запомнить'}
+            {ex ? msg.update : msg.bookmark}
           </button>
         </div>
       </form>
-      <div className="eyebrow d-line">Мои закладки · {p.bookmarks.length}</div>
+      <div className="eyebrow d-line">
+        {msg.myBookmarks}
+        {p.bookmarks.length}
+      </div>
       {p.bookmarks.map((b) => (
         <div key={b.frame} className="d-book row">
           <button onClick={() => p.restore(b)}>
@@ -257,7 +271,7 @@ function Notes({ p }: { p: Player }) {
           </button>
           <DownloadLink p={p} frame={b.frame} compact />
           <Button
-            tip="Удалить закладку"
+            tip={msg.deleteBookmark}
             icon={Trash2}
             size={16}
             onClick={() => {
@@ -267,9 +281,7 @@ function Notes({ p }: { p: Player }) {
           />
         </div>
       ))}
-      {!p.bookmarks.length && (
-        <p className="subtext">Закладки появятся здесь, на шкале и в разделе «События».</p>
-      )}
+      {!p.bookmarks.length && <p className="subtext">{msg.bookmarksWillAppearHereOnThe}</p>}
     </div>
   )
 }
@@ -290,17 +302,17 @@ function candidates(p: Player) {
     const title = r.title(f, p.s),
       sub = [f.a, f.b].map((k) => short(r.name(k, p.s))).join(' × ')
     items.push({
-      group: 'Фронты',
+      group: msg.fronts,
       title,
       sub: `№${f.track} · ${sub}`,
       sel: { kind: 'front', track: f.track },
       icon: Swords,
-      words: `фронт ${f.track} ${f.a} ${f.b}`,
+      words: msg.frontSearch(f.track, f.a, f.b),
     })
   }
   for (const code of actors(r, p.m, true))
     items.push({
-      group: faction(code) ? 'Альянсы' : 'Страны',
+      group: faction(code) ? msg.factions : msg.countries,
       title: short(r.name(code, p.s)),
       sub: code,
       sel: { kind: 'country', code },
@@ -311,7 +323,7 @@ function candidates(p: Player) {
       tag = r.codes[p.s.controller[id]],
       where = r.state(pr[3])
     items.push({
-      group: 'Города',
+      group: msg.cities,
       title: r.city(id),
       sub: `${where} · #${id}`,
       sel: { kind: 'province', id },
@@ -324,9 +336,9 @@ function candidates(p: Player) {
     if (state && !byState.has(state)) byState.set(state, r.stateCities[state]?.[0] || id)
   for (const [state, id] of byState) {
     items.push({
-      group: 'Регионы',
+      group: msg.states,
       title: r.state(state),
-      sub: `Регион ${state}`,
+      sub: msg.stateId(state),
       sel: { kind: 'province', id },
       icon: Landmark,
       words: '',
@@ -337,7 +349,7 @@ function candidates(p: Player) {
     items.push({
       title: m.name,
       sub: m.group,
-      group: 'Графики',
+      group: msg.dialogsCharts,
       field: k,
       words: k,
       icon: ChartNoAxesCombined,
@@ -371,9 +383,9 @@ function Finder({ p }: { p: Player }) {
     }
     if (id && pr)
       results.unshift({
-        group: 'Провинции',
+        group: msg.provinces,
         title: r.city(id),
-        sub: `Провинция #${id}`,
+        sub: msg.dialogsProvince(id),
         sel: { kind: 'province', id },
         words: '',
         icon: Crosshair,
@@ -409,7 +421,7 @@ function Finder({ p }: { p: Player }) {
             point(0)
           }}
           auto
-          hint="Страна, тег, фронт, город, #провинция или показатель"
+          hint={msg.countryTagFrontCityProvinceOr}
         />
       </div>
       <div ref={list} role="listbox" className="d-finder">
@@ -424,7 +436,7 @@ function Finder({ p }: { p: Player }) {
             </button>
           </div>
         ))}
-        {!all.length && <p className="empty-result">Нет совпадений на эту дату</p>}
+        {!all.length && <p className="empty-result">{msg.dialogsNoMatchesOnThisDate}</p>}
       </div>
       <footer className="row">
         <kbd>
@@ -433,15 +445,19 @@ function Finder({ p }: { p: Player }) {
         <kbd>
           <ArrowDown size={12} />
         </kbd>{' '}
-        Выбрать <kbd>Enter</kbd> Открыть <kbd>Esc</kbd> Закрыть
+        {msg.select}
+        <kbd>Enter</kbd>
+        {msg.open}
+        <kbd>Esc</kbd>
+        {msg.close}
       </footer>
     </>
   )
 }
 export const landLabels: Record<string, string> = {
-  both: 'Общая суша и континент',
-  landmass: 'Общая суша',
-  continent: 'Один континент',
+  both: msg.sameLandmassAndContinent,
+  landmass: msg.sameLandmass,
+  continent: msg.sameContinent,
 }
 function Settings({ p }: { p: Player }) {
   const r = p.repo,
@@ -454,24 +470,31 @@ function Settings({ p }: { p: Player }) {
   }
   return (
     <div className="d-body settings">
+      <div className="row between language-row">
+        <div className="eyebrow">{msg.language}</div>
+        <LanguageSelect
+          beforeChange={() => {
+            saveParams(p.params())
+            history.replaceState({ resume: 'settings' }, '')
+          }}
+        />
+      </div>
       <div className="row between">
-        <div className="eyebrow">Стиль карты</div>
+        <div className="eyebrow">{msg.mapStyle}</div>
         <Theme p={p} />
       </div>
+      {p.repo.labels.fallback && <p className="subtext">{msg.savedLanguage}</p>}
       <Layers p={p} />
       <div className="d-line row between">
         <h3 className="row">
           <ShieldHalf size={18} />
-          Привязка дивизий
+          {msg.divisionAssignment}
         </h3>
         <button className="icon-link" onClick={() => update(1000)}>
-          Сбросить
+          {msg.reset}
         </button>
       </div>
-      <p className="subtext">
-        Расстояние до ближайшей точки допустимого фронта. Более далёкие части попадут в гарнизоны районов.
-        Авиакрылья привязаны по базе без ограничения дальности.
-      </p>
+      <p className="subtext">{msg.radiusHint}</p>
       <form
         className="row"
         onSubmit={(e) => {
@@ -481,7 +504,7 @@ function Settings({ p }: { p: Player }) {
       >
         <input
           type="range"
-          aria-label="Радиус привязки"
+          aria-label={msg.assignmentRadius}
           min={1}
           max={Math.max(3000, Math.min(50000, +km || 0))}
           step="1"
@@ -490,70 +513,84 @@ function Settings({ p }: { p: Player }) {
         />
         <input
           type="number"
-          aria-label="Предел в игровых километрах"
+          aria-label={msg.limitInGameKilometres}
           min={1}
           max={50000}
           required
           value={km}
           onChange={(e) => set(e.target.value)}
         />{' '}
-        км{' '}
+        {msg.dialogsKm}{' '}
         <button disabled={r.radius === +km} className="action">
-          Применить
+          {msg.apply}
         </button>
       </form>
       <div className="radius-value">
-        <b>{fmt(r.radius)} км</b>
+        <b>
+          {fmt(r.radius)}
+          {msg.km}
+        </b>
         <span>
-          Вне фронтов <b>{fmt(a)}</b> див.
+          {msg.dialogsOffFront}
+          <b>{fmt(a)}</b>
+          {msg.dialogsDiv}
         </span>
-        <span>{fmt(p.s.garrisons.size)} групп</span>
+        <span>
+          {fmt(p.s.garrisons.size)}
+          {msg.groups}
+        </span>
       </div>
-      <h3 className="d-line">Правила записи</h3>
+      <h3 className="d-line">{msg.recordingRules}</h3>
       <dl>
-        <dt>Суша</dt>
+        <dt>{msg.land}</dt>
         <dd>{landLabels[c.land]}</dd>
-        <dt>Масштаб карты</dt>
-        <dd>{fmt(c.scale, 4)} км/пиксель</dd>
-        <dt>Площадь котла до</dt>
-        <dd>{fmt(c.pocketArea)} км²</dd>
-        <dt>До крупной линии</dt>
-        <dd>{fmt(c.pocketDistance)} км</dd>
+        <dt>{msg.mapScale}</dt>
+        <dd>
+          {fmt(c.scale, 4)}
+          {msg.kilometresPerPixel}
+        </dd>
+        <dt>{msg.maxPocketArea}</dt>
+        <dd>
+          {fmt(c.pocketArea)}
+          {msg.squareKilometres}
+        </dd>
+        <dt>{msg.toMainLine}</dt>
+        <dd>
+          {fmt(c.pocketDistance)}
+          {msg.km}
+        </dd>
       </dl>
-      <p className="subtext">
-        Пороги для котлов, полостей и разрывов задаются при импорте. Они влияют на геометрию, события и
-        историю фронтов. Вехи численности рассчитаны при 1 000 км.
-      </p>
+      <p className="subtext">{msg.thresholdHint}</p>
       <button className="action quiet" onClick={() => p.popup('library')}>
         <LibraryBig size={15} />
-        Библиотека и игровые файлы
+        {msg.libraryAndGameFiles}
       </button>
     </div>
   )
 }
 const hotkeys = [
-  ['Пробел', 'Пуск или пауза'],
-  ['← →', 'Предыдущий и следующий сейв'],
-  ['Home End', 'Первый и последний сейв'],
-  ['[ ]', 'Скорость'],
-  ['1 2 3 4', 'Карта, графики, события и досье'],
-  ['/', 'Поиск'],
-  ['G', 'Все сейвы и загрузка'],
-  ['B', 'Закладки'],
-  ['I', 'Боковая панель'],
-  ['T', 'Стиль карты'],
-  ['F', 'Скрыть интерфейс'],
-  ['H 0', 'Европа и весь мир'],
-  ['− +', 'Масштаб карты'],
-  ['Esc', 'Назад или закрыть'],
-  ['?', 'Справка'],
+  [msg.space, msg.playOrPause],
+  ['← →', msg.previousAndNextSave],
+  ['Home End', msg.firstAndLastSave],
+  ['[ ]', msg.speed],
+  ['1 2 3 4', msg.mapChartsEventsAndDossier],
+  ['/', msg.search],
+  ['G', msg.allSavesAndDownloads],
+  ['B', msg.bookmarks],
+  ['I', msg.sidePanel],
+  ['T', msg.mapStyle],
+  ['F', msg.hideInterface],
+  ['H 0', msg.europeAndWorld],
+  ['− +', msg.mapScale],
+  ['Esc', msg.backOrClose],
+  ['?', msg.help],
 ]
 function Help({ p }: { p: Player }) {
   const [show, tab] = useState(0)
   return (
     <div className="d-body">
       <div className="switcher">
-        {['Управление', 'Реплей', 'Фронты', 'Данные'].map((s, i) => (
+        {[msg.controls, msg.replay, msg.fronts, msg.data].map((s, i) => (
           <button key={i} onClick={() => tab(i)} aria-pressed={show === i}>
             {s}
           </button>
@@ -576,94 +613,49 @@ function Help({ p }: { p: Player }) {
         <div className="d-text">
           {show === 1 ? (
             <>
-              <h3>Одна шкала времени</h3>
-              <p>
-                Щелчок по шкале или графику открывает ближайший сейв. Ведите мышь с зажатой кнопкой, чтобы
-                видеть движение между точками. Удерживайте Shift на шкале для перемотки строго по сейвам.
-                Колесо меняет масштаб времени, Shift с колесом сдвигает видимый интервал.
-              </p>
-              <h3>Между снимками</h3>
-              <p>
-                Знак ≈ обозначает реконструкцию. Числа меняются пропорционально игровому времени, карта
-                показывает возможное продвижение, а сводные обозначения и очертания переходят между снимками.
-                Траектории внутри интервала неизвестны. В досье и по кнопке загрузки доступен ближайший
-                настоящий сейв.
-              </p>
-              <h3>Карта и графики</h3>
-              <p>
-                Перемещайте карту мышью и приближайте колесом. Нажмите на фронт, его цифры, значок войск или
-                провинцию. В сводке фронта видны потери людей, техники и авиации за семь суток. Под ними рядом
-                показаны накопленные потери. Щёлкните по заголовку нужного графика, чтобы развернуть его.
-              </p>
-              <p>
-                В левом нижнем углу карты и в обзоре досье откройте «Графики» с числом выбранных показателей.
-                Можно оставить один график или собрать несколько. Потяните панель на карте за верхний или
-                правый край. Двойной щелчок по краю вернёт исходный размер.
-              </p>
-              <p>
-                Общая стоимость снаряжения включает склады, дивизии и технику, уже выданную в очередь
-                развёртывания. Для авиации складываются самолёты на складах и в крыльях.
-              </p>
-              <p>
-                Нажмите «180 дн.», чтобы выбрать свой период или перейти к абсолютному масштабу от начала
-                партии. Графики слева и справа запоминают период отдельно. Shift и щелчок по графику задают
-                точку А для сравнения.
-              </p>
+              <h3>{msg.oneTimeline}</h3>
+              <p>{msg.timelineHelp}</p>
+              <h3>{msg.betweenSaves}</h3>
+              <p>{msg.interpolationHelp}</p>
+              <h3>{msg.mapAndCharts}</h3>
+              <p>{msg.mapHelp}</p>
+              <p>{msg.chartPanelHelp}</p>
+              <p>{msg.stockHelp}</p>
+              <p>{msg.chartWindowHelp}</p>
             </>
           ) : show === 2 ? (
             <>
-              <h3>Линия соприкосновения</h3>
+              <h3>{msg.frontLine}</h3>
+              <p>{msg.frontHelp}</p>
+              <h3>{msg.pocketsAndCoastlines}</h3>
               <p>
-                Проверяем, какие страны контролируют провинции по обе стороны границы и ведут ли они войну
-                друг с другом. Участников группируем по альянсам. Между одними сторонами может быть несколько
-                фронтов. Номер сохраняется по перекрытию и близости линии.
+                {msg.pocketLimits}
+                {fmt(p.repo.c.pocketArea)}
+                {msg.pocketDistance}
+                {fmt(p.repo.c.pocketDistance)}
+                {msg.inspectSections}
               </p>
-              <h3>Котлы и побережье</h3>
+              <h3>{msg.mapLabels}</h3>
+              <p>{msg.mapLabelsHelp}</p>
+              <h3>{msg.divisionsAndAirWings}</h3>
               <p>
-                Площадь замкнутого контура, соседство моря и нейтралов, доступность и расстояние до крупной
-                линии влияют на объединение. Порог площади в партии составляет {fmt(p.repo.c.pocketArea)} км²,
-                расстояния — {fmt(p.repo.c.pocketDistance)} км. Разверните «Участки линии» в сводке для
-                проверки решения.
-              </p>
-              <h3>Подписи на карте</h3>
-              <p>
-                В «Настроить слои» выберите «Настроить подписи». Главное число и вторая строка общие для обоих
-                стилей. «Силы сторон» скрывают подписи фронтов. «Дивизии» включают значки в провинциях от 6×.
-                Чтобы увидеть точные числа или узнать исход события, наведите курсор на подпись.
-              </p>
-              <h3>Дивизии и авиакрылья</h3>
-              <p>
-                Дивизию учитываем один раз на ближайшем допустимом фронте своей стороны в радиусе{' '}
-                {fmt(p.repo.radius)} км. Удалённые силы считаем по районам. Авиацию относим по базе к
-                ближайшему фронту без ограничения по суше или дальности. Близость к фронту сама по себе не
-                означает участие в сражении.
+                {msg.assignmentHelp} {fmt(p.repo.radius)}
+                {msg.airAssignmentHelp}
               </p>
               <button className="action" onClick={() => p.popup('settings')}>
-                Настройки привязки
+                {msg.assignmentSettings}
               </button>
             </>
           ) : (
             <>
-              <h3>Что означает число</h3>
-              <p>
-                Тире означает отсутствие данных. Состав альянса берётся на дату сейва. При сравнении страны и
-                её альянса одни и те же войска попадут в оба ряда. Единичные дивизии, производства и сражения
-                можно проверить в досье.
-              </p>
-              <h3>Мощность и производство</h3>
-              <p>
-                IC в сутки берётся из скоростей производственных линий. Суммарная оценка IC применяет скорость
-                предыдущего сохранения до следующего снимка. Выпущенные изделия считаются по отдельным игровым
-                счётчикам. Промежуточные изменения и кратковременные потери могут отсутствовать в записи.
-              </p>
-              <h3>Проверка и обмен</h3>
-              <p>
-                В библиотеке открыт сохранённый профиль игры и модов. Для сверки скачайте исходный .hoi4,
-                откройте в той же версии игры с теми же модами. Кнопка ссылки сохраняет вид карты и ближайший
-                сейв. Ссылка работает при доступе к этой локальной библиотеке.
-              </p>
+              <h3>{msg.readingTheNumbers}</h3>
+              <p>{msg.metricsHelp}</p>
+              <h3>{msg.capacityAndProduction}</h3>
+              <p>{msg.productionHelp}</p>
+              <h3>{msg.verificationAndSharing}</h3>
+              <p>{msg.verificationHelp}</p>
               <button className="action" onClick={() => p.popup('library')}>
-                Открыть профили
+                {msg.openProfiles}
               </button>
             </>
           )}
@@ -677,12 +669,12 @@ export function Dialogs() {
     close = () => p.popup(''),
     id = p.modal
   const views: Record<string, [string, LucideIcon, ReactNode]> = {
-    search: ['Быстрый поиск', Search, <Finder p={p} />],
-    calendar: ['Сохранения', CalendarDays, <FramePicker p={p} close={close} />],
-    bookmark: ['Закладки', Bookmark, <Notes p={p} />],
-    camps: ['Альянсы', FlagTriangleRight, <CampSettings p={p} />],
-    settings: ['Параметры плеера', Settings2, <Settings p={p} />],
-    help: ['Справка', CircleHelp, <Help p={p} />],
+    search: [msg.quickSearch, Search, <Finder p={p} />],
+    calendar: [msg.saves, CalendarDays, <FramePicker p={p} close={close} />],
+    bookmark: [msg.bookmarks, Bookmark, <Notes p={p} />],
+    camps: [msg.factions, FlagTriangleRight, <CampSettings p={p} />],
+    settings: [msg.playerPreferences, Settings2, <Settings p={p} />],
+    help: [msg.help, CircleHelp, <Help p={p} />],
   }
   if (!views[id]) return null
   const [title, icon, body] = views[id]

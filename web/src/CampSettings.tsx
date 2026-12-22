@@ -1,3 +1,4 @@
+import { msg, locale } from './i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Check, ChevronRight } from 'lucide-react'
 import { api, dateLabel, faction, request, saveParams } from './data'
@@ -50,7 +51,7 @@ export function CampSettings({ p }: { p: Player }) {
       wait(false)
     }
   }
-  const byName = (a: string, b: string) => repo.name(a, p.s).localeCompare(repo.name(b, p.s), 'ru')
+  const byName = (a: string, b: string) => repo.name(a, p.s).localeCompare(repo.name(b, p.s), locale)
   return (
     <>
       <div className="d-body">
@@ -62,20 +63,16 @@ export function CampSettings({ p }: { p: Player }) {
               toggle(false)
             }}
           >
-            Игровые альянсы
+            {msg.inGameFactions}
           </button>
           <button aria-pressed={on} onClick={() => toggle(true)}>
-            Два лагеря
+            {msg.twoCamps}
           </button>
         </div>
-        <p className="muted camp-note">
-          {on
-            ? 'Плеер определяет стороны по всей цепочке войн и союзов. Будущие участники видны с начала партии или с момента появления страны. Смена лагеря действует с первого подтверждающего сейва. Участники отдельных войн получают свои цвета на время боёв.'
-            : 'Состав меняется по мере вступления стран в игровые альянсы и выхода из них. В режиме «Два лагеря» можно сравнить будущих союзников и противников с начала партии.'}
-        </p>
+        <p className="muted camp-note">{on ? msg.campsHint : msg.factionsHint}</p>
         {on && plan?.anchor && (
           <label className="row between">
-            Опорная страна
+            {msg.anchorCountry}
             <select
               value={anchor || plan.anchor}
               onChange={(e) => {
@@ -96,19 +93,19 @@ export function CampSettings({ p }: { p: Player }) {
           !error &&
           (loading ? (
             <p role="status" className="empty-result">
-              Сверяем войны и альянсы по сейвам…
+              {msg.checkingWarsAndFactionsAcrossSaves}
             </p>
           ) : !plan?.anchor ? (
-            <p className="empty-result">В этой записи нет войн между странами.</p>
+            <p className="empty-result">{msg.thisRecordingHasNoWarsBetween}</p>
           ) : (
             <Roster {...{ p, plan, frame, history, view, byName }} canJump={active === plan.anchor} />
           ))}
       </div>
       <footer className="row between">
-        <span>Только для этой партии</span>
+        <span>{msg.thisCampaignOnly}</span>
         <button className="action primary" disabled={!ready} onClick={apply}>
           <Check size={15} />
-          {busy ? 'Применяем…' : active === picked && !loading ? 'Выбрано' : 'Применить'}
+          {busy ? msg.applying : active === picked && !loading ? msg.campSettingsSelected : msg.apply}
         </button>
       </footer>
     </>
@@ -164,10 +161,11 @@ function Roster({
       <div className="row between">
         <div className="switcher">
           <button aria-pressed={!history} onClick={() => view(false)}>
-            Состав
+            {msg.boardComposition}
           </button>
           <button aria-pressed={history} onClick={() => view(true)}>
-            Переходы · {steps.length}
+            {msg.sideSwitches}
+            {steps.length}
           </button>
         </div>
         <span className="muted">{dateLabel(p.repo.meta.frames[frame - 1].date)}</span>
@@ -188,13 +186,9 @@ function Roster({
               {canJump && <ChevronRight size={15} />}
             </button>
           ))}
-          {!steps.length && <p className="empty-result">Среди участников нет смен стороны</p>}
+          {!steps.length && <p className="empty-result">{msg.noParticipantsSwitchedSides}</p>}
           {!!steps.length && (
-            <p className="muted">
-              {canJump
-                ? 'Выберите переход, чтобы открыть соответствующий сейв.'
-                : 'После применения можно перейти к сейву по дате.'}
-            </p>
+            <p className="muted">{canJump ? msg.selectAChangeToOpenThe : msg.onceAppliedSelectADateTo}</p>
           )}
         </div>
       ) : (
@@ -211,7 +205,12 @@ function Roster({
                   </span>
                   <b>{tags.length}</b>
                 </h3>
-                {colorTags[side] && <span className="muted">Цвет · {p.repo.name(tag, p.s)}</span>}
+                {colorTags[side] && (
+                  <span className="muted">
+                    {msg.colour}
+                    {p.repo.name(tag, p.s)}
+                  </span>
+                )}
                 {tags.map((tag) => (
                   <Actor key={tag} p={p} code={tag} />
                 ))}
@@ -222,16 +221,20 @@ function Roster({
       )}
       {!!other.length && (
         <details>
-          <summary>Отдельные войны · {other.length}</summary>
+          <summary>
+            {msg.separateWars}
+            {other.length}
+          </summary>
           <p className="muted">{other.map((t) => p.repo.name(t, p.s)).join(', ')}</p>
         </details>
       )}
       {!!plan.conflicts.length && (
         <details>
-          <summary>Противоречивые связи · {plan.conflicts.length}</summary>
-          <p className="muted">
-            В этих войнах соперники попадают в один лагерь. На самих фронтах стороны показаны отдельно.
-          </p>
+          <summary>
+            {msg.conflictingTies}
+            {plan.conflicts.length}
+          </summary>
+          <p className="muted">{msg.inTheseWarsOpponentsBelongTo}</p>
           {plan.conflicts.map(([f, a, b], i) => (
             <p key={i}>
               {dateLabel(p.repo.meta.frames[f - 1].date)} · {p.repo.name(a)} — {p.repo.name(b)}

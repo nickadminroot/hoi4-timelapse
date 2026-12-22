@@ -1,10 +1,12 @@
 """Local library. Every published campaign is immutable, including its map and rules."""
 
+import gzip
 import json
 import os
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -20,7 +22,7 @@ from parser.refresh_tokens import write_tokens
 from .atlas import build_atlas
 from .core import ROOT, packed, snapshot, store
 from .identity import identity
-from .localize import localize
+from .localize import LANGUAGES, localize, translated_labels
 from .loss_cost import replacement
 from .postings import districts, pixel_scale
 from .rules import rules
@@ -244,6 +246,11 @@ def _build(dest, ident, params, report):
         report("Города, техника, названия стран")
         labels = localize(db, game, mods)
         store(dest / "labels.gz", labels)
+        for language in LANGUAGES.keys() - {"ru"}:
+            store(
+                dest / f"labels-{language}.gz",
+                translated_labels(db, game, mods, language, labels),
+            )
         report("Флаги и исторические имена частей")
         catalog = identity(db, game, mods)
         profile["warnings"].extend(catalog.pop("warnings", []))
@@ -295,11 +302,40 @@ class Campaign:
         self.saves = Saves(Path(item["source"]), self.database, folder)
         self.zones = None
         self.replacement_lock = threading.Lock()
+        self.labels_lock = threading.Lock()
+
+    def labels(self, language):
+        original = self.folder / "labels.gz"
+        if language == "ru" or language not in LANGUAGES:
+            return original
+        path = self.folder / f"labels-{language}.gz"
+        with self.labels_lock:
+            if path.is_file():
+                return path
+            # Older campaigns predate translated caches. Never mix in names from
+            # a different game version or load order, even during an update.
+            try:
+                game, mods = profile_paths(self.item)
+                fingerprint = self.item.get("fingerprint")
+                if rules(game, mods)["fingerprint"] != fingerprint:
+                    return original
+                with gzip.open(original) as source, snapshot(self.database) as db:
+                    labels = translated_labels(
+                        db, game, mods, language, json.load(source)
+                    )
+                if rules(game, mods)["fingerprint"] != fingerprint:
+                    return original
+                with TemporaryDirectory(dir=self.folder) as folder:
+                    tmp = Path(folder) / path.name
+                    store(tmp, labels)
+                    tmp.replace(path)
+                return path
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"{path} • {exc}", file=sys.stderr)
+                return original
 
     def districts(self, db):
         if self.zones is None:
-            import gzip
-
             with gzip.open(self.folder / "labels.gz") as stream:
                 self.zones = districts(db, json.load(stream))
         return self.zones

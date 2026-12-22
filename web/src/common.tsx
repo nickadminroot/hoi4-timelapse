@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ButtonHTMLAttributes, ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
@@ -55,10 +56,10 @@ export function Flag({ code, p, dim = 21 }: { p: Player; code: string; dim?: num
 }
 export const short = (s: string) =>
   s
-    .replace('Восточноазиатская сфера сопроцветания', 'Сфера сопроцветания')
-    .replace('Объединенный китайский фронт', 'Китайский фронт')
-    .replace('Союз Советских Социалистических Республик', 'СССР')
-    .replace('Соединённое Королевство', 'Великобритания')
+    .replace(msg.greaterEastAsianCoProsperitySphere, msg.coProsperitySphere)
+    .replace(msg.chineseUnitedFront, msg.chineseFront)
+    .replace(msg.unionOfSovietSocialistRepublics, msg.ussr)
+    .replace(msg.unitedKingdom, msg.britain)
 export function Actor({
   p,
   code,
@@ -106,7 +107,7 @@ export function usePopup() {
 export function Field({
   q,
   set,
-  hint = 'Поиск',
+  hint = msg.search,
   auto = false,
 }: {
   q: string
@@ -125,7 +126,7 @@ export function Field({
         value={q}
         onChange={(e) => set(e.target.value)}
       />
-      {!!q && <Button size={14} icon={X} tip="Очистить поиск" onClick={() => set('')} />}
+      {!!q && <Button size={14} icon={X} tip={msg.clearSearch} onClick={() => set('')} />}
     </div>
   )
 }
@@ -149,7 +150,7 @@ export function ActorList({
   )
   return (
     <div className="actorlist">
-      <Field q={q} set={set} hint="Страна, альянс или тег" auto={focus} />
+      <Field q={q} set={set} hint={msg.countryFactionOrTag} auto={focus} />
       <div className="actoritems">
         {!q && children}
         {keys.map((k) => (
@@ -158,7 +159,7 @@ export function ActorList({
             <small>{k}</small>
           </button>
         ))}
-        {!keys.length && <p className="muted">Нет совпадений</p>}
+        {!keys.length && <p className="muted">{msg.noMatches}</p>}
       </div>
     </div>
   )
@@ -166,7 +167,7 @@ export function ActorList({
 export function SelectActor({
   code = '',
   onSelect,
-  label = 'Выбрать страну',
+  label = msg.selectCountry,
   all = false,
   skip,
   children,

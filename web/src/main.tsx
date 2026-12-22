@@ -1,3 +1,4 @@
+import { msg, language } from './i18n'
 import { createRoot } from 'react-dom/client'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import {
@@ -23,19 +24,22 @@ import { Timeline } from './Timeline'
 import './base.css'
 import './world.css'
 
+document.documentElement.lang = language
+document.title = msg.title
+
 const Analysis = lazy(() => import('./Analysis').then((m) => ({ default: m.Analysis })))
 const Reports = lazy(() => import('./Reports').then((m) => ({ default: m.Reports })))
 const Journal = lazy(() => import('./Journal').then((m) => ({ default: m.Journal })))
 const Library = lazy(() => import('./Library').then((m) => ({ default: m.Library })))
 const Dialogs = lazy(() => import('./Dialogs').then((m) => ({ default: m.Dialogs })))
 function Pending() {
-  return <div role="status" className="loadingline" aria-label="Открываем раздел" />
+  return <div role="status" className="loadingline" aria-label={msg.openingSection} />
 }
 const links = [
-  ['map', 'Карта', MapIcon],
-  ['analysis', 'Графики', ChartNoAxesCombined],
-  ['events', 'События', ListTree],
-  ['reports', 'Досье', BookMarked],
+  ['map', msg.map, MapIcon],
+  ['analysis', msg.dialogsCharts, ChartNoAxesCombined],
+  ['events', msg.mainEvents, ListTree],
+  ['reports', msg.dossier, BookMarked],
 ] as const
 function switchPage(p: Player, k: Page) {
   if (k === p.page) {
@@ -52,10 +56,10 @@ function Top() {
     <header className="top">
       <div className="brand">
         <img src="/mark.svg" alt="" />
-        <span>ХРОНОС</span>
+        <span>{msg.chronos}</span>
       </div>
       <div className="campaign">
-        <Button className="current" tip="Библиотека и импорт" onClick={() => p.popup('library')}>
+        <Button className="current" tip={msg.libraryAndImport} onClick={() => p.popup('library')}>
           <LibraryBig size={16} />
           <span>{c.title}</span>
           <ChevronDown size={14} />
@@ -76,37 +80,28 @@ function Top() {
         ))}
       </nav>
       <div className="head-actions">
-        <Button
-          className="topsearch"
-          tip="Найти страну, город или фронт (/)"
-          onClick={() => p.popup('search')}
-        >
+        <Button className="topsearch" tip={msg.findACountryCityOrFront} onClick={() => p.popup('search')}>
           <Search size={17} />
-          <span>Поиск</span>
+          <span>{msg.search}</span>
           <kbd>/</kbd>
         </Button>
+        <Button tip={msg.copyLinkToThisSave} className="share" icon={Share2} onClick={() => p.share()} />
         <Button
-          tip="Скопировать ссылку на этот сейв"
-          className="share"
-          icon={Share2}
-          onClick={() => p.share()}
-        />
-        <Button
-          tip="Управление и справка (?)"
+          tip={msg.controlsAndHelp}
           className="help"
           icon={CircleHelp}
           onClick={() => p.popup('help')}
         />
         <Button
           icon={FlagTriangleRight}
-          tip="Альянсы и лагеря"
+          tip={msg.factionsAndCamps}
           className="camp-mode"
           lit={!!p.repo.plan}
           onClick={() => p.popup('camps')}
         >
-          <span>{p.repo.plan ? 'Два лагеря' : 'Альянсы'}</span>
+          <span>{p.repo.plan ? msg.twoCamps : msg.factions}</span>
         </Button>
-        <Button tip="Настройки плеера" icon={Settings2} onClick={() => p.popup('settings')} />
+        <Button tip={msg.playerSettings} icon={Settings2} onClick={() => p.popup('settings')} />
       </div>
     </header>
   )
@@ -209,10 +204,10 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
       {p.error && (
         <div role="alert" className="toast oops">
           {p.error}
-          <Button tip="Повторить" onClick={() => p.seek(p.requested ?? p.m.clock)}>
-            Повторить
+          <Button tip={msg.retry} onClick={() => p.seek(p.requested ?? p.m.clock)}>
+            {msg.retry}
           </Button>
-          <Button tip="Закрыть" icon={X} onClick={() => p.seek(p.m.clock)} />
+          <Button tip={msg.mainClose} icon={X} onClick={() => p.seek(p.m.clock)} />
         </div>
       )}
       {p.waiting && <div className="loadingline" />}
@@ -225,7 +220,7 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
                 if (e.target === e.currentTarget) p.popup('')
               }}
             >
-              <Library active={p.repo.c} choose={choose} close={() => p.popup('')} />
+              <Library player={p} choose={choose} close={() => p.popup('')} />
             </div>
           ) : (
             <Dialogs key={p.modal} />
@@ -236,7 +231,7 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
 }
 function App() {
   const [player, set] = useState<Player | null>(null),
-    [title, show] = useState('Читаем библиотеку'),
+    [title, show] = useState(msg.readingLibrary),
     [error, fail] = useState(''),
     [library, browse] = useState(false),
     [version, change] = useState(0)
@@ -265,14 +260,15 @@ function App() {
         }
         const id = urlParams().get('id'),
           c = campaigns.find((c) => c.id === id) || campaigns[0]
-        show(
-          c.title +
-            ' · загружаем карту и считаем потери. Для старой записи первый расчёт может занять несколько минут.',
-        )
+        show(c.title + msg.loadingCampaign)
         const mode = id === c.id ? urlParams().get('camps') : null
         const repo = await Replay.load(mode ? { ...c, camps: mode === 'off' ? '' : mode } : c, a.signal)
         if (live) {
+          const resume = history.state?.resume
+          if (!history.state?.draft) history.replaceState(null, '')
           p = new Player(repo)
+          if (resume === 'library' || resume === 'settings') p.popup(resume)
+          if (repo.labels.fallback) p.message(msg.savedLanguage)
           set(p)
         }
       })
@@ -303,7 +299,7 @@ function App() {
     <div className="splash">
       <div className="brand">
         <img src="/mark.svg" alt="" />
-        ХРОНОС
+        {msg.chronos}
       </div>
       {error ? (
         <>
@@ -315,10 +311,10 @@ function App() {
               change((v) => v + 1)
             }}
           >
-            Повторить
+            {msg.retry}
           </button>
           <button className="action" onClick={() => browse(true)}>
-            В библиотеку
+            {msg.goToLibrary}
           </button>
         </>
       ) : (

@@ -202,6 +202,16 @@ class Player(BaseHTTPRequestHandler):
         if len(parts) not in (2, 3) or not (c := self.server.library.get(parts[0])):
             return self.reject("Партия не найдена", 404)
         what = parts[1]
+        if len(parts) == 2 and what == "labels":
+            language = param("lang") or "ru"
+            with self.server.slots:
+                path = c.labels(language)
+            if language != "ru" and path.name == "labels.gz":
+                # An unavailable original profile may be restored later.
+                return self.send_json(
+                    dict(json.loads(gzip.decompress(path.read_bytes())), fallback=True)
+                )
+            return self.send_data(path.read_bytes(), compressed=True, cache=CACHE)
         if len(parts) == 2 and what == "replacement":
             with c.replacement_lock, self.server.slots:
                 data = replacement(c.folder, c.database)
@@ -217,7 +227,6 @@ class Player(BaseHTTPRequestHandler):
             "meta",
             "atlas",
             "raster",
-            "labels",
             "rules",
             "series",
             "flags",

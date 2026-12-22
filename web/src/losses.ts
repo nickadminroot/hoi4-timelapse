@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { campAt, type CampPlan } from './camps'
 import type { Dict, Meta, Series, Stamp } from './data'
 
@@ -24,44 +25,44 @@ export const mainCurves = [
 ]
 
 const ground = {
-  ground: 'Наземная техника',
-  battle: 'Наземные бои',
-  attrition: 'Износ и прочие причины',
-  wear: 'Износ вне боя',
-  combat_wear: 'Износ в бою',
-  training: 'Учения',
-  logistics: 'Снабжение',
-  recovered: 'Возвращённая техника',
-  infantry: 'Пехотное оружие',
-  support: 'Доп. оснащение',
-  armor: 'Бронетехника',
-  guns: 'Артиллерия, ПТО и ПВО',
-  transport: 'Транспорт',
-  other: 'Прочее снаряжение',
+  ground: msg.groundEquipment,
+  battle: msg.landBattles,
+  attrition: msg.attritionAndOtherCauses,
+  wear: msg.nonCombatAttrition,
+  combat_wear: msg.combatAttrition,
+  training: msg.exercises,
+  logistics: msg.supply,
+  recovered: msg.recoveredEquipment,
+  infantry: msg.lossesInfantryWeapons,
+  support: msg.supportEquipment,
+  armor: msg.lossesArmour,
+  guns: msg.artilleryAtAndAa,
+  transport: msg.transport,
+  other: msg.otherEquipment,
 }
 const air = {
-  air: 'Авиация',
-  dogfight: 'Воздушные бои',
-  aa: 'Огонь ПВО',
-  accident: 'Аварии',
-  bombed: 'На аэродромах',
-  kamikaze: 'Камикадзе',
-  fighter: 'Истребители',
-  cas: 'Штурмовики',
-  bomber: 'Бомбардировщики',
-  misc_air: 'Прочие самолёты',
+  air: msg.airForce,
+  dogfight: msg.airCombat,
+  aa: msg.antiAirFire,
+  accident: msg.accidents,
+  bombed: msg.onAirfields,
+  kamikaze: msg.kamikaze,
+  fighter: msg.lossesFighters,
+  cas: msg.closeAirSupport,
+  bomber: msg.bombers,
+  misc_air: msg.otherAircraft,
 }
-const combined = { total: 'Техника и авиация' }
+const combined = { total: msg.equipmentAndAircraft }
 const industry = {
-  output: 'Военная выработка',
-  balance: 'Выработка минус потери',
-  share: 'Потери к выработке',
+  output: msg.militaryOutput,
+  balance: msg.outputMinusLosses,
+  share: msg.lossesOutput,
 }
-const coverage = { unpriced_ground: 'Без цены · техника', unpriced_air: 'Без цены · самолёты' }
+const coverage = { unpriced_ground: msg.unpricedEquipment, unpriced_air: msg.unpricedAircraft }
 const holdings: Dict<string> = {
-  owned_ground_ic: 'Наземное снаряжение · всего',
-  owned_air_ic: 'Авиация · всего',
-  assets_unpriced: 'Без цены в запасе, очереди и частях',
+  owned_ground_ic: msg.groundEquipmentTotal,
+  owned_air_ic: msg.aircraftTotal,
+  assets_unpriced: msg.unpricedInStockQueueAndUnits,
 }
 export const assetKey = (k: string) => Object.hasOwn(holdings, k)
 const components: Dict<string> = { ...ground, ...air, ...combined, ...industry, ...coverage }
@@ -69,24 +70,24 @@ const weekly = (key: string) => key.startsWith('week_')
 const component = (key: string) => key.slice(5, -3)
 export const costKey = (key: string) => /^(week|loss)_.+_ic$/.test(key) || assetKey(key)
 export const costUnit = (key: string) =>
-  key.includes('unpriced') ? 'шт.' : key.includes('share_') ? '%' : 'IC'
+  key.includes('unpriced') ? msg.lossesUnits : key.includes('share_') ? '%' : 'IC'
 export const lostCost = (key: string) =>
   costKey(key) && !assetKey(key) && !['recovered', 'output', 'balance'].includes(component(key))
 export const weekPeople = 'week_casualties'
 export const defaultCurves = ['front_losses', 'loss_ground_ic', 'loss_air_ic']
 export const triple = 'loss_charts'
-export const curveTitles = ['Люди', 'Техника · IC', 'Авиация · IC']
+export const curveTitles = [msg.lossesManpower, msg.equipmentIc, msg.aircraftIc]
 export const curvesFor = (front: boolean) =>
   front ? defaultCurves : ['observed_casualties', ...defaultCurves.slice(1)]
 export const chartOptions = (keys: string[], front = true) =>
   curvesFor(front).every((k) => keys.includes(k)) ? [triple, ...keys] : keys
 export const weeklyRows = [weekPeople, 'week_ground_ic', 'week_air_ic']
 export const costGroups = [
-  'Потери в IC · 7 суток',
-  'Потери в IC · накопленные',
-  'Производство и потери',
-  'Полнота оценки',
-  'Общая стоимость',
+  msg.icLosses7Days,
+  msg.icLossesCumulative,
+  msg.productionAndLosses,
+  msg.estimateCoverage,
+  msg.totalCost,
 ]
 export function costMetric(key: string) {
   if (assetKey(key))
@@ -97,47 +98,29 @@ export function costMetric(key: string) {
   const k = component(key),
     week = weekly(key)
   const group = k in industry ? costGroups[2] : k in coverage ? costGroups[3] : costGroups[week ? 0 : 1]
-  const name = components[k] + ' · ' + costUnit(key) + (week ? ' · 7 дн.' : ' · всего')
+  const name = components[k] + ' · ' + costUnit(key) + (week ? msg.period7D : msg.lossesTotal)
   return { group, name }
 }
 export function costSource(key: string, front: boolean) {
-  if (key === 'assets_unpriced')
-    return 'Количество единиц без доступной цены в частях, очереди и на складах. В стоимость они не включены.'
+  if (key === 'assets_unpriced') return msg.unpricedHint
   if (assetKey(key)) {
-    const source =
-      key === 'owned_ground_ic'
-        ? 'Снаряжение в дивизиях, на складах и уже выданное в очередь развёртывания. Потребность и будущие повторы не учитываются.'
-        : 'Все самолёты в крыльях и на складах.'
-    return (
-      source +
-      ' Оценка на дату сейва по последней известной цене модели на производственной линии, базовой стоимости или аналогам. Для альянса берётся его состав на эту дату.'
-    )
+    const source = key === 'owned_ground_ic' ? msg.groundCostHint : msg.airCostHint
+    return source + msg.priceSource
   }
   const k = component(key)
   const period = weekly(key)
-    ? 'За 7 игровых суток по датам наблюдений. '
+    ? msg.over7GameDaysBasedOn
     : front
-      ? 'С начала фронта. '
-      : 'С начала ветки. '
-  if (k in coverage)
-    return period + 'Количество потерянных единиц без доступной цены. В сумму IC они не включены.'
-  if (k in industry)
-    return (
-      period +
-      'Военная выработка по скорости линий между сейвами. В сравнении учтены наземная техника и авиация, без трофеев и ленд-лиза. При нулевой выработке доля не определена.'
-    )
-  let text = period + 'Оценка стоимости восполнения в IC. '
-  if (!(k in air))
-    text +=
-      'Журналы стран и уникальные боевые отчёты. Цены линий, базовые цены и аналоги из правил партии. Возврат техники показан отдельно. '
-  if (k in air || k === 'total')
-    text +=
-      'Свои потери по воздушным регионам. Цена взвешена по моделям крыльев того же класса в регионе, стране или мире. '
-  if (front)
-    text +=
-      'Место боя берётся из отчёта. Остальные потери распределены по составу частей до 1 000 км и участкам линии в воздушных регионах. Тыл и учения остаются у страны. '
-  if (['wear', 'combat_wear', 'training'].includes(k)) text += 'Расшифровка кода причины предварительная. '
-  return text + 'Пропуски журналов и техника без оценки могут занижать сумму.'
+      ? msg.sinceTheFrontFormed
+      : msg.sinceTheBranchBegan
+  if (k in coverage) return period + msg.lostItemsWithNoAvailablePrice
+  if (k in industry) return period + msg.outputLossesHint
+  let text = period + msg.estimatedReplacementCostInIc
+  if (!(k in air)) text += msg.landLossSource
+  if (k in air || k === 'total') text += msg.airLossSource
+  if (front) text += msg.frontLossSource
+  if (['wear', 'combat_wear', 'training'].includes(k)) text += msg.causeCodesAreTentative
+  return text + msg.gapsInLogsAndUnpricedEquipment
 }
 function costFields(planes: boolean, front: boolean) {
   const keys = [

@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useMemo, useState, type ReactNode } from 'react'
 import { ChartLine, Check, ChevronDown, Expand, LayoutGrid, Maximize2, RotateCcw, X } from 'lucide-react'
 import { abbreviated, dateLabel, fmt, matches, type Dict } from './data'
@@ -13,30 +14,30 @@ import { mainCurves as main } from './losses'
 import './dashboard.css'
 
 const presets: [string, string[]][] = [
-  ['Основные', main],
-  ['Потери', main.slice(4)],
-  ['За неделю', ['week_casualties', 'week_ground_ic', 'week_air_ic']],
+  [msg.core, main],
+  [msg.losses, main.slice(4)],
+  [msg.weekly, ['week_casualties', 'week_ground_ic', 'week_air_ic']],
 ]
 const compactNames: Dict<string> = {
-  est_mil_ic: 'Военная выработка за всё время · IC',
-  soldiers: 'Личный состав',
-  owned_ground_ic: 'Вся техника · IC',
-  owned_air_ic: 'Вся авиация · IC',
-  observed_casualties: 'Потери людей',
-  loss_ground_ic: 'Потери техн. · IC',
-  loss_air_ic: 'Потери ВВС · IC',
-  week_casualties: 'Люди · 7 дн.',
-  week_ground_ic: 'Армия · IC · 7 дн.',
-  week_air_ic: 'ВВС · IC · 7 дн.',
+  est_mil_ic: msg.cumulativeMilitaryOutputIc,
+  soldiers: msg.manpower,
+  owned_ground_ic: msg.allEquipmentIc,
+  owned_air_ic: msg.allAircraftIc,
+  observed_casualties: msg.dashboardCasualties,
+  loss_ground_ic: msg.equipmentLostIc,
+  loss_air_ic: msg.aircraftLostIc,
+  week_casualties: msg.casualties7D,
+  week_ground_ic: msg.armyIc7D,
+  week_air_ic: msg.airIc7D,
 }
 const titles: Dict<string> = {
   est_mil_ic: compactNames.est_mil_ic,
-  soldiers: 'Личный состав дивизий',
-  owned_ground_ic: 'Наземное снаряжение · всего IC',
-  owned_air_ic: 'Авиация · всего IC',
-  observed_casualties: 'Потери людей за всё время',
-  loss_ground_ic: 'Потери техники за всё время · IC',
-  loss_air_ic: 'Потери авиации за всё время · IC',
+  soldiers: msg.divisionManpower,
+  owned_ground_ic: msg.groundEquipmentTotalIc,
+  owned_air_ic: msg.aircraftTotalIc,
+  observed_casualties: msg.cumulativeCasualties,
+  loss_ground_ic: msg.cumulativeEquipmentLossesIc,
+  loss_air_ic: msg.cumulativeAircraftLossesIc,
 }
 const title = (key: string) => titles[key] || label(key)
 function choose(keys: string[], available: string[]) {
@@ -62,7 +63,7 @@ function Choices({
     <div className="dash-picker" ref={ref}>
       <button
         className="row"
-        aria-label="Выбрать графики"
+        aria-label={msg.selectCharts}
         aria-expanded={!!panel}
         onClick={() => {
           toggle('fields')
@@ -70,14 +71,15 @@ function Choices({
         }}
       >
         <LayoutGrid size={15} className="mint" />
-        Графики · {keys.length}
+        {msg.charts}
+        {keys.length}
         <ChevronDown size={13} />
       </button>
       {panel && (
         <div className="dash-menu flyout">
           <div className="row">
-            <Field q={q} set={search} hint="Добавить показатель" />
-            <Button tip="Закрыть выбор" icon={X} onClick={close} />
+            <Field q={q} set={search} hint={msg.addMetric} />
+            <Button tip={msg.closeSelection} icon={X} onClick={close} />
           </div>
           <div className="dash-presets">
             {presets.map(([name, items]) => {
@@ -113,7 +115,7 @@ function Choices({
                     <span>{title(k)}</span>
                   </button>
                   <Button
-                    tip={'Только этот график · ' + title(k)}
+                    tip={msg.onlyThisChart + title(k)}
                     icon={Expand}
                     size={13}
                     onClick={() => {
@@ -124,7 +126,7 @@ function Choices({
                 </div>
               )
             })}
-            {!all.length && <span className="muted">Нет совпадений</span>}
+            {!all.length && <span className="muted">{msg.noMatches}</span>}
           </div>
         </div>
       )}
@@ -173,12 +175,7 @@ export function Dashboard({ codes, place, children }: Props) {
       <div className="dash-tools row">
         <Choices keys={keys} available={available} change={change} />
         {keys.join() !== defaults.join() && (
-          <Button
-            tip="Вернуть основные графики"
-            icon={RotateCcw}
-            size={14}
-            onClick={() => change(defaults)}
-          />
+          <Button tip={msg.restoreCoreCharts} icon={RotateCcw} size={14} onClick={() => change(defaults)} />
         )}
         <ChartScaleControl slot={slot} compact={place !== 'report' || w < 620} />
         {children}
@@ -214,7 +211,7 @@ export function Dashboard({ codes, place, children }: Props) {
             <div key={k} className="dash-cell" data-field={k}>
               <div className="row dash-caption">
                 <button
-                  aria-label={'Развернуть · ' + title(k)}
+                  aria-label={msg.expand + title(k)}
                   title={hint}
                   onClick={() => {
                     if (!map) p.setScale('analysis', scale)
@@ -226,7 +223,7 @@ export function Dashboard({ codes, place, children }: Props) {
                 </button>
                 {count > 1 && (
                   <Button
-                    tip={'Оставить один график · ' + title(k)}
+                    tip={msg.showOnlyThisChart + title(k)}
                     size={12}
                     icon={Expand}
                     onClick={() => change([k])}
@@ -270,8 +267,8 @@ export function Dashboard({ codes, place, children }: Props) {
       </div>
       <div className="dash-dates row between">
         <span>{start}</span>
-        <span title="Стоимость зависит от цен доступных моделей и полноты журналов потерь">
-          {p.repo.losses.missingQueue ? 'IC без очереди' : 'IC · оценка'}
+        <span title={msg.costDependsOnAvailableModelPrices}>
+          {p.repo.losses.missingQueue ? msg.icExclQueue : msg.icEstimate}
         </span>
         <span>{end}</span>
       </div>
@@ -282,7 +279,7 @@ export function MapMode() {
   const p = usePlayer()
   return (
     <Button
-      tip={p.overview ? 'Показать график из анализа' : 'Показать обзор графиков'}
+      tip={p.overview ? msg.showAnalysisChart : msg.showChartOverview}
       icon={p.overview ? ChartLine : LayoutGrid}
       size={15}
       onClick={() => {

@@ -1,3 +1,4 @@
+import { msg, locale } from './i18n'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Anchor,
@@ -88,7 +89,7 @@ function Read<T>({ url, children }: { url: string; children: (value: T) => React
         if (!signal.aborted) setData(value)
       })
       .catch((e) => {
-        if (!signal.aborted) setError(e.message || 'Не удалось получить данные')
+        if (!signal.aborted) setError(e.message || msg.couldNotLoadData)
       })
     return () => controller.abort()
   }, [url, retry])
@@ -103,17 +104,17 @@ function Read<T>({ url, children }: { url: string; children: (value: T) => React
             setRetry((n) => n + 1)
           }}
         >
-          Повторить
+          {msg.retry}
         </button>
       </div>
     )
   if (data === undefined)
     return (
       <div className="at-status" role="status">
-        Читаем журнал…
+        {msg.readingLog}
       </div>
     )
-  if (data === null) return <div className="at-status">Нет данных в этом сейве</div>
+  if (data === null) return <div className="at-status">{msg.noDataInThisSave}</div>
   return children(data)
 }
 
@@ -130,12 +131,12 @@ const keywords = (query: string) => norm(query.trim()).split(/\s+/)
 const includes = (index: string, words: string[]) => words.every((w) => index.includes(w))
 const countryText = (repo: Replay, tag?: string | null) => (tag ? `${tag} ${repo.name(tag)}` : '')
 const byCountry = (repo: Replay, tags: string[]) =>
-  [...new Set(tags)].sort((a, b) => repo.name(a).localeCompare(repo.name(b), 'ru'))
+  [...new Set(tags)].sort((a, b) => repo.name(a).localeCompare(repo.name(b), locale))
 const place = (repo: Replay, id: number) =>
   repo.labels.cities[id] ||
   repo.labels.states[repo.prov[id]?.[3]] ||
   repo.labels.regions?.[repo.labels.zone?.[id] ?? -1] ||
-  (id ? `Провинция ${id}` : 'Место неизвестно')
+  (id ? msg.provinceNumber(id) : msg.unknownLocation)
 const day = (repo: Replay, frame: number) => repo.meta.frames[frame - 1]?.date
 // Save hours start 5000 years before year zero. Use HOI4's calendar, also for pre-campaign history.
 function when(hours: number) {
@@ -167,7 +168,7 @@ function MapLink({ p, id, children }: { p: ReportProps; id: number; children?: R
       className="at-link"
       disabled={!p.repo.prov[id]}
       onClick={() => p.go(id)}
-      title={`Показать на карте · №${id}`}
+      title={msg.showProvinceOnMap(id)}
     >
       <MapPin size={14} />
       {children || place(p.repo, id)}
@@ -201,8 +202,8 @@ function Countries({
 }) {
   if (tags.length < 2) return null
   return (
-    <select aria-label="Страна" value={value} onChange={(e) => set(e.target.value)}>
-      <option value="">Все страны</option>
+    <select aria-label={msg.country} value={value} onChange={(e) => set(e.target.value)}>
+      <option value="">{msg.allCountries}</option>
       {tags.map((tag) => (
         <option key={tag} value={tag}>
           {repo.name(tag)} · {tag}
@@ -225,7 +226,7 @@ function Pages<T>({
   const [index, setIndex] = useState(0)
   const count = rows.length,
     last = Math.ceil(count / size) - 1
-  if (!count) return <div className="at-status">По этим условиям нет записей</div>
+  if (!count) return <div className="at-status">{msg.noEntriesMatchTheseFilters}</div>
   const page = Math.min(last, index),
     start = page * size
   return (
@@ -237,20 +238,22 @@ function Pages<T>({
             <button
               className="at-btn"
               disabled={!page}
-              aria-label="Предыдущая страница"
+              aria-label={msg.previousPage}
               onClick={() => setIndex(page - 1)}
             >
               <ChevronLeft size={16} />
             </button>
           )}
           <span className="at-num">
-            {start + 1}–{Math.min(start + size, count)} из {fmt(count)}
+            {start + 1}–{Math.min(start + size, count)}
+            {msg.of}
+            {fmt(count)}
           </span>
           {last > 0 && (
             <button
               className="at-btn"
               disabled={page === last}
-              aria-label="Следующая страница"
+              aria-label={msg.nextPage}
               onClick={() => setIndex(page + 1)}
             >
               <ChevronRight size={16} />
@@ -272,39 +275,39 @@ function Meter({ a, b }: { a: number; b: number }) {
 }
 
 const classes: Record<string, string> = {
-  tank: 'Танки',
-  tank_aa: 'ЗСУ',
-  tank_destroyer: 'ПТ-САУ',
-  tank_artillery: 'САУ',
-  tank_flame: 'Огнемётные танки',
-  tank_amphibious: 'Плавающие танки',
-  anti_tank: 'Противотанковые орудия',
-  artillery: 'Артиллерия',
-  aircraft: 'Самолёты',
-  infantry_equipment: 'Пехотное снаряжение',
-  support_equipment: 'Доп. оснащение',
-  motorized_equipment: 'Автотранспорт',
-  mechanized_equipment: 'Бронетранспортёры',
-  anti_air_equipment: 'Зенитные орудия',
+  tank: msg.tanks,
+  tank_aa: msg.spAntiAir,
+  tank_destroyer: msg.tankDestroyers,
+  tank_artillery: msg.spArtillery,
+  tank_flame: msg.flameTanks,
+  tank_amphibious: msg.amphibiousTanks,
+  anti_tank: msg.antiTankGuns,
+  artillery: msg.artillery,
+  aircraft: msg.aircraft,
+  infantry_equipment: msg.infantryEquipment,
+  support_equipment: msg.supportEquipment,
+  motorized_equipment: msg.motorized,
+  mechanized_equipment: msg.mechanized,
+  anti_air_equipment: msg.antiAirGuns,
 }
 function category(repo: Replay, model: Design) {
   const k = model.category || model.type
-  return k ? classes[k.replace(/_\d+$/, '')] || repo.term(k) : 'Без класса'
+  return k ? classes[k.replace(/_\d+$/, '')] || repo.term(k) : msg.unclassified
 }
 function modelName(repo: Replay, model?: Design) {
   const type = model?.type ? repo.term(model.type) : ''
   const name = model?.name ? repo.labels.equipment[model.name] || model.name : ''
-  return { title: name || type || 'Неизвестная модель', subtitle: name && name !== type ? type : '' }
+  return { title: name || type || msg.unknownModel, subtitle: name && name !== type ? type : '' }
 }
-const reasons = ['Боевые потери', 'Прочий износ', 'Износ в бою', 'Учения']
-const reasonName = (k: number) => reasons[k] || 'Причина неизвестна'
+const reasons = [msg.combatLosses, msg.otherAttrition, msg.combatAttrition, msg.exercises]
+const reasonName = (k: number) => reasons[k] || msg.unknownCause
 function Seen({ p, frame }: { p: ReportProps; frame: number }) {
   const date = day(p.repo, frame)
   return (
     <button
       className="at-link at-num"
       disabled={!date || frame === p.s.stamp.frame}
-      title={`Перейти к сейву №${frame} · ${date}`}
+      title={msg.goToDatedSave(frame, date)}
       onClick={() => p.jump(frame)}
     >
       {date ? dateLabel(date, 'numbers') : '—'}
@@ -352,8 +355,7 @@ function EquipmentLog({ p, items }: { p: ReportProps; items: Equipment[] }) {
       causes: [...causes].sort((a, b) => a[0] - b[0]),
     }
   }, [repo, items])
-  if (!items.length)
-    return <div className="at-status">Журнал не содержит изменений потерь техники за период</div>
+  if (!items.length) return <div className="at-status">{msg.noChangesInEquipmentLossesRecorded}</div>
   const words = keywords(query)
   const filtered = rows.filter(
     (x) =>
@@ -365,7 +367,7 @@ function EquipmentLog({ p, items }: { p: ReportProps; items: Equipment[] }) {
   if (order === 'last') filtered.sort((a, b) => b.last - a.last)
   if (order === 'first') filtered.sort((a, b) => a.first - b.first)
   if (order === 'low') filtered.sort((a, b) => a.amount - b.amount)
-  if (order === 'model') filtered.sort((a, b) => a.title.localeCompare(b.title, 'ru'))
+  if (order === 'model') filtered.sort((a, b) => a.title.localeCompare(b.title, locale))
   const scale = Math.max(...causes.map(([, v]) => Math.abs(v)), 1)
   const reset = () => {
     setReason(null)
@@ -378,9 +380,9 @@ function EquipmentLog({ p, items }: { p: ReportProps; items: Equipment[] }) {
       <div className="at-heading">
         <h3>
           <PackageMinus />
-          Потери техники
+          {msg.equipmentLosses}
         </h3>
-        <span>Расшифровка причин предположительная</span>
+        <span>{msg.causesAreInferred}</span>
       </div>
       <div className="at-causes">
         {causes.map(([id, value]) => (
@@ -396,25 +398,25 @@ function EquipmentLog({ p, items }: { p: ReportProps; items: Equipment[] }) {
         ))}
       </div>
       <div className="at-toolbar">
-        <Find hint="Модель, страна, ID" value={query} set={setQuery} />
+        <Find hint={msg.modelCountryId} value={query} set={setQuery} />
         <Countries repo={repo} tags={tags} value={tag} set={setTag} />
-        <select aria-label="Класс техники" value={group} onChange={(e) => setGroup(e.target.value)}>
-          <option value="">Все классы</option>
+        <select aria-label={msg.equipmentClass} value={group} onChange={(e) => setGroup(e.target.value)}>
+          <option value="">{msg.allClasses}</option>
           {groups.map(([k, v]) => (
             <option value={k} key={k}>
               {k} · {amount(v)}
             </option>
           ))}
         </select>
-        <select aria-label="Сортировка техники" value={order} onChange={(e) => setOrder(e.target.value)}>
-          <option value="amount">Больше потерь</option>
-          <option value="low">Меньше потерь</option>
-          <option value="last">Сначала свежие</option>
-          <option value="first">Сначала ранние</option>
-          <option value="model">По модели</option>
+        <select aria-label={msg.sortEquipment} value={order} onChange={(e) => setOrder(e.target.value)}>
+          <option value="amount">{msg.mostLosses}</option>
+          <option value="low">{msg.fewestLosses}</option>
+          <option value="last">{msg.newestFirst}</option>
+          <option value="first">{msg.oldestFirst}</option>
+          <option value="model">{msg.byModel}</option>
         </select>
         {(query || group || tag || reason !== null) && (
-          <button className="at-btn" aria-label="Сбросить фильтры техники" onClick={reset}>
+          <button className="at-btn" aria-label={msg.resetEquipmentFilters} onClick={reset}>
             <X size={15} />
           </button>
         )}
@@ -425,7 +427,9 @@ function EquipmentLog({ p, items }: { p: ReportProps; items: Equipment[] }) {
         size={7}
         summary={
           <>
-            В выборке <strong>{quantity(sum(filtered, (x) => x.amount))}</strong> ед.
+            {msg.selected}
+            <strong>{quantity(sum(filtered, (x) => x.amount))}</strong>
+            {msg.units}
           </>
         }
       >
@@ -434,11 +438,11 @@ function EquipmentLog({ p, items }: { p: ReportProps; items: Equipment[] }) {
             <table className="at-equipment">
               <thead>
                 <tr>
-                  <th>Владелец</th>
-                  <th>Модель · разработчик</th>
-                  <th>Причина</th>
-                  <th>Изменения · от и до</th>
-                  <th>Потеряно</th>
+                  <th>{msg.owner}</th>
+                  <th>{msg.modelDesigner}</th>
+                  <th>{msg.cause}</th>
+                  <th>{msg.changesFromAndTo}</th>
+                  <th>{msg.lost}</th>
                 </tr>
               </thead>
               <tbody>
@@ -472,8 +476,8 @@ function EquipmentLog({ p, items }: { p: ReportProps; items: Equipment[] }) {
         )}
       </Pages>
       <p className="at-note">
-        В одной сумме смешаны разные виды снаряжения. Отрицательные значения отражают поправки к журналу.
-        {faction(p.code) && ' Членство в альянсе учтено на момент изменения.'}
+        {msg.theTotalIncludesDifferentEquipmentTypes}
+        {faction(p.code) && msg.factionMembershipIsTakenAtThe}
       </p>
     </section>
   )
@@ -496,12 +500,15 @@ function TopShips({ p, ships, choose }: { p: ReportProps; ships: Ship[]; choose:
   if (!leaders.length) return null
   return (
     <div className="at-leaders">
-      <span>По числу потопленных</span>
+      <span>{msg.byShipsSunk}</span>
       {leaders.map(({ ship, count }, i) => (
         <button
           key={i}
           onClick={() => choose(ship)}
-          title={`${countryText(p.repo, ship.killer_tag)} · ${vessel(p.repo, ship.killer_definition)} · записи по имени`}
+          title={msg.entriesByName(
+            countryText(p.repo, ship.killer_tag),
+            vessel(p.repo, ship.killer_definition),
+          )}
         >
           <Flag p={p} tag={ship.killer_tag} />
           {ship.killer_name}
@@ -575,16 +582,16 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
       ),
     }
   }, [repo, p, ships, convoys])
-  if (!all.length) return <div className="at-status">В морской истории нет записей</div>
+  if (!all.length) return <div className="at-status">{msg.noNavalHistoryEntries}</div>
   const modes = [
-    { id: 'ships', name: 'Корабли', check: (s: Ship | null) => !!s },
-    { id: 'subs', name: 'Из них подлодки', check: (s: Ship | null) => s?.definition === 'submarine' },
+    { id: 'ships', name: msg.ships, check: (s: Ship | null) => !!s },
+    { id: 'subs', name: msg.ofWhichSubmarines, check: (s: Ship | null) => s?.definition === 'submarine' },
     {
       id: 'attacker',
-      name: 'От атак подлодок',
+      name: msg.bySubmarineAttack,
       check: (s: Ship | null) => s?.killer_definition === 'submarine',
     },
-    { id: 'convoys', name: 'Конвои', check: (s: Ship | null) => !s },
+    { id: 'convoys', name: msg.convoys, check: (s: Ship | null) => !s },
   ]
   const words = keywords(query),
     isConvoy = mode === 'convoys'
@@ -615,9 +622,9 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
     <>
       <div className="at-navy">
         <div>
-          <span>Итоги</span>
-          <b className="at-red">Потеряно</b>
-          <b className="at-mint">Потоплено</b>
+          <span>{msg.results}</span>
+          <b className="at-red">{msg.lost}</b>
+          <b className="at-mint">{msg.sunk}</b>
         </div>
         {modes.map((m) => {
           const subset = all.filter((x) => m.check(x.ship))
@@ -641,26 +648,22 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
         })}
       </div>
       <div className="at-toolbar">
-        <Find value={query} set={setQuery} hint={isConvoy ? 'Месяц, страна' : 'Корабль, класс, район'} />
-        <select value={side} aria-label="Чьи потери" onChange={(e) => setSide(e.target.value)}>
-          <option value="">Обе стороны</option>
-          <option value="own">Свои потери</option>
-          <option value="hit">Потоплено нами</option>
+        <Find value={query} set={setQuery} hint={isConvoy ? msg.monthCountry : msg.shipClassRegion} />
+        <select value={side} aria-label={msg.lossesBySide} onChange={(e) => setSide(e.target.value)}>
+          <option value="">{msg.bothSides}</option>
+          <option value="own">{msg.ourLosses}</option>
+          <option value="hit">{msg.sunkByUs}</option>
         </select>
         <Countries repo={repo} tags={tags} value={tag} set={setTag} />
-        <select
-          value={order}
-          aria-label="Сортировка морской истории"
-          onChange={(e) => setOrder(e.target.value)}
-        >
-          <option value="latest">Сначала свежие</option>
-          <option value="earliest">Сначала ранние</option>
-          {isConvoy && <option value="count">Больше потерь</option>}
+        <select value={order} aria-label={msg.sortNavalHistory} onChange={(e) => setOrder(e.target.value)}>
+          <option value="latest">{msg.newestFirst}</option>
+          <option value="earliest">{msg.oldestFirst}</option>
+          {isConvoy && <option value="count">{msg.mostLosses}</option>}
         </select>
       </div>
       {killer ? (
         <div className="at-leaders">
-          <button onClick={() => setKiller(null)} aria-label="Убрать фильтр по кораблю">
+          <button onClick={() => setKiller(null)} aria-label={msg.clearShipFilter}>
             <Flag p={p} tag={killer.killer_tag} />
             {killer.killer_name}
             <X size={13} />
@@ -675,8 +678,8 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
         size={6}
         summary={
           <>
-            {isConvoy ? 'Конвоев' : 'Кораблей'} в выборке{' '}
-            <strong className="at-num">{fmt(sum(filtered, (x) => x.count))}</strong>
+            {isConvoy ? msg.attritionConvoys : msg.attritionShips}
+            {msg.attritionSelected} <strong className="at-num">{fmt(sum(filtered, (x) => x.count))}</strong>
           </>
         }
       >
@@ -685,10 +688,10 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
             <table className={isConvoy ? 'at-convoy' : 'at-ships'}>
               <thead>
                 <tr>
-                  <th>{isConvoy ? 'Месяц' : 'Дата · район'}</th>
-                  <th>{isConvoy ? 'Владелец' : 'Потерянный корабль'}</th>
-                  <th>Кто потопил</th>
-                  <th>{isConvoy ? 'Конвои' : 'Морской бой'}</th>
+                  <th>{isConvoy ? msg.month : msg.dateRegion}</th>
+                  <th>{isConvoy ? msg.owner : msg.shipLost}</th>
+                  <th>{msg.sunkBy}</th>
+                  <th>{isConvoy ? msg.convoys : msg.navalBattle}</th>
                 </tr>
               </thead>
               <tbody>
@@ -727,22 +730,20 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
           </div>
         )}
       </Pages>
-      <p className="at-note">
-        Подлодки включены в число кораблей. Для конвоев указаны месяц и страны без класса атакующего.
-      </p>
+      <p className="at-note">{msg.shipsIncludeSubmarinesConvoyEntriesShow}</p>
     </>
   )
 }
 
 const resources: Record<string, string> = {
-  trains: 'Поезда',
-  railways: 'Железные дороги',
-  trucks_attrition: 'Грузовики · износ',
-  trucks_killed: 'Грузовики · уничтожено',
+  trains: msg.trains,
+  railways: msg.railways,
+  trucks_attrition: msg.trucksAttrition,
+  trucks_killed: msg.trucksDestroyed,
 }
 function Logistics({ p, rows }: { p: ReportProps; rows: Supply[] }) {
   const [tag, setTag] = useState('')
-  if (!rows.length) return <div className="at-status">В журнале снабжения нет потерь</div>
+  if (!rows.length) return <div className="at-status">{msg.noLossesInTheSupplyLog}</div>
   // supply_system_2 has a 30-slot daily ring in 1.20. Only nonzero slots are exported.
   // Align countries by age within their own ring, never by the raw slot ID.
   const slots = Math.max(30, ...rows.map((x) => Math.max(x.slot, x.last_index) + 1))
@@ -765,13 +766,13 @@ function Logistics({ p, rows }: { p: ReportProps; rows: Supply[] }) {
     if (x.last_train_province > 0) trains.set(x.tag, x.last_train_province)
   }
   const days = Array.from({ length: slots }, (_, i) => i)
-  const label = (age: number) => (age ? `−${age} дн.` : 'Последний')
+  const label = (age: number) => (age ? msg.daysAgo(age) : msg.latest)
   return (
     <section>
       <div className="at-heading">
         <h3>
           <TrainFront />
-          Снабжение
+          {msg.supply}
         </h3>
         <Countries
           repo={p.repo}
@@ -784,8 +785,9 @@ function Logistics({ p, rows }: { p: ReportProps; rows: Supply[] }) {
         />
       </div>
       <p className="at-note">
-        Суточный журнал за {slots} дней. Справа последний день, масштаб у каждого графика свой. Возможны
-        совпадения с потерями техники.
+        {msg.dailyLogFor}
+        {slots}
+        {msg.dailyLogHint}
       </p>
       <div className="at-supply">
         {columns.map((col) => {
@@ -810,13 +812,13 @@ function Logistics({ p, rows }: { p: ReportProps; rows: Supply[] }) {
         })}
       </div>
       <details className="at-days">
-        <summary>По дням · от последней записи</summary>
-        {undated && <p className="at-note">Часть записей без даты вошла только в общую сумму.</p>}
+        <summary>{msg.daysSinceLastEntry}</summary>
+        {undated && <p className="at-note">{msg.someUndatedEntriesCountTowardsThe}</p>}
         <div className="at-scroll">
           <table>
             <thead>
               <tr>
-                <th>День</th>
+                <th>{msg.day}</th>
                 {columns.map((c) => (
                   <th key={c.key}>{c.label}</th>
                 ))}
@@ -837,7 +839,7 @@ function Logistics({ p, rows }: { p: ReportProps; rows: Supply[] }) {
       </details>
       {trains.size > 0 && (
         <div className="at-trains">
-          <span>Последняя потеря поезда</span>
+          <span>{msg.lastTrainLost}</span>
           {[...trains].map(([tag, id]) => (
             <span key={tag}>
               <Country p={p} tag={tag} /> <MapLink p={p} id={id} />
@@ -860,35 +862,36 @@ function Period({ p, data }: { p: ReportProps; data: Losses }) {
   const cards = [
     {
       icon: Users,
-      title: 'Личный состав',
+      title: msg.manpower,
       value: diff('observed_casualties'),
       metric: 'observed_casualties',
-      note: 'По парам противников',
+      note: msg.byOpposingPair,
     },
     {
       icon: PackageMinus,
-      title: 'Снаряжение',
+      title: msg.equipment,
       value: sum(data.equipment, (x) => x.amount),
       metric: 'observed_equipment',
-      note: 'Все модели, ед.',
+      note: msg.allModelsUnits,
     },
     {
       icon: Plane,
-      title: 'Самолёты',
+      title: msg.aircraft,
       value: diff('loss_plane'),
       metric: 'loss_plane',
-      note: 'По журналу авиации',
+      note: msg.fromTheAirLog,
     },
   ]
   const from = repo.meta.frames[first]
   return (
     <section>
       <div className="at-heading">
-        <h3>За период</h3>
+        <h3>{msg.period}</h3>
         {from && (
           <span className="at-num">
             {dateLabel(from.date, 'numbers')} — {dateLabel(s.stamp.date, 'numbers')} ·{' '}
-            {fmt((s.stamp.hours - from.hours) / 24, 2)} дн.
+            {fmt((s.stamp.hours - from.hours) / 24, 2)}
+            {msg.d}
           </span>
         )}
       </div>
@@ -897,7 +900,7 @@ function Period({ p, data }: { p: ReportProps; data: Losses }) {
           <button
             key={metric}
             disabled={repo.fields[metric] == null}
-            title={`Открыть график · ${title}`}
+            title={msg.openChart(title)}
             onClick={() => plot(metric)}
           >
             <span>
@@ -908,13 +911,13 @@ function Period({ p, data }: { p: ReportProps; data: Losses }) {
             <b className="at-num" title={fmt(value, 5)}>
               {value == null ? '—' : amount(value)}
             </b>
-            <small>{value == null ? 'Нет данных за период' : note}</small>
+            <small>{value == null ? msg.noDataForThisPeriod : note}</small>
           </button>
         ))}
       </div>
       <p className="at-note">
-        Прирост после начального сейва. Между снимками часть записей могла исчезнуть.
-        {data.start !== p.start && ' Начало ограничено текущей веткой партии.'}
+        {msg.increaseSinceTheFirstSaveIn}
+        {data.start !== p.start && msg.thePeriodStartsNoEarlierThan}
       </p>
     </section>
   )
@@ -936,17 +939,16 @@ export function Attrition(p: ReportProps) {
               <div className="at-heading">
                 <h3>
                   <Anchor />
-                  Морская история
+                  {msg.navalHistory}
                 </h3>
-                <span>Сейв от {dateLabel(s.stamp.date, 'short')}</span>
+                <span>
+                  {msg.saveFrom}
+                  {dateLabel(s.stamp.date, 'short')}
+                </span>
               </div>
               <p className="at-note">
-                Флот и снабжение показаны по журналам текущего сейва за весь доступный срок. Начало периода на
-                них не влияет.
-                {faction(code) &&
-                  (repo.plan
-                    ? ' Для кораблей взят состав лагеря на дату потопления, для конвоев — на конец указанного месяца или текущую дату, если месяц ещё идёт.'
-                    : ' Учтён нынешний состав альянса.')}
+                {msg.navalPeriodHint}
+                {faction(code) && (repo.plan ? msg.campMembershipHint : msg.usesCurrentFactionMembership)}
               </p>
               <Fleet p={p} ships={data.ships} convoys={data.convoys} />
             </section>
@@ -1004,12 +1006,12 @@ function describe(p: ReportProps, b: Battle) {
 }
 type Report = ReturnType<typeof describe>
 
-function SideMark({ p, side, win }: { p: ReportProps; side: Side; win: boolean }) {
+function SideMark({ p, side, win, label }: { p: ReportProps; side: Side; win: boolean; label: string }) {
   const title = side.tags.map((t) => p.repo.name(t)).join(', ')
   const tag = participants(p, side)[0] || side.tags[0]
   const others = side.tags.length - 1
   return (
-    <span className="at-mark" title={title || undefined}>
+    <span className="at-mark" data-label={label} title={title || undefined}>
       <span className={win ? 'at-mint' : ''}>
         {tag && <Flag p={p} tag={tag} />}
         {tag || '—'}
@@ -1034,28 +1036,31 @@ function SideSummary({
     <div className="at-side">
       <div className="at-sidehead">
         {attacking ? <Swords /> : <Shield />}
-        {attacking ? 'Наступление' : 'Оборона'}
+        {attacking ? msg.offensive : msg.defence}
         {win && (
           <span className="at-victory">
             <Check />
-            Победа
+            {msg.victory}
           </span>
         )}
       </div>
       <div className="at-participants">
         {side.tags.length
           ? side.tags.map((t) => <Country key={t} p={p} tag={t} full />)
-          : 'Страны неизвестны'}
+          : msg.unknownCountries}
       </div>
       <div className="at-facts">
         <span>
-          Потери, чел.<b className="at-num">{fmt(side.lost)}</b>
+          {msg.casualties}
+          <b className="at-num">{fmt(side.lost)}</b>
         </span>
-        <span title="Коэффициент авиации в потерях личного состава из отчёта боя">
-          Коэф. авиации<b className="at-num">{fmt(side.air, 5)}</b>
+        <span title={msg.airFactorInTheBattleReport}>
+          {msg.airFactor}
+          <b className="at-num">{fmt(side.air, 5)}</b>
         </span>
         <span>
-          Командир<b className="at-num">{side.leader ? `#${side.leader}` : '—'}</b>
+          {msg.commander}
+          <b className="at-num">{side.leader ? `#${side.leader}` : '—'}</b>
         </span>
       </div>
     </div>
@@ -1104,16 +1109,16 @@ function EquipmentSide({
   return (
     <div className="at-armory">
       <div className="at-armrow">
-        <b>{attacking ? 'Атака' : 'Оборона'}</b>
-        <span>Потери</span>
-        <span>Возврат</span>
+        <b>{attacking ? msg.attack : msg.defence}</b>
+        <span>{msg.losses}</span>
+        <span>{msg.recovered}</span>
       </div>
       {!rows.length ? (
-        <p className="at-note">Нет записей</p>
+        <p className="at-note">{msg.noEntries}</p>
       ) : (
         <>
           <div className="at-armrow at-armtotal">
-            <span>{query ? 'В выборке' : 'Всего, ед.'}</span>
+            <span>{query ? msg.attritionSelectedLabel : msg.totalUnits}</span>
             {quantity(sum(rows, (x) => x.lost))}
             {quantity(sum(rows, (x) => x.recovered))}
           </div>
@@ -1128,7 +1133,7 @@ function EquipmentSide({
               <div className="at-armrow" key={id}>
                 {model?.modules.length ? (
                   <details>
-                    <summary title="Показать модули">{name}</summary>
+                    <summary title={msg.showModules}>{name}</summary>
                     {model.modules.map(([slot, m], i) => (
                       <small key={i} title={`${slot} · ${m}`}>
                         {repo.term(m)}
@@ -1147,7 +1152,7 @@ function EquipmentSide({
           })}
           {rows.length > 5 && (
             <button className="at-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? 'Оставить первые пять' : `Все модели · ${fmt(rows.length)}`}
+              {expanded ? msg.showFirstFive : msg.allModels(fmt(rows.length))}
               <ChevronDown size={14} />
             </button>
           )}
@@ -1158,21 +1163,18 @@ function EquipmentSide({
 }
 function BattleEquipment({ p, data }: { p: ReportProps; data: BattleData }) {
   const [query, setQuery] = useState('')
-  if (!data.equipment.length) return <p className="at-note">В отчёте нет записей о технике</p>
+  if (!data.equipment.length) return <p className="at-note">{msg.noEquipmentEntriesInThisReport}</p>
   return (
     <>
       <div className="at-heading">
-        <h4>Потери и восстановление</h4>
-        {data.equipment.length > 6 && <Find hint="Модель, модуль, ID" value={query} set={setQuery} />}
+        <h4>{msg.lossesAndRecovery}</h4>
+        {data.equipment.length > 6 && <Find hint={msg.modelModuleId} value={query} set={setQuery} />}
       </div>
       <div className="at-pair">
         <EquipmentSide p={p} data={data} attacking query={query} />
         <EquipmentSide p={p} data={data} attacking={false} query={query} />
       </div>
-      <p className="at-note">
-        Возврат — восстановленная техника по отчёту стороны. Захват трофеев отдельно не указан. Итоги боя
-        могут входить в журнал потерь страны.
-      </p>
+      <p className="at-note">{msg.recoveryHint}</p>
     </>
   )
 }
@@ -1183,13 +1185,16 @@ function BattleSheet({ p, row }: { p: ReportProps; row: Report }) {
     <div className="at-sheet">
       <div className="at-heading">
         <span>
-          Бой №{b.battle} · провинция №{b.province}
+          {msg.battle}
+          {b.battle}
+          {msg.province}
+          {b.province}
           {region && region !== location ? ` · ${region}` : ''}
           {land ? ` · ${land}` : ''}
-          {!!b.snow && ' · Снег'}
+          {!!b.snow && msg.snow}
         </span>
         <MapLink p={p} id={b.province}>
-          На карте
+          {msg.onMap}
         </MapLink>
       </div>
       <div className="at-pair">
@@ -1207,11 +1212,11 @@ function BattlePage({ p, page }: { p: ReportProps; page: Report[] }) {
   return (
     <div className="at-battles">
       <div className="at-battlegrid at-headrow">
-        <span>Время</span>
-        <span>Место</span>
-        <span>Атака · потери</span>
-        <span>Оборона · потери</span>
-        <span>Победа</span>
+        <span>{msg.time}</span>
+        <span>{msg.location}</span>
+        <span>{msg.attackerLosses}</span>
+        <span>{msg.defenderLosses}</span>
+        <span>{msg.victory}</span>
       </div>
       {page.map((row) => {
         const { b, won, defended, date, location } = row,
@@ -1234,11 +1239,14 @@ function BattlePage({ p, page }: { p: ReportProps; page: Report[] }) {
                 {!!b.snow && <Snowflake size={14} />}
                 {location}
               </span>
-              <SideMark p={p} side={b.attack} win={!defended} />
-              <SideMark p={p} side={b.defense} win={defended} />
-              <span className={'at-result ' + (won == null ? '' : won ? 'at-mint' : 'at-red')}>
+              <SideMark label={msg.attackerLosses} p={p} side={b.attack} win={!defended} />
+              <SideMark label={msg.defenderLosses} p={p} side={b.defense} win={defended} />
+              <span
+                data-label={msg.victory}
+                className={'at-result ' + (won == null ? '' : won ? 'at-mint' : 'at-red')}
+              >
                 {defended ? <Shield size={14} /> : <Swords size={14} />}
-                {defended ? 'Оборона' : 'Атака'}
+                {defended ? msg.defence : msg.attack}
               </span>
               <ChevronDown size={16} />
             </button>
@@ -1263,29 +1271,32 @@ function BattleTotals({ p, rows }: { p: ReportProps; rows: Report[] }) {
       <div>
         <div>
           <span>
-            {relative ? 'Победы' : 'Победы атаки'} <b className="at-num">{fmt(left)}</b>
+            {relative ? msg.victories : msg.attackerVictories} <b className="at-num">{fmt(left)}</b>
           </span>
           <span>
-            <b className="at-num">{fmt(right)}</b> {relative ? 'Поражения' : 'Победы обороны'}
+            <b className="at-num">{fmt(right)}</b> {relative ? msg.defeats : msg.defenderVictories}
           </span>
         </div>
         <Meter a={left} b={right} />
         <small>
-          {fmt((100 * left) / rows.length, 1)}% {relative ? 'побед в выборке' : 'успешных атак'}
+          {fmt((100 * left) / rows.length, 1)}% {relative ? msg.winsInSelection : msg.successfulAttacks}
         </small>
       </div>
       <div>
         <div>
           <span>
-            {relative ? 'Наша сторона' : 'Потери атаки'} <b className="at-num">{fmt(a)}</b>
+            {relative ? msg.ourSide : msg.attritionAttackerLosses} <b className="at-num">{fmt(a)}</b>
           </span>
           <span>
-            <b className="at-num">{fmt(b)}</b> {relative ? 'Противник' : 'Потери обороны'}
+            <b className="at-num">{fmt(b)}</b> {relative ? msg.enemy : msg.attritionDefenderLosses}
           </span>
         </div>
         <Meter a={a} b={b} />
         <small>
-          Общие потери · {fmt(a + b)} чел.{!complete && ' · данные неполные'}
+          {msg.totalCasualties}
+          {fmt(a + b)}
+          {msg.troops}
+          {!complete && msg.incompleteData}
         </small>
       </div>
     </div>
@@ -1301,8 +1312,8 @@ function BattleLog({ p, items }: { p: ReportProps; items: Battle[] }) {
   if (!rows.length)
     return (
       <div className="at-status">
-        <Crosshair size={16} />В этом сейве нет отчётов о боях{' '}
-        {p.province ? 'в провинции' : 'выбранной стороны'}
+        <Crosshair size={16} />
+        {msg.noBattleReportsInThisSave} {p.province ? msg.inProvince : msg.forSelectedSide}
       </div>
     )
   const words = keywords(query)
@@ -1335,46 +1346,46 @@ function BattleLog({ p, items }: { p: ReportProps; items: Battle[] }) {
       <div className="at-heading">
         <h3>
           <Swords />
-          Боевые отчёты
+          {msg.battleReports}
         </h3>
-        <span>В сейве · {fmt(rows.length)}</span>
+        <span>
+          {msg.inSave}
+          {fmt(rows.length)}
+        </span>
       </div>
-      <p className="at-note">
-        Учтены все отчёты текущего сейва без ограничения по периоду. Потери охватывают всю сторону, включая
-        союзников.
-      </p>
+      <p className="at-note">{msg.battleReportHint}</p>
       <div className="at-toolbar">
-        <Find hint="Место, страна, № боя" value={query} set={setQuery} />
+        <Find hint={msg.locationCountryBattleNo} value={query} set={setQuery} />
         {p.code && (
-          <select aria-label="Роль в бою" value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="">Обе роли</option>
-            <option value="attack">Мы атакуем</option>
-            <option value="defense">Мы обороняемся</option>
+          <select aria-label={msg.battleRole} value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="">{msg.bothRoles}</option>
+            <option value="attack">{msg.weAttack}</option>
+            <option value="defense">{msg.weDefend}</option>
           </select>
         )}
-        <select aria-label="Исход боя" value={result} onChange={(e) => setResult(e.target.value)}>
-          <option value="">Все исходы</option>
+        <select aria-label={msg.outcome} value={result} onChange={(e) => setResult(e.target.value)}>
+          <option value="">{msg.allOutcomes}</option>
           {p.code && (
             <>
-              <option value="win">Наши победы</option>
-              <option value="loss">Наши поражения</option>
+              <option value="win">{msg.ourVictories}</option>
+              <option value="loss">{msg.ourDefeats}</option>
             </>
           )}
-          <option value="attacked">Победа атаки</option>
-          <option value="defended">Победа обороны</option>
+          <option value="attacked">{msg.attackerVictory}</option>
+          <option value="defended">{msg.defenderVictory}</option>
         </select>
-        <select aria-label="Сортировка боёв" value={order} onChange={(e) => setOrder(e.target.value)}>
-          <option value="latest">Сначала свежие</option>
-          <option value="earliest">Сначала ранние</option>
-          <option value="heavy">Суммарные потери</option>
-          <option value="attack">Потери атаки</option>
-          <option value="defense">Потери обороны</option>
+        <select aria-label={msg.sortBattles} value={order} onChange={(e) => setOrder(e.target.value)}>
+          <option value="latest">{msg.newestFirst}</option>
+          <option value="earliest">{msg.oldestFirst}</option>
+          <option value="heavy">{msg.totalLosses}</option>
+          <option value="attack">{msg.attritionAttackerLosses}</option>
+          <option value="defense">{msg.attritionDefenderLosses}</option>
         </select>
         {rows.some((x) => x.b.snow) && (
           <button
             className="at-btn"
-            title="Только бои в снегу"
-            aria-label="Только бои в снегу"
+            title={msg.snowBattlesOnly}
+            aria-label={msg.snowBattlesOnly}
             aria-pressed={snow}
             onClick={() => setSnow(!snow)}
           >
@@ -1382,7 +1393,7 @@ function BattleLog({ p, items }: { p: ReportProps; items: Battle[] }) {
           </button>
         )}
         {(query || role || result || snow) && (
-          <button className="at-btn" aria-label="Сбросить фильтры боёв" onClick={reset}>
+          <button className="at-btn" aria-label={msg.resetBattleFilters} onClick={reset}>
             <X size={15} />
           </button>
         )}
@@ -1392,7 +1403,7 @@ function BattleLog({ p, items }: { p: ReportProps; items: Battle[] }) {
         key={JSON.stringify([query, role, result, snow, order])}
         rows={filtered}
         size={10}
-        summary="Бои в выборке"
+        summary={msg.battlesSelected}
       >
         {(page) => <BattlePage key={page[0].b.battle} p={p} page={page} />}
       </Pages>

@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { fmt, type Occurrence } from './data'
 import type { Stage } from './episodes'
 import { type Box, type Point, type Pulse, type Placement, placeEvent } from './eventPulse'
@@ -23,14 +24,14 @@ export function episodeBadge(e: Occurrence, v: Stage, date = '', sides?: string[
     const lost: Row = [a, fmt(l), { icon: 'sunk' }, fmt(r), b]
     // Keep the strength and sinking rows in exactly the same order when
     // the result appears. Log-only encounters have no known force counts.
-    let title = dated('Потоплено кораблей')
+    let title = dated(msg.eventBadgeShipsSunk)
     if (v.ships) {
       title = v.finished ? '' : v.title
       rows.push(forces)
-      if (l || r || other) rows.push([{ icon: 'sunk' }, dated(`Потоплено ${l} : ${r}`)])
-      else if (v.finished) rows.push([dated('Без потоплений')])
+      if (l || r || other) rows.push([{ icon: 'sunk' }, dated(msg.sunkScore(l, r))])
+      else if (v.finished) rows.push([dated(msg.noShipsSunk)])
     } else rows.push(lost)
-    if (other) rows.push([{ icon: 'unknown' }, `Ещё ${other} без указания стороны`])
+    if (other) rows.push([{ icon: 'unknown' }, msg.unknownSideCount(other)])
     return {
       icon: 'anchor',
       title,
@@ -41,32 +42,32 @@ export function episodeBadge(e: Occurrence, v: Stage, date = '', sides?: string[
   const title = dated(v.title)
   if (!v.finished) {
     const [units, men] = v.values
-    const row: Row = [a, `${units.value} див.`, { icon: 'soldier' }, men.value]
+    const row: Row = [a, msg.divisionCount(units.value), { icon: 'soldier' }, men.value]
     rows.push(row)
     return {
       icon: v.sign === 'ring' ? 'division' : 'isolated',
       title,
       rows,
-      small: [a, `${units.value} див.`],
+      small: [a, msg.divisionCount(units.value)],
     }
   }
   const small: Row = [a]
   const mixed = ep.type === 'pocket' && ep.reason === 'escaped' && ep.lost > 0 && ep.out > 0
   const words: Partial<Record<Sign, string>> = {
-    lost: 'Потери',
-    unknown: 'Неясно',
-    escaped: ep.reason === 'joined' ? 'Перешло' : 'Вышло',
+    lost: msg.losses,
+    unknown: msg.eventBadgeUnknown,
+    escaped: ep.reason === 'joined' ? msg.eventBadgeTransferred : msg.episodeHistoryEscaped,
   }
   const start = rows.length
   for (const { sign, value } of v.values) {
     small.push({ icon: sign }, value)
     if (mixed && sign === 'escaped') continue
-    rows.push([rows.length === start ? a : { icon: sign }, `${words[sign]} ${value} див.`])
+    rows.push([rows.length === start ? a : { icon: sign }, msg.divisionOutcome(words[sign] ?? '', value)])
   }
   const icons: Record<string, Sign> = { destroyed: 'lost', uncertain: 'unknown', joined: 'division' }
   return {
     icon: icons[ep.reason] ?? 'escaped',
-    title: mixed ? dated(`Вышло ${fmt(ep.out)} из ${fmt(ep.roster.length)} див.`) : title,
+    title: mixed ? dated(msg.escapedDivisions(fmt(ep.out), fmt(ep.roster.length))) : title,
     rows,
     small,
   }

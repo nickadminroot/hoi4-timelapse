@@ -797,7 +797,7 @@
     grid-area: res;
   }
   .at-result::before {
-    content: 'Победа';
+    content: attr(data-label);
     color: var(--muted);
     font-weight: 550;
   }
@@ -806,13 +806,10 @@
     grid-template-columns: 1fr auto;
   }
   .at-mark::before {
-    content: 'Атака · потери';
+    content: attr(data-label);
     color: var(--muted);
     font-size: 11px;
     grid-column: span 2;
-  }
-  .at-mark:nth-child(4)::before {
-    content: 'Оборона · потери';
   }
   .at-pair {
     grid-template-columns: minmax(0, 1fr);

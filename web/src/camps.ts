@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import type { Dict, Frame, Meta, Series } from './data'
 
 export const camps = ['F:A', 'F:B'] as const
@@ -12,8 +13,8 @@ export type CampPlan = {
 }
 export function campNames(anchor: string, country: string): Dict<string> {
   return anchor === 'GER'
-    ? { 'F:A': 'За Германию', 'F:B': 'Против Германии' }
-    : { 'F:A': `${country} и союзники`, 'F:B': `Противники · ${country}` }
+    ? { 'F:A': msg.withGermany, 'F:B': msg.againstGermany }
+    : { 'F:A': msg.countryAndAllies(country), 'F:B': msg.opponentsOf(country) }
 }
 export function campAt(plan: CampPlan, code: string, frame: number) {
   return plan.spans[code]?.find(([a, b]) => frame >= a && frame <= b)?.[2]

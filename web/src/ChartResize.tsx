@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { useRef, type RefObject, type PointerEvent } from 'react'
 import { MoveDiagonal } from 'lucide-react'
 import { clamp } from './data'
@@ -31,7 +32,7 @@ export function ChartResize({ panel }: { panel: RefObject<HTMLElement | null> })
         <div
           key={edge}
           className={'resize-chart resize-' + edge}
-          title="Потяните для изменения размера. Двойной щелчок восстанавливает исходный размер"
+          title={msg.resizeHint}
           onDoubleClick={() => {
             const s = panel.current!.style
             s.removeProperty('height')

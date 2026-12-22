@@ -1,3 +1,4 @@
+import { msg, locale } from './i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -114,72 +115,72 @@ type Forces = {
 }
 
 const views = {
-  M: ['Техника', Layers3],
-  D: ['Дивизии', Shield],
-  W: ['Авиакрылья', Plane],
-  S: ['Корабли', Ship],
+  M: [msg.companiesEquipment, Layers3],
+  D: [msg.divisions, Shield],
+  W: [msg.airWings, Plane],
+  S: [msg.ships, Ship],
 } as const
 const categories = {
-  tank: 'Танки',
-  gun: 'Артиллерия',
-  air: 'Самолёты',
-  ship: 'Корабли',
-  at: 'ПТО',
-  aa: 'ПВО',
-  armor: 'Спецбронетехника',
-  truck: 'Транспорт',
-  infantry: 'Пехотное',
-  support: 'Оснащение',
-  other: 'Прочее',
+  tank: msg.tanks,
+  gun: msg.artillery,
+  air: msg.aircraft,
+  ship: msg.ships,
+  at: msg.at,
+  aa: msg.aa,
+  armor: msg.specialArmour,
+  truck: msg.transport,
+  infantry: msg.infantry,
+  support: msg.support,
+  other: msg.other,
 }
 type Category = keyof typeof categories
 const order = Object.keys(categories) as Category[]
 const reasons: Dict<string> = {
-  no_base: 'Без базы',
-  no_airport: 'Без аэродрома',
-  no_location: 'Позиция неизвестна',
-  neutral: 'Нейтралитет',
-  impassable: 'Непроходимая местность',
-  at_sea: 'В море',
-  no_eligible_front: 'Нет доступного фронта',
-  distance: 'За пределами радиуса',
-  assigned: 'На фронте',
+  no_base: msg.noBase,
+  no_airport: msg.noAirfield,
+  no_location: msg.unknownPosition,
+  neutral: msg.neutral,
+  impassable: msg.impassableTerrain,
+  at_sea: msg.atSea,
+  no_eligible_front: msg.noEligibleFront,
+  distance: msg.outsideRadius,
+  assigned: msg.atTheFront,
 }
 // Save enum in the order documented by MIN_NAVAL_MISSION_PRIO_TO_ASSIGN.
 const missions = [
-  'Удержание позиции',
-  'Патрулирование',
-  'Ударное соединение',
-  'Охота на конвои',
-  'Охрана конвоев',
-  'Постановка мин',
-  'Траление мин',
-  'Учения',
-  'Резерв',
-  'Поддержка десанта',
+  msg.holdPosition,
+  msg.patrol,
+  msg.strikeForce,
+  msg.convoyRaiding,
+  msg.convoyEscort,
+  msg.minelaying,
+  msg.minesweeping,
+  msg.exercises,
+  msg.reserve,
+  msg.navalInvasionSupport,
 ]
 const activities: Dict<string> = {
-  refitting: 'Переоснащение',
-  reinforcing: 'Пополнение',
-  repairing: 'Ремонт',
+  refitting: msg.refitting,
+  reinforcing: msg.reinforcement,
+  repairing: msg.repair,
 }
-const mission = (n: number | null) => (n == null ? 'Задача неизвестна' : missions[n] || `Задача №${n}`)
+const mission = (n: number | null) => (n == null ? msg.unknownMission : missions[n] || msg.mission(n))
 const taskId = (u: Vessel) => (u.task_force == null ? '' : `${u.force_type}/${u.task_force}`)
 const taskName = (u: Vessel) =>
-  u.task_force_name || (u.task_force != null ? `Соединение №${u.task_force}` : 'Без соединения')
+  u.task_force_name || (u.task_force != null ? msg.taskForce(u.task_force) : msg.noTaskForce)
 // Shorten only the generated Russian patterns in the roster. Keep saved names in the details.
 const shortTask = (u: Vessel) =>
-  taskName(u).replace(/^Оперативное соединение (\d+)(?: \(.+\))?$/, 'Соединение №$1')
+  taskName(u).replace(/^Оперативное соединение (\d+)(?: \(.+\))?$/, msg.shortTaskForce)
 const shortFleet = (u: Vessel) =>
-  u.fleet_name?.replace(/^(\d+ флот) государства .+$/, '$1') || (u.fleet ? `Флот №${u.fleet}` : '')
+  u.fleet_name?.replace(/^(\d+ флот) государства .+$/, '$1') || (u.fleet ? msg.fleet(u.fleet) : '')
 function ratio(n: number, d: number) {
   if (d <= 0) return '—'
   const share = (n / d) * 100
-  if (n > 0 && share < 0.05) return '<0,1 %'
-  if (n < d && share >= 99.95) return '>99,9 %'
+  if (n > 0 && share < 0.05) return `<${fmt(0.1, 1)} %`
+  if (n < d && share >= 99.95) return `>${fmt(99.9, 1)} %`
   return `${fmt(share, 1)} %`
 }
-const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' })
+const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' })
 const fold = (s: string) =>
   norm(s)
     .normalize('NFD')
@@ -219,13 +220,13 @@ function category(kind: Kind, m?: Design): Category {
   return 'other'
 }
 function position(repo: Replay, id: number | null) {
-  if (!id) return 'Позиция неизвестна'
+  if (!id) return msg.unknownPosition
   const zone = repo.labels.zone?.[id]
   return (
     repo.labels.cities[id] ||
     repo.labels.states[repo.prov[id]?.[3]] ||
     (zone && repo.labels.regions?.[zone]) ||
-    `Провинция №${id}`
+    msg.provinceId(id)
   )
 }
 function designation(repo: Replay, u: Unit, t?: Template) {
@@ -236,7 +237,7 @@ function designation(repo: Replay, u: Unit, t?: Template) {
 }
 function distance(r: RecordRow) {
   if (r.unit.kind === 'S' || r.unit.distance_px == null) return ''
-  return r.km == null ? `${fmt(r.unit.distance_px, 1)} пкс` : `${fmt(r.km, 1)} км`
+  return r.km == null ? msg.pixels(fmt(r.unit.distance_px, 1)) : msg.kilometres(fmt(r.km, 1))
 }
 
 type Gear = { id: number; group: Category; title: string; type: string; design?: Design; search: string }
@@ -265,8 +266,8 @@ function prepare(p: ReportProps, data: Forces) {
     if (cached) return cached
     const d = data.models[id],
       group = category(kind, d)
-    const type = d?.type ? repo.term(d.type) : 'Тип неизвестен'
-    const title = d?.name || (d?.type ? type : `Модель №${id}`)
+    const type = d?.type ? repo.term(d.type) : msg.unknownType
+    const title = d?.name || (d?.type ? type : msg.modelNumber(id))
     const modules = d?.modules.map(([slot, m]) => `${slot} ${m} ${repo.term(slot)} ${repo.term(m)}`).join(' ')
     const search = fold(
       [
@@ -287,15 +288,16 @@ function prepare(p: ReportProps, data: Forces) {
   function row(u: Unit): RecordRow {
     const t = u.kind === 'D' && u.template != null ? data.templates[u.template] : undefined
     const label = designation(repo, u, t)
-    const name = label || `${u.kind === 'S' ? 'Корабль' : u.kind === 'W' ? 'Авиакрыло' : 'Дивизия'} №${u.id}`
-    const type = u.kind === 'D' ? t?.name || u.type || 'Без шаблона' : repo.term(u.type)
+    const name =
+      label || `${u.kind === 'S' ? msg.ship : u.kind === 'W' ? msg.airWing : msg.division} №${u.id}`
+    const type = u.kind === 'D' ? t?.name || u.type || msg.noTemplate : repo.term(u.type)
     const location = position(repo, u.province)
     const km = u.kind !== 'S' && u.distance_px != null && scale ? u.distance_px * scale : null
     const assignment =
       u.kind === 'S'
         ? (u.activity && (activities[u.activity] || keyText(u.activity))) || mission(u.mission)
         : u.front != null
-          ? fronts.get(u.front) || `Фронт №${u.front}`
+          ? fronts.get(u.front) || msg.frontNumber(u.front)
           : reasons[u.reason] || keyText(u.reason)
     const amounts = new Map<number, number>()
     for (const [id, n] of u.stock) amounts.set(id, (amounts.get(id) || 0) + Math.round(n * factor))
@@ -360,7 +362,7 @@ function Flag({ p, tag }: { p: ReportProps; tag: string }) {
 }
 function Country({ p, tag }: { p: ReportProps; tag: string }) {
   return (
-    <button className="co-link" onClick={() => p.select(tag)} title={`Открыть досье · ${tag}`}>
+    <button className="co-link" onClick={() => p.select(tag)} title={msg.openDossierFor(tag)}>
       {!faction(tag) && <Flag p={p} tag={tag} />}
       {p.repo.name(tag, p.s)}
     </button>
@@ -368,7 +370,7 @@ function Country({ p, tag }: { p: ReportProps; tag: string }) {
 }
 function Place({ p, id }: { p: ReportProps; id: number | null }) {
   return id && p.repo.prov[id] ? (
-    <button className="co-link" onClick={() => p.go(id)} title="Показать на карте">
+    <button className="co-link" onClick={() => p.go(id)} title={msg.showOnMap}>
       <MapPin size={14} />
       {position(p.repo, id)} <span className="co-code">#{id}</span>
     </button>
@@ -420,8 +422,8 @@ function Owner({
     collator.compare(p.repo.name(a, p.s), p.repo.name(b, p.s)),
   )
   return tags.length > 1 ? (
-    <select aria-label="Страна части" value={owner} onChange={(e) => change(e.target.value)}>
-      <option value="">Все страны</option>
+    <select aria-label={msg.unitCountry} value={owner} onChange={(e) => change(e.target.value)}>
+      <option value="">{msg.allCountries}</option>
       {tags.map((t) => (
         <option key={t} value={t}>
           {p.repo.name(t, p.s)}
@@ -444,7 +446,7 @@ function Sort({
   return (
     <div className="co-sort">
       <select
-        aria-label="Сортировка"
+        aria-label={msg.sort}
         value={key}
         onChange={(e) =>
           change((['name', 'place', 'distance', 'task'].includes(e.target.value) ? '' : '-') + e.target.value)
@@ -456,7 +458,7 @@ function Sort({
           </option>
         ))}
       </select>
-      <button title={desc ? 'По возрастанию' : 'По убыванию'} onClick={() => change(desc ? key : '-' + key)}>
+      <button title={desc ? msg.ascending : msg.descending} onClick={() => change(desc ? key : '-' + key)}>
         {desc ? <ArrowDownWideNarrow size={16} /> : <ArrowUpWideNarrow size={16} />}
       </button>
     </div>
@@ -485,19 +487,21 @@ function Page<T>({
   const pager = count > 1 && (
     <div className="co-pages">
       <span>
-        {fmt(offset + 1)}–{fmt(Math.min(offset + size, items.length))} из {fmt(items.length)}
+        {fmt(offset + 1)}–{fmt(Math.min(offset + size, items.length))}
+        {msg.of}
+        {fmt(items.length)}
       </span>
-      <button disabled={!page} title="Предыдущая страница" onClick={() => move(page - 1)}>
+      <button disabled={!page} title={msg.previousPage} onClick={() => move(page - 1)}>
         <ChevronLeft size={15} />
       </button>
-      <select aria-label="Страница" value={page} onChange={(e) => move(+e.target.value)}>
+      <select aria-label={msg.page} value={page} onChange={(e) => move(+e.target.value)}>
         {Array.from({ length: count }, (_, i) => (
           <option key={i} value={i}>
             {i + 1} / {count}
           </option>
         ))}
       </select>
-      <button disabled={page + 1 === count} title="Следующая страница" onClick={() => move(page + 1)}>
+      <button disabled={page + 1 === count} title={msg.nextPage} onClick={() => move(page + 1)}>
         <ChevronRight size={15} />
       </button>
     </div>
@@ -515,9 +519,9 @@ function Page<T>({
       ) : (
         <div className="co-message">
           <Search size={16} />
-          Нет совпадений{' '}
+          {msg.noMatches}{' '}
           <button className="co-link" onClick={reset}>
-            Сбросить фильтры
+            {msg.resetFilters}
           </button>
         </div>
       )}
@@ -557,20 +561,20 @@ function roleOf(g: Gear, r: RecordRow) {
   const model = g.design
   if (g.group === 'tank') {
     const weights: Dict<string> = {
-      light: 'Лёгкие',
-      medium: 'Средние',
-      heavy: 'Тяжёлые',
-      super: 'Сверхтяжёлые',
-      modern: 'Современные',
-      amphibious: 'Плавающие',
+      light: msg.light,
+      medium: msg.medium,
+      heavy: msg.heavy,
+      super: msg.superHeavy,
+      modern: msg.modern,
+      amphibious: msg.amphibious,
     }
-    return weights[model?.type.split('_')[0] || ''] || 'Остальные танки'
+    return weights[model?.type.split('_')[0] || ''] || msg.otherTanks
   }
   if (g.group === 'gun') {
-    if (model?.category === 'tank_artillery') return 'Самоходная артиллерия'
-    if (model?.type.includes('rocket')) return 'Реактивная артиллерия'
-    if (model?.type.startsWith('artillery_equipment')) return 'Буксируемая артиллерия'
-    return 'Прочая артиллерия'
+    if (model?.category === 'tank_artillery') return msg.selfPropelledArtillery
+    if (model?.type.includes('rocket')) return msg.rocketArtillery
+    if (model?.type.startsWith('artillery_equipment')) return msg.towedArtillery
+    return msg.otherArtillery
   }
   if (g.group === 'air' || g.group === 'ship') return r.type
   return ''
@@ -596,8 +600,8 @@ function catalogue(
       if (roleName) {
         roles.set(roleName, (roles.get(roleName) || 0) + raw)
         const fighter = group === 'air' && r.unit.type.includes('fighter')
-        if (fighter) roles.set('Все истребители', (roles.get('Все истребители') || 0) + raw)
-        if (role && roleName !== role && !(role === 'Все истребители' && fighter)) continue
+        if (fighter) roles.set(msg.allFighters, (roles.get(msg.allFighters) || 0) + raw)
+        if (role && roleName !== role && !(role === msg.allFighters && fighter)) continue
       }
       if (words.length && !words.every((w) => g.search.includes(w) || r.search.includes(w))) continue
       let lot = models.get(g)
@@ -626,19 +630,38 @@ function catalogue(
 }
 function DesignInfo({ p, g }: { p: ReportProps; g: Gear }) {
   const d = g.design
-  if (!d) return <p className="co-muted">Чертёж №{g.id} отсутствует в этом сохранении</p>
+  if (!d)
+    return (
+      <p className="co-muted">
+        {msg.design}
+        {g.id}
+        {msg.isMissingFromThisSave}
+      </p>
+    )
   return (
     <>
       <div className="co-line">
         <b>{g.type}</b>
         {d.creator && (
           <span>
-            Разработчик <Country p={p} tag={d.creator} />
+            {msg.companiesDesigner}
+            <Country p={p} tag={d.creator} />
           </span>
         )}
-        <span>Модель №{g.id}</span>
-        <span>Редакция №{d.revision}</span>
-        {!!d.parent && <span>Основа №{d.parent}</span>}
+        <span>
+          {msg.model}
+          {g.id}
+        </span>
+        <span>
+          {msg.companiesRevision}
+          {d.revision}
+        </span>
+        {!!d.parent && (
+          <span>
+            {msg.companiesBase}
+            {d.parent}
+          </span>
+        )}
       </div>
       <div className="co-keys">
         {d.type}
@@ -680,7 +703,8 @@ function Holders({ p, lot, drill }: { p: ReportProps; lot: Lot; drill: (l: Lot) 
   return (
     <div className="co-holders">
       <button className="co-action" onClick={() => drill(lot)}>
-        Показать части · {fmt(lot.holders.size)}
+        {msg.showUnits}
+        {fmt(lot.holders.size)}
         <ChevronRight size={15} />
       </button>
       <div className="co-line">
@@ -748,12 +772,12 @@ function ModelList({
     choose(value)
     setRole('')
   }
-  const roleLabel = group === 'air' ? 'Все роли' : 'Все классы'
+  const roleLabel = group === 'air' ? msg.allRoles : msg.allClasses
   return (
     <>
       <div className="co-filters co-categories">
         <button aria-pressed={!group} onClick={() => pick('')}>
-          Все
+          {msg.all}
         </button>
         {available.map((k) => (
           <button key={k} aria-pressed={group === k} onClick={() => pick(group === k ? '' : k)}>
@@ -764,18 +788,18 @@ function ModelList({
       <div className="co-tools">
         <select
           className="co-category-select"
-          aria-label="Категория техники"
+          aria-label={msg.equipmentCategory}
           value={group}
           onChange={(e) => pick(e.target.value as Category | '')}
         >
-          <option value="">Вся техника</option>
+          <option value="">{msg.allEquipment}</option>
           {available.map((k) => (
             <option key={k} value={k}>
               {categories[k]} · {quantity(amounts.get(k) || 0)}
             </option>
           ))}
         </select>
-        <SearchBox value={q} onChange={setQuery} placeholder="Модель, модуль, страна, часть…" />
+        <SearchBox value={q} onChange={setQuery} placeholder={msg.modelModuleCountryUnit} />
         <Owner
           p={p}
           rows={data.all}
@@ -787,7 +811,7 @@ function ModelList({
         />
         {(roles.size > 1 || role) && (
           <select
-            aria-label={group === 'air' ? 'Назначение крыла' : 'Класс техники'}
+            aria-label={group === 'air' ? msg.wingRole : msg.equipmentClass}
             value={role}
             onChange={(e) => setRole(e.target.value)}
           >
@@ -805,14 +829,14 @@ function ModelList({
           value={sort}
           change={setSort}
           options={{
-            group: 'По категориям',
-            amount: 'По количеству',
-            units: 'По числу частей',
-            name: 'По названию',
+            group: msg.byCategory,
+            amount: msg.byQuantity,
+            units: msg.byUnitCount,
+            name: msg.byName,
           }}
         />
         <div className="co-switch">
-          {['Модели', 'Типы'].map((title, i) => (
+          {[msg.models, msg.types].map((title, i) => (
             <button key={title} aria-pressed={byType === !!i} onClick={() => setByType(!!i)}>
               {title}
             </button>
@@ -826,26 +850,33 @@ function ModelList({
         summary={
           <div className="co-line co-result">
             <span>
-              Моделей <strong>{fmt(modelCount)}</strong>
+              {msg.bureauModels}
+              <strong>{fmt(modelCount)}</strong>
             </span>
             {byType && (
               <span>
-                Типов <strong>{fmt(items.length)}</strong>
+                {msg.companiesTypes}
+                <strong>{fmt(items.length)}</strong>
               </span>
             )}
             {!!group && (
               <span>
-                В выборке <strong>{quantity(sum(items, (l) => l.raw))}</strong>
+                {msg.selected}
+                <strong>{quantity(sum(items, (l) => l.raw))}</strong>
               </span>
             )}
-            <span>{byType ? 'Доля в категории' : 'Флаг разработчика · доля в категории'}</span>
-            {group === 'gun' && <span>Включая САУ и РСЗО</span>}
+            <span>{byType ? msg.categoryShare : msg.designerFlagCategoryShare}</span>
+            {group === 'gun' && <span>{msg.includesSpGunsAndRocketLaunchers}</span>}
             {(group === 'ship' || !group) && !!noId && (
-              <span className="co-warn">Без чертежа · {fmt(noId)} кор.</span>
+              <span className="co-warn">
+                {msg.noDesign}
+                {fmt(noId)}
+                {msg.companiesShips}
+              </span>
             )}
             {!!(owner || q || role || group) && (
               <button className="co-link" onClick={reset}>
-                Сбросить
+                {msg.reset}
               </button>
             )}
           </div>
@@ -871,7 +902,8 @@ function ModelList({
                   <span className="co-creator">
                     {byType ? (
                       <span>
-                        Моделей <strong>{fmt(lot.models.length)}</strong>
+                        {msg.bureauModels}
+                        <strong>{fmt(lot.models.length)}</strong>
                       </span>
                     ) : creator ? (
                       <>
@@ -883,7 +915,7 @@ function ModelList({
                     )}
                   </span>
                   <span className="co-unit-count">
-                    <small>Частей</small> <strong>{fmt(lot.holders.size)}</strong>
+                    <small>{msg.companiesUnits}</small> <strong>{fmt(lot.holders.size)}</strong>
                   </span>
                   <span className="co-amount">
                     <strong>{quantity(lot.raw)}</strong>
@@ -927,11 +959,16 @@ function TemplateInfo({ p, t, u }: { p: ReportProps; t?: Template; u: Division }
     <>
       {t && (
         <section>
-          <h4>Шаблон · {t.name || `№${u.template}`}</h4>
+          <h4>
+            {msg.template}
+            {t.name || `№${u.template}`}
+          </h4>
           <div className="co-line">
             {t.country && <Country p={p} tag={t.country} />}
             <span>
-              №{u.template} · редакция №{t.revision}
+              №{u.template}
+              {msg.companiesRevisionSuffix}
+              {t.revision}
             </span>
           </div>
           {(['line', 'support'] as const).map((kind) => {
@@ -942,7 +979,7 @@ function TemplateInfo({ p, t, u }: { p: ReportProps; t?: Template; u: Division }
               !!parts.length && (
                 <div className="co-battalions" key={kind}>
                   <b>
-                    {kind === 'line' ? 'Батальоны' : 'Роты поддержки'} · {fmt(parts.length)}
+                    {kind === 'line' ? msg.battalions : msg.supportCompanies} · {fmt(parts.length)}
                   </b>
                   {[...counts].map(([k, n]) => (
                     <span key={k} title={k}>
@@ -957,7 +994,7 @@ function TemplateInfo({ p, t, u }: { p: ReportProps; t?: Template; u: Division }
       )}
       {!!u.personnel.length && (
         <div className="co-line">
-          <span>Личный состав по странам · факт / штат</span>
+          <span>{msg.manpowerByCountryActualRequired}</span>
           {u.personnel.map(([tag, n, max], i) => (
             <span key={i}>
               <Country p={p} tag={tag} />{' '}
@@ -978,39 +1015,48 @@ function FleetInfo({ p, u, data }: { p: ReportProps; u: Vessel; data: Roster }) 
     <>
       <section>
         <h4>
-          {u.fleet_name || (u.fleet ? `Флот №${u.fleet}` : 'Флот')} · {taskName(u)}
+          {u.fleet_name || (u.fleet ? msg.fleet(u.fleet) : msg.navy)} · {taskName(u)}
         </h4>
         <div className="co-line">
-          {taskId(u) && <span>Соединение {taskId(u)}</span>}
+          {taskId(u) && (
+            <span>
+              {msg.companiesTaskForce}
+              {taskId(u)}
+            </span>
+          )}
           {!!peers.length && (
             <span>
-              Кораблей в выборке <strong>{fmt(peers.length)}</strong>
+              {msg.shipsSelected}
+              <strong>{fmt(peers.length)}</strong>
             </span>
           )}
           {!!u.home_base && (
             <span>
-              База <Place p={p} id={u.home_base} />
+              {msg.companiesBaseLabel}
+              <Place p={p} id={u.home_base} />
             </span>
           )}
           {!!u.repair_target && (
             <span>
-              Порт ремонта <Place p={p} id={u.repair_target} />
+              {msg.repairPort}
+              <Place p={p} id={u.repair_target} />
             </span>
           )}
           {u.exile_tag && (
             <span>
-              В изгнании <Country p={p} tag={u.exile_tag} />
+              {msg.companiesInExile}
+              <Country p={p} tag={u.exile_tag} />
             </span>
           )}
         </div>
         <div className="co-facts">
-          <Fact name="Задача соединения">
+          <Fact name={msg.taskForceMission}>
             {mission(u.mission)}
             {u.mission != null && ` · ${u.mission}`}
           </Fact>
-          {u.activity && <Fact name="Состояние">{activities[u.activity] || keyText(u.activity)}</Fact>}
+          {u.activity && <Fact name={msg.status}>{activities[u.activity] || keyText(u.activity)}</Fact>}
           <Fact
-            name="Топливо соединения / запрос"
+            name={msg.taskForceFuelDemand}
             warn={
               u.task_force_fuel != null &&
               u.task_force_requested != null &&
@@ -1019,15 +1065,15 @@ function FleetInfo({ p, u, data }: { p: ReportProps; u: Vessel; data: Roster }) 
           >
             {fmt(u.task_force_fuel, 3)} / {fmt(u.task_force_requested, 3)}
           </Fact>
-          <Fact name="Потоплено конвоев">{fmt(u.sunk_convoys)}</Fact>
-          <Fact name="Критические повреждения" warn={u.critical_damage > 0}>
+          <Fact name={msg.convoysSunk}>{fmt(u.sunk_convoys)}</Fact>
+          <Fact name={msg.criticalDamage} warn={u.critical_damage > 0}>
             {fmt(u.critical_damage)}
           </Fact>
         </div>
       </section>
       {!!wings.length && (
         <div className="co-line">
-          <span>На борту</span>
+          <span>{msg.onBoard}</span>
           {wings.map(
             ({ unit: w, name }) =>
               w.kind === 'W' && (
@@ -1046,22 +1092,43 @@ function BaseInfo({ p, u, data }: { p: ReportProps; u: Wing; data: Roster }) {
   const carrier = u.carrier && data.S.find((r) => r.unit.id === u.carrier)
   return (
     <div className="co-line">
-      {u.base != null && <span>База №{u.base}</span>}
+      {u.base != null && (
+        <span>
+          {msg.companiesBaseLabelId}
+          {u.base}
+        </span>
+      )}
       {!!u.base_state && <span>{p.repo.state(u.base_state)}</span>}
       {u.carrier ? (
         <button className="co-link" onClick={() => p.route('S', u.carrier!)}>
           <Anchor size={14} />
-          {carrier ? carrier.name : `Авианосец №${u.carrier}`}
+          {carrier ? carrier.name : msg.carrierId(u.carrier)}
         </button>
       ) : null}
       {u.base_capacity != null && (
         <span>
-          Вместимость базы <strong>{fmt(u.base_capacity)}</strong>
+          {msg.baseCapacity}
+          <strong>{fmt(u.base_capacity)}</strong>
         </span>
       )}
-      {u.pool != null && <span>Группа №{u.pool}</span>}
-      {!!u.transferring_to && <span className="co-warn">Перебазирование · база №{u.transferring_to}</span>}
-      {!!u.deployment && <span className="co-warn">Развёртывание · {fmt(u.deployment)}</span>}
+      {u.pool != null && (
+        <span>
+          {msg.group}
+          {u.pool}
+        </span>
+      )}
+      {!!u.transferring_to && (
+        <span className="co-warn">
+          {msg.rebasingBase}
+          {u.transferring_to}
+        </span>
+      )}
+      {!!u.deployment && (
+        <span className="co-warn">
+          {msg.deployment}
+          {fmt(u.deployment)}
+        </span>
+      )}
     </div>
   )
 }
@@ -1075,12 +1142,13 @@ function UnitInfo({ p, r, data }: { p: ReportProps; r: RecordRow; data: Roster }
       <div className="co-actions">
         <button className="co-action" onClick={() => p.route(u.kind, u.id)}>
           <Route size={15} />
-          История части
+          {msg.unitHistory}
         </button>
         {u.province && p.repo.prov[u.province] ? (
           <button className="co-action" onClick={() => p.go(u.province!)}>
             <MapPin size={15} />
-            На карте · #{u.province}
+            {msg.companiesOnMap}
+            {u.province}
           </button>
         ) : null}
         <span className="co-code">
@@ -1088,32 +1156,36 @@ function UnitInfo({ p, r, data }: { p: ReportProps; r: RecordRow; data: Roster }
         </span>
         {r.restored && (
           <span className="co-muted">
-            {u.kind === 'S' ? 'Имя по историческому проекту' : 'Имя из списка шаблона'}
+            {u.kind === 'S' ? msg.nameFromHistoricalDesign : msg.nameFromTemplateList}
           </span>
         )}
       </div>
       <div className="co-line">
         <span>
-          Страна <Country p={p} tag={u.tag} />
+          {msg.companiesCountry}
+          <Country p={p} tag={u.tag} />
         </span>
         {u.kind !== 'S' && u.combat_tag && u.combat_tag !== u.tag && (
           <span>
-            Воюет за <Country p={p} tag={u.combat_tag} />
+            {msg.fightsFor}
+            <Country p={p} tag={u.combat_tag} />
           </span>
         )}
         {side && (
           <span>
-            {u.kind === 'S' ? 'Сторона' : 'Боевая сторона'} <Country p={p} tag={side} />
+            {u.kind === 'S' ? msg.side : msg.combatSide} <Country p={p} tag={side} />
           </span>
         )}
         {u.kind !== 'S' && u.origin_side && u.origin_side !== side && (
           <span>
-            Сторона страны <Country p={p} tag={u.origin_side} />
+            {msg.countrySide}
+            <Country p={p} tag={u.origin_side} />
           </span>
         )}
         {u.logical && u.logical !== u.tag && (
           <span>
-            Управление <Country p={p} tag={u.logical} />
+            {msg.command}
+            <Country p={p} tag={u.logical} />
           </span>
         )}
       </div>
@@ -1123,50 +1195,57 @@ function UnitInfo({ p, r, data }: { p: ReportProps; r: RecordRow; data: Roster }
         {u.kind !== 'S' && (
           <>
             <span className={u.reason === 'distance' ? 'co-warn' : undefined}>{r.assignment}</span>
-            {!!nearest && <span>Ближайший · {data.fronts.get(nearest) || `фронт №${nearest}`}</span>}
+            {!!nearest && (
+              <span>
+                {msg.nearest}
+                {data.fronts.get(nearest) || msg.companiesFront(nearest)}
+              </span>
+            )}
             {distance(r) && (
               <span>
-                {u.kind === 'W' ? 'От базы до фронта' : 'До фронта'} <strong>{distance(r)}</strong>
+                {u.kind === 'W' ? msg.baseToFront : msg.toFront} <strong>{distance(r)}</strong>
               </span>
             )}
             {u.kind === 'D' && u.reason === 'distance' && (
               <span>
-                Радиус <strong>{fmt(p.radius)} км</strong>
+                {msg.radius}
+                <strong>
+                  {fmt(p.radius)}
+                  {msg.km}
+                </strong>
               </span>
             )}
           </>
         )}
       </div>
       <div className="co-facts">
-        <Fact
-          name={u.kind === 'D' ? 'Личный состав / штат' : u.kind === 'W' ? 'Личный состав' : 'Экипаж / штат'}
-        >
+        <Fact name={u.kind === 'D' ? msg.manpowerRequired : u.kind === 'W' ? msg.manpower : msg.crewRequired}>
           {fmt(u.people)}
           {u.kind !== 'W' && ` / ${u.required > 0 ? fmt(u.required) : '—'}`}
         </Fact>
         {u.kind !== 'W' && u.required > u.people && (
-          <Fact name="Нехватка людей" warn>
+          <Fact name={msg.manpowerShortage} warn>
             {fmt(u.required - u.people)}
           </Fact>
         )}
         {u.kind === 'W' ? (
-          <Fact name="Самолёты / численность крыла">
+          <Fact name={msg.aircraftWingSize}>
             {fmt(u.planes, 5)} / {fmt(u.capacity)}
           </Fact>
         ) : (
           <>
-            <Fact name="Прочность, HP">{fmt(u.strength, 2)}</Fact>
-            <Fact name="Организация">{fmt(u.organisation, 2)}</Fact>
+            <Fact name={msg.strengthHp}>{fmt(u.strength, 2)}</Fact>
+            <Fact name={msg.organization}>{fmt(u.organisation, 2)}</Fact>
           </>
         )}
-        <Fact name="Опыт">{fmt(u.experience, 2)}</Fact>
-        {u.kind === 'D' && <Fact name="Топливо">{fmt(u.fuel, 3)}</Fact>}
+        <Fact name={msg.experience}>{fmt(u.experience, 2)}</Fact>
+        {u.kind === 'D' && <Fact name={msg.fuel}>{fmt(u.fuel, 3)}</Fact>}
       </div>
       {u.kind === 'D' && <TemplateInfo p={p} t={r.template} u={u} />}
       {u.kind === 'S' && <FleetInfo p={p} u={u} data={data} />}
       {u.kind === 'W' && <BaseInfo p={p} u={u} data={data} />}
       <section>
-        <h4>{u.kind === 'S' ? 'Проект корабля' : `Оснащение · моделей ${fmt(r.stock.length)}`}</h4>
+        <h4>{u.kind === 'S' ? msg.shipDesign : msg.equipmentModels(fmt(r.stock.length))}</h4>
         {r.stock.length ? (
           <div className="co-stock">
             {r.stock.map((item) => (
@@ -1176,7 +1255,7 @@ function UnitInfo({ p, r, data }: { p: ReportProps; r: RecordRow; data: Roster }
             ))}
           </div>
         ) : (
-          <p className="co-muted">{u.kind === 'S' ? 'Проект не указан' : 'Нет записей об оснащении'}</p>
+          <p className="co-muted">{u.kind === 'S' ? msg.noDesignSpecified : msg.noEquipmentEntries}</p>
         )}
       </section>
     </>
@@ -1214,7 +1293,7 @@ function UnitLabel({ p, r, amount }: { p: ReportProps; r: RecordRow; amount?: nu
         <strong>{fmt(u.people)}</strong>
         {u.kind !== 'W' && u.required > 0 && <span> / {fmt(u.required)}</span>}
         <small className={short ? 'co-warn' : undefined}>
-          {u.kind === 'S' ? 'Экипаж' : u.kind === 'D' ? 'Личный состав' : 'Персонал'}{' '}
+          {u.kind === 'S' ? msg.crew : u.kind === 'D' ? msg.manpower : msg.personnel}{' '}
           {u.kind !== 'W' && u.required > 0 && ratio(u.people, u.required)}
         </small>
       </span>
@@ -1222,15 +1301,17 @@ function UnitLabel({ p, r, amount }: { p: ReportProps; r: RecordRow; amount?: nu
         {amount != null ? (
           <>
             <strong>{quantity(amount)}</strong>
-            <small>В части</small>
+            <small>{msg.inUnit}</small>
           </>
         ) : u.kind === 'D' ? (
           <>
             <span>
-              <strong>{fmt(u.tanks, 5)}</strong> танк.
+              <strong>{fmt(u.tanks, 5)}</strong>
+              {msg.boardTanks}
             </span>
             <span>
-              <strong>{fmt(u.artillery, 5)}</strong> арт.
+              <strong>{fmt(u.artillery, 5)}</strong>
+              {msg.guns}
             </span>
           </>
         ) : u.kind === 'W' ? (
@@ -1238,12 +1319,12 @@ function UnitLabel({ p, r, amount }: { p: ReportProps; r: RecordRow; amount?: nu
             <strong>{fmt(u.planes, 5)}</strong>
             <small className={u.transferring_to || u.deployment ? 'co-warn' : undefined}>
               {u.transferring_to
-                ? 'Перебазирование'
+                ? msg.rebasing
                 : u.deployment
-                  ? 'Развёртывание'
+                  ? msg.companiesDeployment
                   : u.carrier
-                    ? 'На борту'
-                    : 'Самолётов'}
+                    ? msg.onBoard
+                    : msg.companiesAircraft}
             </small>
           </>
         ) : (
@@ -1295,15 +1376,19 @@ function unitSort(r: RecordRow, key: string, lot?: Lot) {
 }
 function unitOptions(kind: Kind, lot?: Lot) {
   const options: Dict<string> = {}
-  if (lot) options.amount = 'В части'
-  Object.assign(options, { name: 'По имени', place: 'По позиции', people: 'По численности' })
-  if (kind === 'D') Object.assign(options, { tanks: 'По танкам', gun: 'По артиллерии' })
-  if (kind === 'W') options.planes = 'По самолётам'
-  if (kind === 'S') Object.assign(options, { task: 'По соединению', sunk: 'По конвоям' })
+  if (lot) options.amount = msg.inUnit
+  Object.assign(options, { name: msg.companiesByName, place: msg.byPosition, people: msg.byManpower })
+  if (kind === 'D') Object.assign(options, { tanks: msg.byTanks, gun: msg.byArtillery })
+  if (kind === 'W') options.planes = msg.byAircraft
+  if (kind === 'S') Object.assign(options, { task: msg.byTaskForce, sunk: msg.byConvoys })
   if (kind !== 'W')
-    Object.assign(options, { short: 'По нехватке людей', strength: 'По прочности', org: 'По организации' })
-  if (kind !== 'S') options.distance = 'До фронта'
-  return { ...options, exp: 'По опыту', id: 'По номеру' }
+    Object.assign(options, {
+      short: msg.byManpowerShortage,
+      strength: msg.byStrength,
+      org: msg.byOrganization,
+    })
+  if (kind !== 'S') options.distance = msg.toFront
+  return { ...options, exp: msg.byExperience, id: msg.byNumber }
 }
 function UnitList({
   p,
@@ -1346,9 +1431,9 @@ function UnitList({
         u.kind === 'S'
           ? mission(u.mission)
           : u.kind === 'W' && u.base != null
-            ? `${r.location} · база №${u.base}`
+            ? msg.unitAtBase(r.location, u.base)
             : u.kind === 'W'
-              ? 'Без базы'
+              ? msg.noBase
               : r.assignment
       stations.set(k, { label, n: 0 })
     }
@@ -1367,33 +1452,33 @@ function UnitList({
   const filters: [string, (u: Unit) => boolean][] = []
   if (kind === 'D')
     filters.push(
-      ['С танками', (u) => u.kind === 'D' && u.tanks > 0],
-      ['С артиллерией', (u) => u.kind === 'D' && u.artillery > 0],
+      [msg.withTanks, (u) => u.kind === 'D' && u.tanks > 0],
+      [msg.withArtillery, (u) => u.kind === 'D' && u.artillery > 0],
     )
-  if (kind !== 'W') filters.push(['Ниже штата', (u) => u.people < u.required])
+  if (kind !== 'W') filters.push([msg.understrength, (u) => u.people < u.required])
   if (kind !== 'S')
     filters.push(
-      ['На фронте', (u) => u.kind !== 'S' && !!u.front],
-      ['Вне фронта', (u) => u.kind !== 'S' && !u.front],
-      ['За другую страну', (u) => u.kind !== 'S' && !!u.combat_tag && u.combat_tag !== u.tag],
+      [msg.atTheFront, (u) => u.kind !== 'S' && !!u.front],
+      [msg.offFront, (u) => u.kind !== 'S' && !u.front],
+      [msg.fightingForAnotherCountry, (u) => u.kind !== 'S' && !!u.combat_tag && u.combat_tag !== u.tag],
     )
   if (kind === 'W')
     filters.push(
-      ['Палубные', (u) => u.kind === 'W' && !!u.carrier],
-      ['Перебазирование', (u) => u.kind === 'W' && !!u.transferring_to],
-      ['Без самолётов', (u) => u.kind === 'W' && !u.planes],
+      [msg.carrierBased, (u) => u.kind === 'W' && !!u.carrier],
+      [msg.rebasing, (u) => u.kind === 'W' && !!u.transferring_to],
+      [msg.noAircraft, (u) => u.kind === 'W' && !u.planes],
     )
   if (kind === 'S')
     filters.push(
-      ['В море', (u) => terrain(p, u) === 0],
-      ['В порту', (u) => terrain(p, u) === 1],
-      ['В резерве', (u) => u.kind === 'S' && u.mission === 8],
+      [msg.atSea, (u) => terrain(p, u) === 0],
+      [msg.inPort, (u) => terrain(p, u) === 1],
+      [msg.inReserve, (u) => u.kind === 'S' && u.mission === 8],
       [
-        'Ремонт и переоснащение',
+        msg.repairAndRefit,
         (u) =>
           u.kind === 'S' && !!(u.repair_target || u.activity === 'repairing' || u.activity === 'refitting'),
       ],
-      ['Критические повреждения', (u) => u.kind === 'S' && u.critical_damage > 0],
+      [msg.criticalDamage, (u) => u.kind === 'S' && u.critical_damage > 0],
     )
   const words = terms(q)
   const base = available.filter((r) => {
@@ -1437,12 +1522,14 @@ function UnitList({
     <>
       {lot && (
         <button className="co-back" onClick={back}>
-          <ChevronLeft size={16} />К технике <b>{lot.title}</b>
+          <ChevronLeft size={16} />
+          {msg.backToEquipment}
+          <b>{lot.title}</b>
           <X size={14} />
         </button>
       )}
       <div className="co-tools">
-        <SearchBox value={q} onChange={setQuery} placeholder="Имя, №, место, модель…" />
+        <SearchBox value={q} onChange={setQuery} placeholder={msg.nameNumberPlaceModel} />
         <Owner
           p={p}
           rows={rows}
@@ -1456,28 +1543,32 @@ function UnitList({
           }}
         />
         {types.size > 1 && (
-          <select aria-label="Тип части" value={type} onChange={(e) => setType(e.target.value)}>
+          <select aria-label={msg.unitType} value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">
-              {kind === 'D' ? 'Все шаблоны' : kind === 'W' ? 'Все роли' : 'Все классы'}
+              {kind === 'D' ? msg.allTemplates : kind === 'W' ? msg.allRoles : msg.allClasses}
             </option>
             {options(types)}
           </select>
         )}
         {stations.size > 1 && (
           <select
-            aria-label={kind === 'S' ? 'Морская задача' : kind === 'W' ? 'Авиабаза' : 'Назначение на фронт'}
+            aria-label={kind === 'S' ? msg.navalMission : kind === 'W' ? msg.airBase : msg.frontAssignment}
             value={station}
             onChange={(e) => setStation(e.target.value)}
           >
             <option value="">
-              {kind === 'S' ? 'Все задачи' : kind === 'W' ? 'Все базы' : 'Все назначения'}
+              {kind === 'S' ? msg.allMissions : kind === 'W' ? msg.allBases : msg.allAssignments}
             </option>
             {options(stations)}
           </select>
         )}
         {tasks.size > 1 && (
-          <select aria-label="Оперативное соединение" value={task} onChange={(e) => setTask(e.target.value)}>
-            <option value="">Все соединения</option>
+          <select
+            aria-label={msg.companiesTaskForceLabel}
+            value={task}
+            onChange={(e) => setTask(e.target.value)}
+          >
+            <option value="">{msg.allTaskForces}</option>
             {options(tasks)}
           </select>
         )}
@@ -1501,13 +1592,15 @@ function UnitList({
         summary={
           <div className="co-line co-result">
             <span>
-              В выборке{' '}
+              {msg.attritionSelectedLabel}{' '}
               <strong>
-                {fmt(selected.length)} из {fmt(rows.length)}
+                {fmt(selected.length)}
+                {msg.of}
+                {fmt(rows.length)}
               </strong>
             </span>
             <span>
-              {kind === 'S' ? 'Экипажи' : 'Личный состав'}{' '}
+              {kind === 'S' ? msg.crews : msg.manpower}{' '}
               <strong>
                 {fmt(count)}
                 {kind !== 'W' && required > 0 && ` / ${fmt(required)}`}
@@ -1516,7 +1609,7 @@ function UnitList({
             {kind === 'D' && (
               <>
                 <span>
-                  Танки{' '}
+                  {msg.tanks}{' '}
                   <strong>
                     {quantity(
                       sum(selected, (r) => (r.unit.kind === 'D' ? Math.round(r.unit.tanks * factor) : 0)),
@@ -1524,7 +1617,7 @@ function UnitList({
                   </strong>
                 </span>
                 <span>
-                  Орудия{' '}
+                  {msg.companiesGuns}{' '}
                   <strong>
                     {quantity(
                       sum(selected, (r) => (r.unit.kind === 'D' ? Math.round(r.unit.artillery * factor) : 0)),
@@ -1535,7 +1628,7 @@ function UnitList({
             )}
             {kind === 'W' && (
               <span>
-                Самолёты{' '}
+                {msg.aircraft}{' '}
                 <strong>
                   {quantity(
                     sum(selected, (r) => (r.unit.kind === 'W' ? Math.round(r.unit.planes * factor) : 0)),
@@ -1545,18 +1638,19 @@ function UnitList({
             )}
             {kind === 'S' && (
               <span>
-                Потоплено конвоев{' '}
+                {msg.convoysSunk}{' '}
                 <strong>{fmt(sum(selected, (r) => (r.unit.kind === 'S' ? r.unit.sunk_convoys : 0)))}</strong>
               </span>
             )}
             {lot && (
               <span>
-                По отбору <strong>{quantity(sum(selected, (r) => lot.holders.get(r) || 0))}</strong>
+                {msg.companiesSelected}
+                <strong>{quantity(sum(selected, (r) => lot.holders.get(r) || 0))}</strong>
               </span>
             )}
             {!!(q || type || task || station || status || owner) && (
               <button className="co-link" onClick={reset}>
-                Сбросить
+                {msg.reset}
               </button>
             )}
           </div>
@@ -1592,7 +1686,7 @@ function Summary({ p, data, show }: { p: ReportProps; data: Roster; show: (v: Vi
     const target = group && data.totals.has(group) ? categories[group] : views[to][0]
     return (
       <div className="co-card" data-group={group}>
-        <button className="co-card-main" onClick={() => show(to, group)} title={`Показать · ${target}`}>
+        <button className="co-card-main" onClick={() => show(to, group)} title={msg.show(target)}>
           <span>
             {icon}
             {title}
@@ -1601,7 +1695,7 @@ function Summary({ p, data, show }: { p: ReportProps; data: Roster; show: (v: Vi
           <small>{note}</small>
         </button>
         {charts && p.repo.fields[metric] != null && (
-          <button className="co-chart" title={`График · ${title}`} onClick={() => p.plot(metric)}>
+          <button className="co-chart" title={msg.chartFor(title)} onClick={() => p.plot(metric)}>
             <ChartNoAxesCombined size={16} />
           </button>
         )}
@@ -1615,27 +1709,29 @@ function Summary({ p, data, show }: { p: ReportProps; data: Roster; show: (v: Vi
           <>
             {stat(
               'soldiers',
-              'В дивизиях',
+              msg.inDivisions,
               <Users size={14} />,
               fmt(soldiers),
-              required > 0 ? `Штат ${fmt(required)} · ${ratio(soldiers, required)}` : 'Штат неизвестен',
+              required > 0
+                ? msg.requiredAndActual(fmt(required), ratio(soldiers, required))
+                : msg.requiredStrengthUnknown,
               'D',
             )}
             {stat(
               'tanks',
-              'Танки',
+              msg.tanks,
               <Shield size={14} />,
               quantity(totals.get('tank') || 0),
-              `Моделей ${modelCount('tank')}`,
+              msg.companiesModels(modelCount('tank')),
               'M',
               'tank',
             )}
             {stat(
               'field_artillery',
-              'Артиллерия',
+              msg.artillery,
               <Crosshair size={14} />,
               quantity(totals.get('gun') || 0),
-              `Моделей ${modelCount('gun')}`,
+              msg.companiesModels(modelCount('gun')),
               'M',
               'gun',
             )}
@@ -1644,20 +1740,20 @@ function Summary({ p, data, show }: { p: ReportProps; data: Roster; show: (v: Vi
         {!!W.length &&
           stat(
             'planes',
-            'Самолёты',
+            msg.aircraft,
             <Plane size={14} />,
             quantity(totals.get('air') || 0),
-            fighters ? `Истребители ${quantity(fighters)}` : `Персонал ${fmt(airCrew)}`,
+            fighters ? msg.fighters(quantity(fighters)) : msg.companiesPersonnel(fmt(airCrew)),
             'M',
             'air',
           )}
         {!!S.length &&
           stat(
             'ships',
-            'Корабли',
+            msg.ships,
             <Ship size={14} />,
             fmt(S.length),
-            D.length ? `Экипажи ${fmt(sailors)}` : `Соединений ${fmt(formations)}`,
+            D.length ? msg.companiesCrews(fmt(sailors)) : msg.taskForces(fmt(formations)),
             'S',
             'ship',
           )}
@@ -1665,21 +1761,27 @@ function Summary({ p, data, show }: { p: ReportProps; data: Roster; show: (v: Vi
           !!S.length &&
           stat(
             'sailors',
-            'Моряки',
+            msg.sailors,
             <Anchor size={14} />,
             fmt(sailors),
-            `Штат ${fmt(sum(S, (r) => r.unit.required))}`,
+            msg.requiredCount(fmt(sum(S, (r) => r.unit.required))),
             'S',
           )}
       </div>
       {p.front != null && (
         <div className="co-note">
-          Дивизии в радиусе {fmt(p.radius)} км
-          {!!W.length && ' · авиакрылья по ближайшему фронту от базы без ограничения расстояния'}
+          {msg.companiesDivisionsWithin}
+          {fmt(p.radius)}
+          {msg.km}
+          {!!W.length && msg.airWingsAssignedToTheNearest}
         </div>
       )}
       {p.district != null && (
-        <div className="co-note">Дивизии вне фронтов · радиус назначения {fmt(p.radius)} км</div>
+        <div className="co-note">
+          {msg.divisionsOffFrontAssignmentRadius}
+          {fmt(p.radius)}
+          {msg.km}
+        </div>
       )}
     </>
   )
@@ -1706,7 +1808,8 @@ function Composition({
   if (!data.all.length)
     return (
       <div className="co-message">
-        <PackageOpen size={20} />В этом сохранении здесь нет частей
+        <PackageOpen size={20} />
+        {msg.noUnitsHereInThisSave}
       </div>
     )
   const view = counts[preferred] ? preferred : available[0]
@@ -1785,7 +1888,7 @@ function LoadForces({
         if (!controller.signal.aborted) setForces(data)
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Ошибка загрузки')
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : msg.loadingError)
       })
     return () => controller.abort()
   }, [url, attempt])
@@ -1793,7 +1896,8 @@ function LoadForces({
     return (
       <div className="co-message" role="alert">
         <CircleAlert size={18} />
-        Состав недоступен · {error}
+        {msg.compositionUnavailable}
+        {error}
         <button
           className="co-link"
           onClick={() => {
@@ -1801,7 +1905,7 @@ function LoadForces({
             setAttempt(attempt + 1)
           }}
         >
-          Повторить
+          {msg.retry}
         </button>
       </div>
     )
@@ -1809,7 +1913,7 @@ function LoadForces({
     return (
       <div className="co-message" role="status">
         <Layers3 size={18} />
-        Загрузка состава…
+        {msg.loadingForces}
       </div>
     )
   return <Composition p={p} forces={forces} preferred={preferred} prefer={prefer} />

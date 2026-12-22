@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from replay.__main__ import main, running
-from replay.library import Library
+from replay.core import store
+from replay.library import Campaign, Library
 from replay.server import LocalServer
 
 
@@ -33,6 +34,22 @@ class LocalApp(unittest.TestCase):
             return res.status, json.loads(res.read())
         finally:
             conn.close()
+
+    def test_language_is_scoped_to_each_request(self):
+        saved = {"countries": {"AAA": "Север"}}
+        store(self.root / "labels.gz", saved)
+        self.server.library.items["sample"] = Campaign(
+            self.root, {"source": str(self.root)}
+        )
+        path = "/api/sample/labels"
+        self.assertEqual(
+            self.request(path + "?lang=en", {}), (200, dict(saved, fallback=True))
+        )
+        english = {"countries": {"AAA": "North"}}
+        store(self.root / "labels-en.gz", english)
+        self.assertEqual(self.request(path + "?lang=en", {}), (200, english))
+        self.assertEqual(self.request(path, {}), (200, saved))
+        self.assertEqual(self.request(path + "?lang=ru", {}), (200, saved))
 
     def test_repeat_launch_reuses_the_correct_library(self):
         self.assertFalse(running(self.port, self.root / "other"))

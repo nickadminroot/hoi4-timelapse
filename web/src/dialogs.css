@@ -419,3 +419,21 @@
 .camp-swatch { width: 10px; height: 10px; border-radius: 2px; background: currentColor; box-shadow: 0 0 0 1px #ffffff40; }
 .camp-roster h3 span { gap: 7px; }
 .camp-changes p { margin-top: 12px; }
+.language-row {
+  margin-bottom: 16px;
+}
+.language-select svg {
+  color: var(--mint);
+}
+.language-select select {
+  font-size: 13px;
+  min-height: 32px;
+}
+@media (max-width: 560px) {
+  .dlibrary > header {
+    flex-wrap: wrap;
+  }
+  .dlibrary > header > div {
+    flex-wrap: wrap;
+  }
+}

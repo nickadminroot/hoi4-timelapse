@@ -1,3 +1,4 @@
+import { msg, decimal } from './i18n'
 import { blend, clamp, fmt, locate, nearest } from './data'
 
 export type ChartScale = { mode: 'relative' | 'absolute'; days: number }
@@ -110,12 +111,18 @@ export function chartAxis({ a, b }: ChartWindow, left: number, right: number) {
 function tickLabel(value: number, unit: number) {
   const size = Math.abs(value)
   const [divisor, suffix] =
-    size >= 1e9 ? [1e9, ' млрд'] : size >= 1e6 ? [1e6, ' млн'] : size >= 1e4 ? [1e3, ' к'] : [1, '']
+    size >= 1e9
+      ? [1e9, msg.billionSuffix]
+      : size >= 1e6
+        ? [1e6, msg.millionSuffix]
+        : size >= 1e4
+          ? [1e3, msg.thousandSuffix]
+          : [1, '']
   const decimals = Math.max(0, -Math.floor(Math.log10(unit / divisor)))
   if (value === 0) return '0'
   if (decimals > 5) {
     const digits = Math.max(0, Math.floor(Math.log10(size)) - Math.floor(Math.log10(unit)))
-    return value.toExponential(digits).replace('.', ',')
+    return value.toExponential(digits).replace('.', decimal)
   }
   return fmt(value / divisor, decimals) + suffix
 }

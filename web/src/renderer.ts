@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { controlNet, provinceAt, wrap } from './contours'
 import { timeline, windows, phaseTime, handover, momentum, activeReports, battleLight } from './flow'
 import { Advance, type Rect } from './advance'
@@ -85,12 +86,11 @@ export class Ground {
       stencil: false,
       powerPreference: 'high-performance',
     })
-    if (!gl) throw Error('Браузер не смог включить WebGL 2. Проверьте аппаратное ускорение в его настройках.')
+    if (!gl) throw Error(msg.webglError)
     this.gl = gl
     this.p = program(gl)
     const { ids, w, h } = repo.raster
-    if (Math.max(w, h) > gl.getParameter(gl.MAX_TEXTURE_SIZE))
-      throw Error('Размер этой карты превышает возможности видеокарты.')
+    if (Math.max(w, h) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw Error(msg.mapSizeError)
     this.movement = new Advance(ids, w, h)
     const rows = (this.rows = Math.ceil(repo.prov.length / 256)),
       n = repo.codes.length

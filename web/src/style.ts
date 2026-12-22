@@ -1,3 +1,4 @@
+import { msg } from './i18n'
 import { clamp, faction, lerp } from './data'
 import type { Dict, Options, Replay, Snapshot, Selection, Lens } from './data'
 
@@ -84,30 +85,30 @@ export function paletteKey(repo: Replay, s: Snapshot, codes: string[]) {
   return codes.map((code) => `${code}:${pigment(repo, code, s)}`).join('/')
 }
 export const landscapes: Dict<[string, string]> = {
-  ocean: ['Море', '#3474ac'],
-  lakes: ['Озеро', '#559bd4'],
-  urban: ['Город', '#e7ac98'],
-  plains: ['Равнины', '#aabf7c'],
-  forest: ['Лес', '#458f73'],
-  hills: ['Холмы', '#e1ac5d'],
-  desert: ['Пустыня', '#ffe299'],
-  mountain: ['Горы', '#a99da5'],
-  jungle: ['Джунгли', '#237857'],
-  marsh: ['Болото', '#65cdbf'],
+  ocean: [msg.sea, '#3474ac'],
+  lakes: [msg.lake, '#559bd4'],
+  urban: [msg.urban, '#e7ac98'],
+  plains: [msg.plains, '#aabf7c'],
+  forest: [msg.forest, '#458f73'],
+  hills: [msg.hills, '#e1ac5d'],
+  desert: [msg.desert, '#ffe299'],
+  mountain: [msg.mountains, '#a99da5'],
+  jungle: [msg.jungle, '#237857'],
+  marsh: [msg.marsh, '#65cdbf'],
 }
 export const lenses: Record<Lens, [string, string]> = {
-  fronts: ['Фронты', 'Воюющие альянсы и нейтральные страны'],
-  political: ['Страны', 'Фактический контроль провинций'],
-  alliances: ['Альянсы', 'Все участники альянсов, включая нейтральных'],
-  ownership: ['Владение', 'Юридический владелец региона'],
-  occupation: ['Оккупация', 'Штриховка захваченных территорий'],
-  density: ['Личный состав', 'Бойцы в дивизиях по провинциям'],
-  armor: ['Бронетехника', 'Танки в строю по провинциям'],
-  air: ['Авиация', 'Самолёты на базах'],
-  navy: ['Флот', 'Корабли в портах и на море'],
-  industry: ['Промышленность', 'Постройки в каждом регионе'],
-  victory: ['Победные очки', 'Ценность населённых пунктов'],
-  terrain: ['Рельеф', 'Тип местности из файлов карты'],
+  fronts: [msg.fronts, msg.warringFactionsAndNeutralCountries],
+  political: [msg.countries, msg.actualProvinceControl],
+  alliances: [msg.factions, msg.allFactionMembersIncludingNeutrals],
+  ownership: [msg.ownership, msg.legalOwnerOfTheState],
+  occupation: [msg.occupation, msg.hatchingOnCapturedTerritory],
+  density: [msg.manpower, msg.divisionManpowerByProvince],
+  armor: [msg.lossesArmour, msg.deployedTanksByProvince],
+  air: [msg.airForce, msg.aircraftAtBases],
+  navy: [msg.navy, msg.shipsInPortAndAtSea],
+  industry: [msg.industry, msg.buildingsInEachState],
+  victory: [msg.victoryPoints, msg.valueOfSettlements],
+  terrain: [msg.terrain, msg.terrainTypeFromMapFiles],
 }
 export const maxima: Partial<Record<Lens, number>> = {
   density: 150000,

@@ -1,3 +1,4 @@
+import { msg, plural } from './i18n'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -34,37 +35,34 @@ import { costGroups } from './losses'
 import './analysis.css'
 
 const modes: Record<Mode, [string, string]> = {
-  raw: ['Значение', 'Значение в сейве'],
-  delta: ['Разница с A', 'Из каждого значения вычитается значение в точке A'],
-  index: ['A = 100%', 'Значение относительно точки A в процентах'],
-  gain: ['За шаг', 'Разница с предыдущим сейвом'],
-  day: ['За сутки', 'Разница с предыдущим сейвом в пересчёте на 24 игровых часа'],
-  share: [
-    'Доля',
-    'Процент от суммы выбранных рядов, включая скрытые. Состав страны и альянса может пересекаться.',
-  ],
+  raw: [msg.value, msg.saveValue],
+  delta: [msg.changeFromA, msg.deltaHint],
+  index: ['A = 100%', msg.indexHint],
+  gain: [msg.perStep, msg.changeSincePreviousSave],
+  day: [msg.perDay, msg.dailyChangeHint],
+  share: [msg.share, msg.shareHint],
 }
 const groups = [
-  'Армия',
-  'Боевые характеристики',
-  'Урон за 7 суток',
-  'Авиация',
-  'Флот',
-  'Потери',
+  msg.army,
+  msg.combatStats,
+  msg.damageOver7Days,
+  msg.airForce,
+  msg.navy,
+  msg.losses,
   ...costGroups,
-  'Промышленность',
-  'Выработка',
-  'Произведено',
-  'Построено',
-  'На складах',
-  'Торговля',
-  'Территория',
-  'Топливо',
-  'Добыча',
-  'Сырьё в наличии',
-  'Баланс сырья',
-  'Государство',
-  'Прочее',
+  msg.industry,
+  msg.output,
+  msg.produced,
+  msg.built,
+  msg.inStockpile,
+  msg.trade,
+  msg.territory,
+  msg.fuel,
+  msg.extraction,
+  msg.resourcesAvailable,
+  msg.resourceBalance,
+  msg.government,
+  msg.other,
 ]
 const order = [
   'soldiers',
@@ -113,7 +111,7 @@ const Catalogue = memo(function Catalogue({
   }, [fields])
   return (
     <div className="metrics">
-      <Field q={q} set={set} hint={`Показатели · ${fields.length}`} />
+      <Field q={q} set={set} hint={msg.metricsFor(fields.length)} />
       <div className="metric-list" ref={list}>
         {groups.map((g) => {
           const keys = hits.filter((k) => metric(k).group === g)
@@ -144,7 +142,7 @@ const Catalogue = memo(function Catalogue({
                     {k !== value && (
                       <Button
                         icon={extra.includes(k) ? X : Plus}
-                        tip={`${extra.includes(k) ? 'Убрать' : 'Наложить'} · ${label(k)}`}
+                        tip={`${extra.includes(k) ? msg.remove : msg.overlay} · ${label(k)}`}
                         size={14}
                         onClick={() => add(k)}
                       />
@@ -154,7 +152,7 @@ const Catalogue = memo(function Catalogue({
             </div>
           )
         })}
-        {!hits.length && <p className="subtext">Нет совпадений в этой выборке</p>}
+        {!hits.length && <p className="subtext">{msg.noMatchesInThisSelection}</p>}
       </div>
     </div>
   )
@@ -242,7 +240,7 @@ function TableRow({
     ) : (
       <button
         className="jump-stat num"
-        title={`${dateLabel(r.meta.frames[i].date)} · Сейв ${i + 1}`}
+        title={msg.seriesSave(dateLabel(r.meta.frames[i].date), i + 1)}
         onClick={() => p.jump(i + 1)}
       >
         {fmt(row.values[i], prec)}
@@ -254,7 +252,7 @@ function TableRow({
     <div className={'plot-row' + (off ? ' hidden' : '')}>
       <div className="row">
         <Button
-          tip={off ? 'Показать ряд' : 'Скрыть ряд'}
+          tip={off ? msg.showSeries : msg.hideSeries}
           icon={off ? EyeOff : Eye}
           size={15}
           style={{ color: row.color }}
@@ -265,7 +263,7 @@ function TableRow({
           onClick={() =>
             multi ? single() : p.report('units', row.code, { kind: 'country', code: row.code })
           }
-          title={multi ? 'Показать отдельно' : 'Открыть досье'}
+          title={multi ? msg.showOnlyThisSeries : msg.openDossier}
         >
           {multi ? <span className="ellipsis">{row.name}</span> : <Actor p={p} code={row.code} dim={18} />}
         </button>
@@ -279,7 +277,7 @@ function TableRow({
       </span>
       <span className="low">{peak(low)}</span>
       <span>{peak(high)}</span>
-      {remove ? <Button tip="Убрать ряд" onClick={remove} size={14} icon={X} /> : <span />}
+      {remove ? <Button tip={msg.removeSeries} onClick={remove} size={14} icon={X} /> : <span />}
     </div>
   )
 }
@@ -325,7 +323,7 @@ function MapChart({
       <Button
         className="map-chart floatbar"
         icon={ChartLine}
-        tip="Показать график на карте"
+        tip={msg.showChartOnMap}
         onClick={() => fold(false)}
       />
     ) : p.overview ? (
@@ -334,11 +332,11 @@ function MapChart({
         ref={panel}
         className="map-chart chart-wall"
         style={size}
-        aria-label="График на карте"
+        aria-label={msg.mapChart}
       >
         <Dashboard codes={p.compare} place="map">
           <MapMode />
-          <Button icon={ChevronDown} tip="Свернуть график на карте" size={16} onClick={() => fold(true)} />
+          <Button icon={ChevronDown} tip={msg.collapseMapChart} size={16} onClick={() => fold(true)} />
         </Dashboard>
         <ChartResize panel={panel} />
       </section>
@@ -348,13 +346,13 @@ function MapChart({
         ref={panel}
         className="map-chart chart-single"
         style={size}
-        aria-label="График на карте"
+        aria-label={msg.mapChart}
       >
         <div className="map-chart-head row">
           <button
             className="row"
             title={`${caption} · ${subtitle}`}
-            aria-label="Открыть большой график"
+            aria-label={msg.openFullChart}
             onClick={() => p.open('analysis')}
           >
             <ChartLine size={17} className="mint" />
@@ -366,7 +364,7 @@ function MapChart({
           </button>
           <ChartScaleControl slot="analysis" compact />
           <MapMode />
-          <Button icon={ChevronDown} tip="Свернуть график на карте" size={16} onClick={() => fold(true)} />
+          <Button icon={ChevronDown} tip={msg.collapseMapChart} size={16} onClick={() => fold(true)} />
         </div>
         <Graph {...plot} mini />
         <div className={p.repo.plan && plot.rows.length === 2 ? 'map-chart-values pair' : 'map-chart-values'}>
@@ -441,15 +439,15 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     measured = mode === 'index' || mode === 'share' ? '%' : denom || mixedUnits ? '' : unit(key)
   const precision = measured === '%' ? 1 : denom ? 4 : Math.max(mode === 'day' ? 2 : 0, ...keys.map(places))
   const title = multi
-    ? `${short(r.name(side))} · ${keys.length} ${keys.length < 5 ? 'показателя' : 'показателей'}`
+    ? `${short(r.name(side))} · ${msg.metricsCount(keys.length, plural.select(keys.length))}`
     : label(key)
   const scopeName = global
-    ? 'Страны и альянсы'
+    ? msg.countriesAndFactions
     : s.kind === 'front'
       ? p.s.tracks.has(s.track)
         ? `${p.title(s)} · №${s.track}`
         : p.title(s)
-      : `Гарнизон · ${r.zone(s.district)}`
+      : msg.garrison(r.zone(s.district))
   function select(k: string) {
     overlay([])
     hideRows([])
@@ -462,7 +460,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     else if (extra.length < 7) {
       overlay([...extra, k])
       if (mode === 'share') setMode('raw')
-    } else p.message('Можно сравнить до 8 показателей')
+    } else p.message(msg.compareUpTo8Metrics)
     hideRows([])
     expand(false)
   }
@@ -512,7 +510,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
   if (p.page !== 'analysis') {
     const caption = title + (denom ? ' / ' + label(denom) : '') + (measured ? ' · ' + measured : '')
     const subtitle = [
-      global ? (multi ? 'Сравнение показателей' : metric(key).group) : scopeName,
+      global ? (multi ? msg.compareMetrics : metric(key).group) : scopeName,
       mode !== 'raw' && modes[mode][0],
     ]
       .filter(Boolean)
@@ -533,8 +531,8 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     <section className={'analysis' + (drawer ? ' show-metrics' : '') + (split ? ' split' : '')}>
       <aside className="catalogue">
         <div className="row between">
-          <span className="eyebrow">Показатели</span>
-          <Button tip="Закрыть показатели" icon={X} size={15} onClick={() => expand(false)} />
+          <span className="eyebrow">{msg.metrics}</span>
+          <Button tip={msg.closeMetrics} icon={X} size={15} onClick={() => expand(false)} />
         </div>
         <Catalogue fields={fields} value={key} select={select} extra={extra} add={extraKey} />
       </aside>
@@ -544,18 +542,18 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
             <div className="row plot-name">
               <Button
                 className="box back-chart"
-                tip="Вернуться к карте"
+                tip={msg.backToMap}
                 icon={ArrowLeft}
                 onClick={() => p.open('map')}
               />
               <Button
                 className="box cat-toggle"
-                tip="Показатели"
+                tip={msg.metrics}
                 icon={ListFilter}
                 onClick={() => expand(!drawer)}
               />
               <div className="ellipsis">
-                <div className="eyebrow">{multi ? 'Сравнение показателей' : metric(key).group}</div>
+                <div className="eyebrow">{multi ? msg.compareMetrics : metric(key).group}</div>
                 <h2 title={title}>
                   {title}
                   {denom ? ' / ' + label(denom) : ''}
@@ -565,7 +563,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
             </div>
             <div className="row plot-tools">
               <Button
-                tip="Показать карту рядом с графиком"
+                tip={msg.showMapBesideChart}
                 icon={Columns2}
                 lit={split}
                 className="split-toggle"
@@ -574,10 +572,10 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
                   p.emit()
                 }}
               >
-                Карта
+                {msg.map}
               </Button>
               <Button
-                tip="Экспортировать все сейвы в CSV"
+                tip={msg.exportAllSavesToCsv}
                 icon={Download}
                 onClick={() => exportCsv(p, rows, keys, mode, denom, base)}
               >
@@ -588,7 +586,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
           <div className="row between scope-line" ref={menu.ref}>
             <div className="row">
               <Button
-                tip="Выборка данных"
+                tip={msg.dataSelection}
                 className="box scope-choose"
                 icon={global ? Globe2 : track ? Swords : MapPin}
                 onClick={() => menu.toggle('scope')}
@@ -601,21 +599,21 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
                   className="action quiet switch-scope"
                   onClick={() => change(global ? local : { kind: 'world', codes })}
                 >
-                  {global ? (local.kind === 'front' ? 'На фронте' : 'В гарнизоне') : 'По странам'}
+                  {global ? (local.kind === 'front' ? msg.atTheFront : msg.inGarrison) : msg.byCountry}
                 </button>
               )}
               {global && (
                 <Button
                   icon={Plus}
-                  tip={multi ? 'Сменить сторону' : 'Добавить страну или альянс'}
+                  tip={multi ? msg.switchSide : msg.addCountryOrFaction}
                   disabled={codes.length >= 8 && !multi}
                   onClick={() => menu.toggle('compare')}
                 >
-                  {multi ? 'Сторона' : 'Сравнить'}
+                  {multi ? msg.side : msg.compare}
                 </Button>
               )}
               {!global && multi && codes.length > 1 && (
-                <select value={side} aria-label="Сторона" onChange={(e) => choose(e.target.value)}>
+                <select value={side} aria-label={msg.side} onChange={(e) => choose(e.target.value)}>
                   {codes.map((x) => (
                     <option key={x} value={x}>
                       {short(r.name(x))}
@@ -627,7 +625,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
                 <div className="flyout scope-panel">
                   <button onClick={() => change({ kind: 'world', codes })}>
                     <Globe2 size={16} />
-                    Страны и альянсы
+                    {msg.countriesAndFactions}
                   </button>
                   {local.kind === 'garrison' && (
                     <button onClick={() => change(local)}>
@@ -635,7 +633,10 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
                       {p.title(local)}
                     </button>
                   )}
-                  <div className="eyebrow">Фронты на карте · {p.s.data.fronts.length}</div>
+                  <div className="eyebrow">
+                    {msg.frontsOnMap}
+                    {p.s.data.fronts.length}
+                  </div>
                   {p.s.data.fronts.map((f) => (
                     <button key={f.track} onClick={() => change({ kind: 'front', track: f.track })}>
                       <Swords size={16} />
@@ -662,7 +663,10 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
                           return best.length ? (
                             <button key={+f} onClick={() => compare(best)}>
                               <ChartLine size={16} />
-                              {f ? 'Альянсы' : 'Страны'} · топ-{best.length} сейчас
+                              {f ? msg.factions : msg.countries}
+                              {msg.topRank}
+                              {best.length}
+                              {msg.now}
                             </button>
                           ) : null
                         })}
@@ -674,7 +678,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
             </div>
             <div className="row plot-math">
               <select
-                aria-label="Расчёт"
+                aria-label={msg.calculation}
                 value={mode}
                 title={modes[mode][1]}
                 onChange={(e) => setMode(e.target.value as Mode)}
@@ -688,12 +692,12 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
                   ))}
               </select>
               <Button
-                tip="Разделить на другой показатель"
+                tip={msg.divideByAnotherMetric}
                 lit={!!denom}
                 className="box ratio-op"
                 onClick={() => menu.toggle('ratio')}
               >
-                ÷ <span>Делитель</span>
+                ÷ <span>{msg.divisor}</span>
                 <ChevronDown size={13} />
               </Button>
               {menu.panel === 'ratio' && (
@@ -704,7 +708,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
                       menu.close()
                     }}
                   >
-                    Без деления
+                    {msg.noDivision}
                   </button>
                   {groups.map((g) => {
                     const kk = fields.filter((k) => metric(k).group === g)
@@ -737,12 +741,12 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
               <Button
                 icon={AlignStartVertical}
                 size={14}
-                tip="Поставить A на ближайший сейв (Shift + клик)"
+                tip={msg.setAToTheNearestSave}
                 onClick={() => mark(p.closest)}
               >
                 <strong>A</strong> {dateLabel(baseDate.date, 'short')}
               </Button>
-              <span className="dim guide">Shift + клик</span>
+              <span className="dim guide">{msg.shiftClick}</span>
             </div>
             <ChartScaleControl slot="analysis" />
           </div>
@@ -752,15 +756,15 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
           <div className="plot-sizing">
             <div className="plot-table">
               <div className="plot-row plot-labels">
-                <span>{multi ? 'Показатель' : 'Сторона'}</span>
+                <span>{multi ? msg.metric : msg.side}</span>
                 <span>
                   {p.approximate ? '≈ ' : ''}
                   {dateLabel(p.date, 'short')}
                 </span>
-                <span className="before">Точка A</span>
-                <span>Разница</span>
-                <span className="low">Минимум</span>
-                <span>Максимум</span>
+                <span className="before">{msg.pointA}</span>
+                <span>{msg.change}</span>
+                <span className="low">{msg.minimum}</span>
+                <span>{msg.maximum}</span>
               </div>
               {rows.map((row, i) => (
                 <TableRow
@@ -785,13 +789,11 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
               {mode !== 'raw' && modes[mode][1] + '. '}
               {multi
                 ? mixedUnits && mode !== 'index'
-                  ? 'Показатели в разных единицах. Выберите «A = 100%» для сравнения темпов.'
-                  : 'Кнопка «+» у показателя добавляет ряд для выбранной стороны.'
+                  ? msg.differentUnitsHint
+                  : msg.addMetricHint
                 : origin(key, s)}
-              {track > 0 && rows.length > 2
-                ? ' Состав сторон менялся. Для каждой стороны показан её период на фронте.'
-                : ''}
-              {denom ? ' Делитель — ' + label(denom) + '. Нулевой знаменатель даёт пропуск.' : ''}
+              {track > 0 && rows.length > 2 ? msg.changingSidesHint : ''}
+              {denom ? msg.analysisDivisor + label(denom) + msg.aZeroDivisorLeavesAGap : ''}
             </span>
           </div>
         </div>
