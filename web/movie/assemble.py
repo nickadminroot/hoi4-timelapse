@@ -51,7 +51,7 @@ def narration(root, plan, destination):
 
         for s in scenes(plan):
             start = s["startFrame"] / fps
-            for b in s["beats"]:
+            for b in s.get("beats", []):
                 pad(start + b["start"])
                 with wave.open(str(root / b["file"]), "rb") as r:
                     if (r.getframerate(), r.getnchannels(), r.getsampwidth()) != (

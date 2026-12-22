@@ -25,7 +25,11 @@ export type Scene = Cut & {
   insets?: Inset[]
   pace?: [number, number][]
 }
+export type FinalePart = { title: string; seconds: number } & (
+  { side: 'F:A' | 'F:B' } | { side?: never; fronts?: [number, string][] }
+)
 export type Plan = {
+  finale?: FinalePart[]
   language?: import('../src/i18n').Language
   scene: Scene
   colors?: Dict<string>

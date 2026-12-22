@@ -1,5 +1,6 @@
 import { language, msg } from '../src/i18n'
-import '../src/fonts'
+import { loadFonts } from '../src/fonts'
+import { Finale, type Totals } from './finale'
 import { chartScale, type ChartScale } from '../src/chartWindow'
 import {
   Replay,
@@ -51,7 +52,9 @@ const options: Options = {
 }
 const flags = new Map<string, HTMLImageElement>()
 const flagAt = (m: Moment) => (tag: string) => flags.get(repo.flag(tag, m.left) ?? '')
-let repo: Replay, scene: Scene, timeline: Schedule, sidebar: Sidebar
+let repo: Replay, scene: Scene, timeline: Schedule, sidebar: Sidebar, plan: Plan
+let finale: Finale | undefined
+let output: HTMLCanvasElement
 let main: MapLayer, inset: MapLayer | undefined
 const video = document.createElement('canvas'),
   ctx = video.getContext('2d', { alpha: false })!
@@ -81,6 +84,9 @@ class MapLayer extends Overlay {
 export async function open(c: Campaign, p: Plan) {
   if (language !== (p.language ?? 'ru')) throw Error('Unsupported language: ' + p.language)
   document.documentElement.lang = language
+  plan = p
+  output = video
+  finale = undefined
   scene = p.scene
   scene.title ??= msg.movieEurope
   anchors.clear()
@@ -502,18 +508,38 @@ export async function audit(count: number) {
     frames: spans.reduce((n, [a, b]) => n + b - a, 0),
   }))
 }
+export async function prepareFinale(stats: Totals) {
+  await loadFonts()
+  await draw(1)
+  const last = await createImageBitmap(video)
+  const snap = repo.at(repo.clock[scene.to - 1])!.left
+  // Encoding reads every frame. Rasterise the rings directly on the CPU to
+  // avoid GPU tile seams at translucent edges and repeated readbacks.
+  output = document.createElement('canvas')
+  output.width = W
+  output.height = H
+  const print = output.getContext('2d', { alpha: false, willReadFrequently: true })!
+  finale = new Finale(print, repo, plan, stats, flags, last, (k) => hex(ink(k, snap)))
+}
+export function chapter(i: number) {
+  finale!.chapter(i)
+}
+async function paint(t: number) {
+  if (finale) finale.draw(t)
+  else await draw(t)
+}
 export async function preview(t: number) {
-  await draw(t)
-  return video.toDataURL('image/jpeg', 0.96)
+  await paint(t)
+  return output.toDataURL('image/jpeg', 0.96)
 }
 export async function record(count: number, fps: number) {
   let batch: Promise<Blob>[] = [],
     pending = Promise.resolve()
   for (let j = 0; j < count; j++) {
-    await draw(j / (count - 1))
+    await paint(j / (count - 1))
     batch.push(
       new Promise<Blob>((resolve, reject) =>
-        video.toBlob((b) => (b ? resolve(b) : reject(Error('No image'))), 'image/jpeg', 0.95),
+        output.toBlob((b) => (b ? resolve(b) : reject(Error('No image'))), 'image/jpeg', 0.95),
       ),
     )
     if (batch.length === 6 || j === count - 1) {

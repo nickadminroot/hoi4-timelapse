@@ -23,7 +23,7 @@ def scenes(plan):
         raise ValueError("Expected one European scene")
     scene = plan["scene"]
     scene.setdefault("title", "Europe" if language(plan) == "en" else "Европа")
-    return [scene]
+    return [scene, *plan.get("finale", [])]
 
 
 def stamp(t):
@@ -53,7 +53,12 @@ def prepare(plan, synth):
     if not isinstance(fps, int) or fps < 1 or not scenes(plan):
         raise ValueError("Expected positive integer fps and at least one shot")
     captions = []
-    for shot in scenes(plan):
+    for index, shot in enumerate(scenes(plan)):
+        # A narrated map can end with silent statistics chapters.
+        if index and "scene" in plan and not shot.get("beats"):
+            shot["startFrame"] = cursor
+            cursor += int(shot["seconds"] * fps + 0.5)
+            continue
         t = shot.get("lead", 0.7)
         if not shot["beats"] or t < 0 or shot.get("tail", 0.65) < 0:
             raise ValueError("Missing beats or negative padding in " + shot["title"])

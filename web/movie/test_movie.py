@@ -128,6 +128,41 @@ class Production(unittest.TestCase):
         self.assertEqual(scene["pace"][0][1], 4)
         self.assertEqual(timing(plan), 2.5)
 
+    def test_finale_rounds_each_new_chapter_once_after_the_map(self):
+        plan = {
+            "scene": {"seconds": 1.125},
+            "finale": [
+                {"side": "F:A", "seconds": 1.375, "title": "A"},
+                {"side": "F:B", "seconds": 2, "title": "B"},
+                {"title": "Compare", "seconds": 1},
+            ],
+        }
+        self.assertEqual(timing(plan), 331 / 60)
+        self.assertEqual([s["startFrame"] for s in plan["finale"]], [68, 151, 271])
+        meta, index = chapter_text(plan)
+        self.assertIn("START=271\nEND=331\ntitle=Compare", meta)
+        self.assertEqual(len(index.splitlines()), 4)
+
+    def test_silent_statistics_after_narration(self):
+        plan = {
+            "scene": {"beats": [{"text": "Intro"}]},
+            "finale": [{"title": "Report", "seconds": 2}],
+        }
+        srt = prepare(plan, lambda *_: ("voice.wav", 0.5))
+        self.assertEqual(srt.count("-->"), 1)
+        self.assertEqual(plan["finale"][0]["startFrame"], 150)
+        self.assertEqual(timing(plan), 4.5)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            with wave.open(str(path / "voice.wav"), "wb") as f:
+                f.setparams((1, 2, 48000, 0, "NONE", ""))
+                f.writeframes(b"\x01\0" * 24000)
+            narration(path, plan, path / "mix.wav")
+            with wave.open(str(path / "mix.wav")) as f:
+                self.assertEqual(f.getnframes(), 216000)
+                f.setpos(120000)
+                self.assertEqual(f.readframes(96000), bytes(192000))
+
     def test_invalid_timing(self):
         with self.assertRaises(ValueError):
             prepare(

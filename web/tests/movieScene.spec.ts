@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { chartScale } from '../src/chartWindow'
 import type { Occurrence, Replay } from '../src/data'
 import { mainCurves } from '../src/losses'
+import { forces, fronts, rank, register, subtypes, total } from '../movie/finaleData'
 import { alliancePlots, chartLabels } from '../movie/sidebar'
 import {
   column,
@@ -225,4 +226,68 @@ test('one anchor per inset, one occurrence per film, and readable intervals', ()
   expect(() => schedule(repo, { ...scene, comments: [[9, 'Поздно']] })).toThrow(/timing/)
   const held = schedule(repo, { ...scene, pace: [[0.75, 9]], comments: [[9, 'Конец']] })
   expect(held.captions[0].start).toBeCloseTo(21)
+})
+
+test('the ring groups small countries without losing a year or a casualty-only member', () => {
+  const output = { AA: { 1938: 40, 1939: 5 }, BB: { 1938: 10 }, CC: { 1938: 2, 1939: 1 }, DD: { 1938: 1 } }
+  const ring = rank(output, 3)
+  expect(ring.map((r) => r.key)).toEqual(['AA', 'BB', 'rest'])
+  expect(ring[2]).toEqual({ key: 'rest', value: 4, parts: { 1938: 3, 1939: 1 } })
+  expect(total(ring)).toBe(59)
+  const members = register({
+    output,
+    equipment: {},
+    flags: {},
+    inflicted: { CC: { EE: 9 } },
+    lost: { EE: { CC: 9 } },
+  })
+  expect(members.map((d) => d.id)).toEqual(['AA', 'BB', 'CC', 'DD', 'EE'])
+  expect(members.at(-1)).toEqual({ id: 'EE', years: {}, output: 0, inflicted: 0, lost: 9 })
+  expect(members[2].inflicted).toBe(9)
+})
+
+test('the detail view disambiguates medium airframes and self-propelled guns', () => {
+  const groups = rank({ air: { medium: 5, fighter: 12 }, tanks: { medium: 20, artillery: 0.001 } })
+  expect(subtypes(groups[0]).map((r) => r.key)).toEqual(['medium', 'spg'])
+  expect(subtypes(groups[1]).map((r) => r.key)).toEqual(['fighter', 'medium_air'])
+  for (const group of groups) expect(total(subtypes(group))).toBeCloseTo(group.value, 8)
+})
+
+test('front comparisons include closed tracks, subtract prior losses and mark estimates per side', () => {
+  const row = (a: number, b: number, approx: number) => ({
+    'F:A': { front_losses: a, estimated_losses: approx },
+    'F:B': { front_losses: b, estimated_losses: 2 },
+  })
+  const film = {
+    series: {
+      fronts: {
+        7: {
+          points: [
+            [2, 0, row(12, 17, 1)],
+            [5, 0, row(32, 20, 6)],
+            [11, 0, row(51, 46, 21)],
+          ],
+        },
+      },
+    },
+  } as unknown as Replay
+  const selected: [number, string][] = [[7, 'North']]
+  expect(fronts(film, { ...scene, from: 3 }, selected)).toEqual([
+    { name: 'North', values: [20, 3], estimated: [true, false] },
+  ])
+  expect(fronts(film, scene, selected)[0].values).toEqual([32, 20])
+  expect(() => fronts(film, { ...scene, from: 8 }, selected)).toThrow('outside scene')
+  expect(() => fronts(film, scene, [[41, 'Unknown']])).toThrow('outside scene')
+})
+
+test('the last strength comparison uses aircraft counts at the exact last save', () => {
+  const film = {
+    atIndex: (camp: string, key: string, i: number) => {
+      expect(i).toBe(scene.to - 1)
+      if (key === 'owned_aircraft') return camp === 'F:A' ? 23 : 11
+      return null
+    },
+  } as unknown as Replay
+  const rows = forces(film, scene)
+  expect(rows.filter((r) => r.values.some((n) => n != null)).map((r) => r.values)).toEqual([[23, 11]])
 })
