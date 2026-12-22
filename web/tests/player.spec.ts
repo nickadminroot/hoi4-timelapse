@@ -184,7 +184,8 @@ test('exact source, date lookup, bookmarks, next and previous through interpolat
 })
 
 test('change cutoff and preserve air strength, settings URL and movable map', async ({ page: p }) => {
-  const air = p.locator('.b-compare').nth(3),
+  await expect(p.locator('.b-ratios .b-hist span')).toHaveText(['Танки', 'Орудия', 'Самолёты'])
+  const air = p.locator('.b-compare').filter({ hasText: 'Самолёты' }),
     airText = await air.innerText()
   await button(p, 'Настройки плеера').click()
   await p.locator('input[type=number]').fill('150')

@@ -170,7 +170,6 @@ function Focus({
     </button>
   )
 }
-const crew = (k: string) => (k === 'field_artillery' ? 'Орудия' : k === 'fill' ? 'По штату' : label(k))
 function Ratio({
   p,
   colors,
@@ -200,7 +199,7 @@ function Ratio({
         <b className="num">{display(field, u)}</b>
         <span>
           <Unit type={tools[field]} size={16} />
-          {crew(field)}
+          {field === 'field_artillery' ? 'Орудия' : label(field)}
         </span>
         <b className="num">{display(field, v)}</b>
       </div>
@@ -436,7 +435,7 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
         </div>
       </div>
       <div className="b-ratios">
-        {['divisions', 'tanks', 'field_artillery', 'planes', 'fill'].map((k) => (
+        {['tanks', 'field_artillery', 'planes'].map((k) => (
           <Ratio f={f} key={k} p={p} colors={colors} codes={codes} field={k} />
         ))}
       </div>
