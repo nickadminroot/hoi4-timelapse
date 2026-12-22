@@ -8,6 +8,13 @@ import wave
 from pathlib import Path
 
 
+def language(plan):
+    code = plan.get("language", "ru")
+    if code not in ("ru", "en"):
+        raise ValueError(f"Unsupported language: {code}")
+    return code
+
+
 def scenes(plan):
     """Keep already recorded legacy clips usable in the audio and mux passes."""
     if "scene" not in plan:
@@ -15,7 +22,7 @@ def scenes(plan):
     if "shots" in plan:
         raise ValueError("Expected one European scene")
     scene = plan["scene"]
-    scene.setdefault("title", "Европа")
+    scene.setdefault("title", "Europe" if language(plan) == "en" else "Европа")
     return [scene]
 
 
@@ -54,12 +61,16 @@ def prepare(plan, synth):
         for beat in shot["beats"]:
             text = beat["text"]
             if not text.strip() or beat.get("pause", 0.65) < 0:
-                raise ValueError("Empty narration or negative pause in " + shot["title"])
+                raise ValueError(
+                    "Empty narration or negative pause in " + shot["title"]
+                )
             filename, length = synth(text, beat.get("recording"))
             beat.update(start=round(t, 5), file=filename, duration=length)
             cues.append((t, beat))
             at = cursor / fps + t
-            captions.extend(subtitles(beat.get("subtitle", text.replace("+", "")), at, at + length))
+            captions.extend(
+                subtitles(beat.get("subtitle", text.replace("+", "")), at, at + length)
+            )
             t += length + beat.get("pause", 0.65)
         frames = round((t + shot.get("tail", 0.65)) * fps)
         duration = frames / fps
@@ -77,7 +88,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("script", type=Path)
     p.add_argument("output", type=Path)
-    p.add_argument("--model", type=Path, help="Trusted local Silero v5_ru torch package")
+    p.add_argument(
+        "--model", type=Path, help="Trusted local Silero v5_ru torch package"
+    )
     p.add_argument("--speaker", default="aidar")
     args = p.parse_args()
     root = args.output
@@ -100,7 +113,9 @@ def main():
 
             if model is None:
                 torch.set_num_threads(5)
-                model = torch.package.PackageImporter(str(args.model)).load_pickle("tts_models", "model")
+                model = torch.package.PackageImporter(str(args.model)).load_pickle(
+                    "tts_models", "model"
+                )
             torch.manual_seed(27)
             a = model.apply_tts(text=text, speaker=args.speaker, sample_rate=48000)
             soundfile.write(path, a.numpy(), 48000, subtype="PCM_16")
@@ -112,9 +127,13 @@ def main():
     plan = json.loads(args.script.read_text(encoding="utf-8"))
     srt = prepare(plan, synth)
     (root / "captions.srt").write_text(srt, encoding="utf-8")
-    (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    (root / "plan.json").write_text(
+        json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     for i, s in enumerate(scenes(plan), 1):
-        print(f"{i:03}  {stamp(s['startFrame'] / plan['fps'])}  {s['seconds']:5.1f}  {s['title']}")
+        print(
+            f"{i:03}  {stamp(s['startFrame'] / plan['fps'])}  {s['seconds']:5.1f}  {s['title']}"
+        )
     print("Total", sum(s["seconds"] for s in scenes(plan)))
 
 

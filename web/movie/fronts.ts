@@ -9,10 +9,10 @@ import {
 } from '../src/data'
 import type { ChartScale } from '../src/chartWindow'
 import { frontDisplay } from '../src/frontDisplay'
-import { costKey, defaultCurves, triple } from '../src/losses'
+import { ledgerKey, defaultCurves, triple } from '../src/losses'
 
 type SideSpec = {
-  label: string
+  label?: string
   tag: string
   /** Exact combat sides (country or coalition IDs). Defaults to tag's side in each save. */
   codes?: string[]
@@ -23,7 +23,7 @@ type SideSpec = {
 /** One comparison per scene. Use persistent track numbers, including any detached
  * sections to include, never the local front numbers printed in a single save. */
 export type FrontSpec = {
-  title: string
+  title?: string
   tracks: number[]
   sides: [SideSpec, SideSpec]
   primary?: string
@@ -111,7 +111,7 @@ function totals(repo: Replay, list: Contribution[], keys: Set<string>) {
 
 type Pair = [FilmSide, FilmSide]
 function initial({ label, tag }: SideSpec): FilmSide {
-  return { label, tag, x: 0, y: 0, men: 0, values: {} }
+  return { label: label ?? tag, tag, x: 0, y: 0, men: 0, values: {} }
 }
 
 function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
@@ -185,7 +185,7 @@ function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
     for (const k of keys) {
       if (
         !['reported_losses', 'estimated_losses', 'front_losses', 'front_battles'].includes(k) &&
-        !(costKey(k) && k.startsWith('loss_'))
+        !(ledgerKey(k) && k.startsWith('loss_'))
       )
         continue
       if (values[k] != null) for (const sector of closed[i]) values[k] += sector[k] ?? 0
@@ -193,8 +193,10 @@ function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
     // An author can identify a whole camp by one member's tag. Use the
     // actual side of the matched fronts for the comparison and its graph.
     const code = contributions[i][0].code
-    if ((code === 'F:A' || code === 'F:B') && contributions[i].every((c) => c.code === code))
-      sides[i].camp = code
+    const single = contributions[i].every((c) => c.code === code)
+    if (single && (code === 'F:A' || code === 'F:B')) sides[i].camp = code
+    if (spec.sides[i].label == null)
+      sides[i].label = [...new Set(contributions[i].map((c) => repo.name(c.code, snap)))].join(' + ')
     sides[i].values = values
     sides[i].x = x
     sides[i].y = y
@@ -210,7 +212,8 @@ export function frontSummary(
   spec: FrontSpec,
 ): { title: string; sides: Pair } | null {
   const { left, right, t } = m
-  const sides = sample(repo, t >= 1 ? right : left, spec)
+  const snap = t >= 1 ? right : left
+  const sides = sample(repo, snap, spec)
   if (!sides) return null
   if (t > 0 && t < 1 && left !== right && left.stamp.run === right.stamp.run) {
     // Aggregate *before* interpolation so a split, merger or change of allegiance
@@ -233,5 +236,7 @@ export function frontSummary(
       }
     }
   }
-  return { title: spec.title, sides }
+  const active = spec.tracks.map((track) => snap.tracks.get(track)).find((f) => f != null)
+  const title = spec.title ?? (active ? repo.title(active, snap) : sides.map((s) => s.label).join(' · '))
+  return { title, sides }
 }

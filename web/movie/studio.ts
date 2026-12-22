@@ -1,3 +1,4 @@
+import { language, msg } from '../src/i18n'
 import '../src/fonts'
 import { chartScale, type ChartScale } from '../src/chartWindow'
 import {
@@ -78,7 +79,10 @@ class MapLayer extends Overlay {
 }
 
 export async function open(c: Campaign, p: Plan) {
+  if (language !== (p.language ?? 'ru')) throw Error('Unsupported language: ' + p.language)
+  document.documentElement.lang = language
   scene = p.scene
+  scene.title ??= msg.movieEurope
   anchors.clear()
   taken.clear()
   scene.view ??= europe
@@ -148,6 +152,7 @@ export async function open(c: Campaign, p: Plan) {
     gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL || gl.RENDERER),
   )
   await prepare(scene)
+  return scene.title
 }
 let ink: (k: string, snap: Snapshot) => number
 const cities = () => [...(scene.cities ?? []), ...(scene.insets ?? []).flatMap((s) => s.cities ?? [])]
@@ -355,7 +360,7 @@ function drawStrength(s: Scene, { sides }: Summary, camera: View, m: Moment) {
     ctx.shadowBlur = size * 0.15
     ctx.shadowOffsetY = size * 0.065
     ctx.fillStyle = '#fffef8'
-    ctx.fillText(fmt(side.men).replace(/[\u202f\u00a0 ](?=\d{3})/g, '.'), 0, 0)
+    ctx.fillText(fmt(side.men), 0, 0)
     ctx.restore()
   }
 }

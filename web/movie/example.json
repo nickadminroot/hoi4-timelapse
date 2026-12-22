@@ -1,13 +1,12 @@
 {
+  "language": "ru",
   "fps": 60,
   "camps": "GER",
   "scene": {
-    "title": "Европа",
     "from": 1,
     "to": 5,
     "seconds": 12,
-    "legend": { "F:A": "Ось", "F:B": "Союзники" },
-    "cities": [[11506, "Париж"], [587]],
+    "cities": [[11506], [587]],
     "insets": [{ "from": 2, "to": 4, "view": [3425, 1230, 2.35] }]
   }
 }

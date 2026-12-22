@@ -290,7 +290,7 @@ export const en: typeof ru = {
   estimatedWithoutReports: 'Estimated without reports',
   reported: 'Reported',
   expand: 'Expand · ',
-  icEstimatedLosses: 'IC · estimated losses',
+  icEstimatedLosses: 'Equipment · est. IC',
   chartMetric: 'Chart metric',
   expandChart: 'Expand chart',
   forces: 'Forces',
@@ -1613,12 +1613,26 @@ export const en: typeof ru = {
   unpricedEquipment: 'Unpriced · equipment',
   unpricedAircraft: 'Unpriced · aircraft',
   groundEquipmentTotal: 'Ground equipment · total',
+  aircraftCount: 'Total aircraft',
+  aircraftLost: 'Aircraft lost',
+  cumulativeAircraftLost: 'Cumulative aircraft lost',
+  regionalAircraftLost: 'Air region losses · 7 d',
+  aircraftCountSource:
+    'Aircraft in wings and positive stockpile balances at the save date. Includes models with no known price.',
+  aircraftLostSource:
+    'Aircraft lost to all causes in own loss reports, including accidents and losses on airfields. Includes unpriced aircraft. Gaps in reporting reduce the total.',
+  sharedAirLosses:
+    ' Losses in shared air regions are split between fronts. Figures for each front are estimates.',
+  movieEurope: 'Europe',
+  movieArea: (area: string) => `${area} · manpower`,
+  movieProduction: 'Military output · IC',
+  movieGroundLoss: 'Equipment lost · IC',
+  movieMonths: 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' '),
   aircraftTotal: 'Aircraft · total',
   unpricedInStockQueueAndUnits: 'Unpriced in stock, queue and units',
   lossesUnits: 'units',
   lossesManpower: 'Manpower',
   equipmentIc: 'Equipment · IC',
-  aircraftIc: 'Aircraft · IC',
   icLosses7Days: 'IC losses · 7 days',
   icLossesCumulative: 'IC losses · cumulative',
   productionAndLosses: 'Production and losses',
@@ -1857,7 +1871,7 @@ export const en: typeof ru = {
   aircraftLossesSource:
     'Own losses from all causes over the last 7 days in the front’s air regions. A dash indicates a gap in the log.',
   lossChartsSource:
-    'Manpower, ground equipment and aircraft. IC estimates replacement costs from available logs. Each chart has its own scale.',
+    'Manpower, ground equipment cost in IC and number of aircraft. Each chart has its own scale.',
   weeklyGainSource: 'Increase over the last 7 game days. ',
   warCasualtiesSource: 'Observed war casualties since the branch began.',
   weeklyDamageSource: (value) =>

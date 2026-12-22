@@ -1,7 +1,7 @@
 import { diagnostic } from './i18n/diagnostics'
 import { msg, language, locale } from './i18n'
 import { campAt, groupFrame, groupReplay, type CampPlan } from './camps'
-import { addFrontLosses, CountryLosses, costKey, weekPeople, type LossData } from './losses'
+import { addFrontLosses, CountryLosses, ledgerKey, weekPeople, type LossData } from './losses'
 
 // Units and times always come from one published, immutable campaign.
 // IDs on the wire and in links start at 1, offsets in series start at 0.
@@ -578,7 +578,7 @@ export class Snapshot {
     for (const f of data.fronts) {
       for (const code of [f.a, f.b]) {
         for (const k of repo.series.frontKeys || []) {
-          if (costKey(k) || k === weekPeople) {
+          if (ledgerKey(k) || k === weekPeople) {
             const value = repo.atIndex(code, k, this.i, f.track)
             if (value != null) f.totals[code][k] = value
           }
@@ -749,7 +749,7 @@ export class Replay {
           return []
         }),
         c.camps ? get<CampPlan>(`camps?anchor=${encodeURIComponent(c.camps)}`) : undefined,
-        get<LossData>('replacement?v=3').catch(() => {
+        get<LossData>('replacement?v=4').catch(() => {
           signal.throwIfAborted()
           return undefined
         }),
@@ -866,7 +866,7 @@ export class Replay {
     return Array.from(new Set(points.flatMap((point) => Object.keys(point[2]))))
   }
   atIndex(code: string, k: string, i: number, track?: number): number | null {
-    if (!track && (k === weekPeople || costKey(k))) return this.losses.value(code, k, i)
+    if (!track && (k === weekPeople || ledgerKey(k))) return this.losses.value(code, k, i)
     if (!track) return this.series.values[code]?.[i]?.[this.fields[k]] ?? null
     const p = this.#tracks.get(track)?.get(i)
     if (!p) return null

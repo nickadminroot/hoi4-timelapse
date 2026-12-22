@@ -290,7 +290,7 @@ export const ru = {
   estimatedWithoutReports: 'Оценка без отчёта',
   reported: 'По отчётам',
   expand: 'Развернуть · ',
-  icEstimatedLosses: 'IC · оценка потерь',
+  icEstimatedLosses: 'Техника · оценка IC',
   chartMetric: 'Показатель на графике',
   expandChart: 'Развернуть график',
   forces: 'Состав войск',
@@ -1611,12 +1611,26 @@ export const ru = {
   unpricedEquipment: 'Без цены · техника',
   unpricedAircraft: 'Без цены · самолёты',
   groundEquipmentTotal: 'Наземное снаряжение · всего',
+  aircraftCount: 'Самолёты · всего',
+  aircraftLost: 'Потери самолётов',
+  cumulativeAircraftLost: 'Потери самолётов · накопленные',
+  regionalAircraftLost: 'Потери в воздушных регионах · 7 дн.',
+  aircraftCountSource:
+    'Самолёты в крыльях и положительный остаток самолётов на складах на дату сохранения. Включены модели без известной цены.',
+  aircraftLostSource:
+    'Число потерянных самолётов по собственным отчётам всех типов, включая аварии и потери на аэродромах. Учитываются модели без цены. Пропуски в журналах занижают итог.',
+  sharedAirLosses:
+    ' Потери общего воздушного региона распределяются между фронтами. Число на фронте приблизительное.',
+  movieEurope: 'Европа',
+  movieArea: (area: string) => `${area} · личный состав`,
+  movieProduction: 'Военная выработка · IC',
+  movieGroundLoss: 'Потери техники · IC',
+  movieMonths: 'ЯНВ ФЕВ МАР АПР МАЙ ИЮН ИЮЛ АВГ СЕН ОКТ НОЯ ДЕК'.split(' '),
   aircraftTotal: 'Авиация · всего',
   unpricedInStockQueueAndUnits: 'Без цены в запасе, очереди и частях',
   lossesUnits: 'шт.',
   lossesManpower: 'Люди',
   equipmentIc: 'Техника · IC',
-  aircraftIc: 'Авиация · IC',
   icLosses7Days: 'Потери в IC · 7 суток',
   icLossesCumulative: 'Потери в IC · накопленные',
   productionAndLosses: 'Производство и потери',
@@ -1854,8 +1868,7 @@ export const ru = {
     'Сумма игровых очков превосходства выполняющих задания крыльев во всех воздушных регионах фронта. Один регион может включать несколько фронтов.',
   aircraftLossesSource:
     'Свои потери по всем причинам за последние 7 суток по воздушным регионам фронта. Пропуск в журнале даёт прочерк.',
-  lossChartsSource:
-    'Люди, наземная техника и авиация. IC — оценка стоимости восполнения по доступным журналам. У каждого графика своя шкала.',
+  lossChartsSource: 'Люди, стоимость наземной техники в IC и число самолётов. У каждого графика своя шкала.',
   weeklyGainSource: 'Прирост за последние 7 игровых суток. ',
   warCasualtiesSource: 'Наблюдаемые потери людей по войнам с начала ветки.',
   weeklyDamageSource: (value: Value) =>

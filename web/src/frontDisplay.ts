@@ -3,7 +3,7 @@ import type { Series } from './data'
 import { counterSign } from './frontStats'
 import { display, frontFields, label, metric } from './metrics'
 import type { Sign } from './symbols'
-import { chartOptions, costKey, lostCost, triple, weeklyRows, weekPeople } from './losses'
+import { chartOptions, ledgerKey, ledgerLoss, triple, weeklyRows, weekPeople } from './losses'
 
 export type FrontDisplay = { primary: string; rows: string[]; chart: string }
 export const maxRows = 10
@@ -18,6 +18,9 @@ export function restoreDisplay(s: Series, saved?: (Partial<FrontDisplay> & { ver
       chart: saved.chart === 'front_losses' ? undefined : saved.chart,
     })
   }
+  const previous = ['field_artillery', 'tanks', 'planes', weekPeople, 'week_ground_ic', 'week_air_ic']
+  if ((saved?.version ?? 0) < 3 && Array.isArray(saved?.rows) && saved.rows.join() === previous.join())
+    return frontDisplay(s, { ...saved, rows: undefined })
   return frontDisplay(s, saved)
 }
 
@@ -69,7 +72,9 @@ const titles: Record<string, string> = {
   fuel_demand: msg.fuelDay,
   supply_demand: msg.supply,
   air_power: msg.frontDisplayAirSuperiority,
-  planes_lost: msg.aircraftLost7D,
+  planes_lost: msg.regionalAircraftLost,
+  week_aircraft: msg.aircraftLost7D,
+  loss_aircraft: msg.aircraftLost,
   loss_per_battle: msg.lossesPerBattle,
   reported_losses: msg.reported,
   estimated_losses: msg.unreported,
@@ -113,6 +118,8 @@ const icons: Record<string, Sign> = {
   week_casualties: 'soldier',
   week_ground_ic: 'tank',
   week_air_ic: 'plane',
+  week_aircraft: 'plane',
+  loss_aircraft: 'plane',
   loss_ground_ic: 'tank',
   loss_air_ic: 'plane',
   air_org_damage: 'plane',
@@ -120,7 +127,7 @@ const icons: Record<string, Sign> = {
   line_battalions: 'division',
 }
 export const inverse = (k: string) =>
-  k.endsWith('_losses') || k === 'planes_lost' || k === 'loss_per_battle' || k === weekPeople || lostCost(k)
+  k.endsWith('_losses') || k === 'planes_lost' || k === 'loss_per_battle' || k === weekPeople || ledgerLoss(k)
 export const rowSign = (k: string): Sign => icons[k] || counterSign(k) || (inverse(k) ? 'lost' : 'battle')
 export const rowLabel = (k: string) => (inverse(k) ? '↓ ' : '') + (titles[k] || label(k))
 export const chartLabel = (k: string) => label(k) + (k.endsWith('_damage') ? msg.period7Days : '')
@@ -137,7 +144,7 @@ export const calculated = (k: string) =>
   ].includes(k)
 export function frontNumber(k: string, value: number | null, hasEstimate = false) {
   const approx =
-    costKey(k) ||
+    ledgerKey(k) ||
     calculated(k) ||
     (hasEstimate && (k === 'front_losses' || k === 'loss_per_battle' || k === weekPeople))
   return (approx && value ? '≈' : '') + display(k, value)

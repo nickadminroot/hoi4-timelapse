@@ -41,19 +41,20 @@ function recording() {
   } as unknown as Series
   const ledger: LossData = {
     countries: [
-      [2, 'A', 'F:C', { ground: 10, air: 2, battle: 4, recovered: 5 }],
+      [2, 'A', 'F:C', { ground: 10, aircraft: 1, air: 2, battle: 4, recovered: 5 }],
       [3, 'A', 'F:C', { ground: 3 }],
-      [4, 'A', 'F:C', { ground: 7, air: 3 }],
-      [8, 'A', 'F:C', { air: 5 }],
+      [4, 'A', 'F:C', { ground: 7, aircraft: 2, air: 3 }],
+      [8, 'A', 'F:C', { aircraft: 4, air: 5 }],
     ],
     fronts: [
-      [2, 1, 'A', { ground: 10, air: 2 }],
+      [2, 1, 'A', { ground: 10, aircraft: 1, air: 2 }],
       [3, 1, 'A', { ground: 3 }],
-      [4, 1, 'C', { ground: 7, air: 3 }],
-      [8, 1, 'A', { air: 5 }],
+      [4, 1, 'C', { ground: 7, aircraft: 2, air: 3 }],
+      [8, 1, 'A', { aircraft: 4, air: 5 }],
     ],
     air: true,
     regions: true,
+    aircraft: true,
   }
   return { series, ledger }
 }
@@ -66,13 +67,23 @@ test('the 168h window excludes both saves at its left edge, tracks side changes 
   expect(values(weekPeople)).toEqual([0, 2, 2, 6, 10, 9, 0, 1])
   expect(values('week_ground_ic')).toEqual([0, 10, 13, 20, 20, 7, 0, 0])
   expect(values('loss_total_ic')).toEqual([0, 12, 15, 25, 25, 25, 0, 5])
+  expect(values('week_aircraft')).toEqual([0, 1, 1, 3, 3, 2, 0, 4])
+  expect(values('loss_aircraft')).toEqual([0, 1, 1, 3, 3, 3, 0, 4])
   expect(values('week_air_ic')).toEqual([0, 2, 2, 5, 5, 3, 0, 5])
   expect(points.every(([, , v]) => v.B.loss_total_ic === 0)).toBe(true)
   expect(frontDisplay(series)).toEqual({
     primary: 'soldiers',
-    rows: ['field_artillery', 'tanks', 'planes', weekPeople, 'week_ground_ic', 'week_air_ic'],
+    rows: ['field_artillery', 'tanks', 'planes', weekPeople, 'week_ground_ic', 'week_aircraft'],
     chart: triple,
   })
+  const old = ['field_artillery', 'tanks', 'planes', weekPeople, 'week_ground_ic', 'week_air_ic']
+  expect(restoreDisplay(series, { version: 2, rows: old })).toEqual(frontDisplay(series))
+  expect(restoreDisplay(series, { version: 3, rows: old }).rows).toEqual(old)
+  expect(restoreDisplay(series, { version: 2, rows: ['week_air_ic'], chart: 'loss_air_ic' })).toMatchObject({
+    rows: ['week_air_ic'],
+    chart: 'loss_air_ic',
+  })
+  expect(advantage('week_aircraft', 1, 3)).toBe(0.75)
   const previous = {
     rows: ['field_artillery', 'tanks', 'planes', 'org_damage', 'air_org_damage'],
     chart: 'front_losses',
@@ -99,6 +110,9 @@ test('camp switches keep earlier costs, country and faction series compare gross
     },
   }
   const world = new CountryLosses(meta, series, ledger, plan)
+  expect(world.value('F:A', 'loss_aircraft', 5)).toBe(1)
+  expect(world.value('F:B', 'loss_aircraft', 5)).toBe(2)
+  expect(world.value('A', 'loss_aircraft', 5)).toBe(3)
   expect(world.value('F:A', 'loss_total_ic', 5)).toBe(15)
   expect(world.value('F:B', 'loss_total_ic', 5)).toBe(10)
   expect(world.value('F:A', 'week_total_ic', 5)).toBe(0)
@@ -122,10 +136,13 @@ test('air history gaps expire without inventing zero loss or hiding land totals'
   ledger.countries.push([2, 'A', 'F:C', { air_gap: 1 }])
   ledger.fronts.push([2, 1, 'A', { air_gap: 1 }])
   const world = new CountryLosses(meta, series, ledger)
+  expect(world.value('A', 'week_aircraft', 4)).toBeNull()
+  expect(world.value('A', 'week_aircraft', 5)).toBe(2)
   expect(world.value('A', 'week_air_ic', 4)).toBeNull()
   expect(world.value('A', 'week_ground_ic', 4)).toBe(20)
   expect(world.value('A', 'week_air_ic', 5)).toBe(3)
   addFrontLosses(meta, series, ledger)
+  expect(series.fronts[1].points[4][2].C.week_aircraft).toBeUndefined()
   expect(series.fronts[1].points[4][2].C.week_air_ic).toBeUndefined()
   expect(series.fronts[1].points[5][2].C.week_air_ic).toBe(3)
 })
@@ -133,9 +150,9 @@ test('air history gaps expire without inventing zero loss or hiding land totals'
 test('inventories are snapshots, leave the old camp immediately and never inflate output or losses', () => {
   const { series, ledger } = recording()
   ledger.assets = [
-    [2, 'A', 'F:C', 11, 14, 0],
-    [2, 'B', 'F:C', 13, 12, 5],
-    [4, 'A', 'F:C', 17, 3, 0],
+    [2, 'A', 'F:C', 11, 14, 0, 7],
+    [2, 'B', 'F:C', 13, 12, 5, 3],
+    [4, 'A', 'F:C', 17, 3, 0, 1],
   ]
   ledger.stores = true
   const plan: CampPlan = {
@@ -164,6 +181,10 @@ test('inventories are snapshots, leave the old camp immediately and never inflat
   expect(world.value('F:B', 'owned_ground_ic', 7)).toBe(0)
   expect(new CountryLosses(meta, series, ledger).value('F:C', 'owned_air_ic', 1)).toBe(26)
   expect(new CountryLosses(meta, series, { ...ledger, stores: false }).keys).not.toContain('owned_air_ic')
+  expect(world.value('F:A', 'owned_aircraft', 1)).toBe(10)
+  expect(world.value('A', 'owned_aircraft', 1)).toBe(7)
+  expect(world.value('F:B', 'owned_aircraft', 3)).toBe(1)
+  for (const key of ['owned_aircraft', 'loss_aircraft', 'week_aircraft']) expect(unit(key)).toBe('шт.')
   expect(unit('owned_air_ic')).toBe('IC')
   expect(inverse('owned_ground_ic')).toBe(false)
 })

@@ -55,7 +55,9 @@ const bundle = await build({
 const output = bundle.output ?? bundle[0].output
 const code = output.find((x) => x.type === 'chunk').code,
   css = output.find((x) => x.fileName.endsWith('.css')).source
+const language = plan.language ?? 'ru'
 const token = randomUUID(),
+  entry = `/${token}?lang=${encodeURIComponent(language)}`,
   out = resolve(destination)
 await mkdir(out, { recursive: true })
 let sink, origin, problem
@@ -64,8 +66,20 @@ const server = createServer(async (req, res) => {
     const path = req.url.split('?')[0]
     if (req.headers.host !== new URL(origin).host) throw Error('Unknown host')
     if (path === `/${token}` && req.method === 'GET') return res.end('<!doctype html><body></body>')
-    if (req.headers.referer !== `${origin}/${token}`) throw Error('Invalid source')
+    if (req.headers.referer !== `${origin}${entry}`) throw Error('Invalid source')
     const camps = path === `/api/${c.id}/camps` && c.camps
+    if (path === `/api/${c.id}/labels` && language !== 'ru') {
+      const { stdout } = await promisify(execFile)(
+        process.env.PYTHON || 'python3',
+        ['-B', '-m', 'replay.movie_labels', resolve(repo), language],
+        { cwd: resolve(root, '..') },
+      )
+      const name = stdout.trim()
+      if (name === 'labels.gz')
+        console.warn('Using archived names because the original game profile is unavailable')
+      res.writeHead(200, { 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' })
+      return res.end(await readFile(resolve(repo, name)))
+    }
     const costs = path === `/api/${c.id}/replacement`
     if (camps || costs || path === `/api/${c.id}/clashes`) {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
@@ -116,10 +130,10 @@ try {
   const page = await browser.newPage()
   page.on('console', (m) => console.log(m.text()))
   page.on('pageerror', (e) => console.error(e))
-  await page.goto(`${origin}/${token}#id=${c.id}&frame=1`)
+  await page.goto(`${origin}${entry}#id=${c.id}&frame=1`)
   await page.addStyleTag({ content: css })
   await page.addScriptTag({ content: code })
-  await page.evaluate(([c, plan]) => studio.open(c, plan), [c, plan])
+  const title = await page.evaluate(([c, plan]) => studio.open(c, plan), [c, plan])
   const num = '001',
     mark = Date.now()
   if (mode === 'audit') {
@@ -189,7 +203,7 @@ try {
   }
   console.log(
     num,
-    scene.title ?? 'Европа',
+    title,
     `${((Date.now() - mark) / 1000).toFixed(1)} s`,
     mode === 'render' ? `${Math.round((count * 1000) / (Date.now() - mark))} fps` : '',
   )

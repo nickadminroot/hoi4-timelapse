@@ -2,7 +2,7 @@ import { msg } from './i18n'
 import { blend, fmt, keyText, type Dict, type Replay, type Series } from './data'
 import type { Subject, Player } from './player'
 import { frontColors, plotColors } from './style'
-import { costKey, costMetric, costSource, costUnit, weekPeople, triple } from './losses'
+import { ledgerKey, ledgerMetric, ledgerSource, ledgerUnit, weekPeople, triple } from './losses'
 
 // Human-readable labels are separate from stable field IDs used by exports.
 const groups: Dict<Dict<string>> = {
@@ -81,7 +81,7 @@ const groups: Dict<Dict<string>> = {
     loss_per_battle: msg.lossesPerBattleLast10,
     reported_losses: msg.reportedLosses,
     estimated_losses: msg.estimatedUnreportedLosses,
-    planes_lost: msg.aircraftLostIn7Days,
+    planes_lost: msg.regionalAircraftLost,
     front_battles: msg.battlesCounted,
     observed_casualties: msg.dashboardCasualties,
     war_casualties: msg.casualtiesInCurrentWars,
@@ -231,7 +231,7 @@ for (const [group, items] of Object.entries(groups))
   for (const [k, name] of Object.entries(items)) book.set(k, { group, name })
 export function metric(k: string) {
   if (k === triple) return { group: msg.overview, name: msg.cumulativeLosses }
-  if (costKey(k)) return costMetric(k)
+  if (ledgerKey(k)) return ledgerMetric(k)
   let result = book.get(k)
   if (result) return result
   const prefix = Object.keys(families).find((x) => k.startsWith(x)) || '',
@@ -274,11 +274,11 @@ export const metrics = (r: Replay, scope: Subject) =>
       ? frontFields(r.series)
       : [...byLand, ...groundFields(r.series)]
 const percent = (k: string) =>
-  costKey(k)
-    ? costUnit(k) === '%'
+  ledgerKey(k)
+    ? ledgerUnit(k) === '%'
     : ['stability', 'war_support', 'fill', 'hardness', 'mobile_share'].includes(k)
 export const places = (k: string) =>
-  costKey(k)
+  ledgerKey(k)
     ? Number(percent(k))
     : k.endsWith('_rate')
       ? 3
@@ -295,7 +295,7 @@ export const places = (k: string) =>
 export function unit(k: string) {
   if (percent(k)) return '%'
   if (k === 'loss_per_battle') return msg.troopsBattle
-  if (costKey(k)) return costUnit(k)
+  if (ledgerKey(k)) return ledgerUnit(k)
   if (k.endsWith('_losses')) return msg.metricsTroops
   if (k === 'fuel_demand') return msg.metricsUnitsDay
   if (k.startsWith('market') || k === 'cic_bank') return 'CIC'
@@ -325,7 +325,7 @@ const definitions: Dict<string> = {
 }
 export function origin(k: string, scope: Subject) {
   if (k === triple) return msg.lossChartsSource
-  if (costKey(k)) return costSource(k, scope.kind === 'front')
+  if (ledgerKey(k)) return ledgerSource(k, scope.kind === 'front')
   if (k === weekPeople)
     return (
       msg.weeklyGainSource + (scope.kind === 'front' ? definitions.front_losses : msg.warCasualtiesSource)

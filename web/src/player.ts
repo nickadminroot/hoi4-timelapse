@@ -171,7 +171,7 @@ export class Player {
   }
   setFrontLayout(layout: FrontDisplay) {
     this.frontLayout = frontDisplay(this.repo.series, layout)
-    writeLocal('front-layout', { ...this.frontLayout, version: 2 })
+    writeLocal('front-layout', { ...this.frontLayout, version: 3 })
   }
   options: Options = { ...DEFAULT_OPTIONS }
   playing = false

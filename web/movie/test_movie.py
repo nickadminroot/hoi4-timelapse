@@ -23,7 +23,9 @@ class Production(unittest.TestCase):
             ],
         }
         cities = {1: [1, 0, 0, 9], 2: [2, 0, 0, 9]}
-        self.assertEqual(frame_summary(snapshot, cities, {2}), ({1: "BBB", 2: "CCC"}, {"DDD": 37}))
+        self.assertEqual(
+            frame_summary(snapshot, cities, {2}), ({1: "BBB", 2: "CCC"}, {"DDD": 37})
+        )
 
     def test_first_observation_after_a_fork_always_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -31,13 +33,24 @@ class Production(unittest.TestCase):
             (path / "frames").mkdir()
 
             def save(name, data):
-                (path / f"{name}.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
+                (path / f"{name}.gz").write_bytes(
+                    gzip.compress(json.dumps(data).encode())
+                )
 
-            save("meta", {"frames": [{"run": run, "date": "test"} for run in (1, 1, 2)], "events": []})
+            save(
+                "meta",
+                {
+                    "frames": [{"run": run, "date": "test"} for run in (1, 1, 2)],
+                    "events": [],
+                },
+            )
             save("atlas", {"provinces": [[2, 5, 5, 1, 1, 1]]})
             save("labels", {"cities": {"2": "Город"}})
             for i in range(1, 4):
-                save(f"frames/{i}", {"areas": [[1, "AAA", "AAA"]], "changes": [], "stacks": []})
+                save(
+                    f"frames/{i}",
+                    {"areas": [[1, "AAA", "AAA"]], "changes": [], "stacks": []},
+                )
             result = list(scan(path, 1, None, ["ГОРОД"], None, []))
             self.assertEqual([row["frame"] for row in result[1:]], [1, 3])
 
@@ -52,7 +65,10 @@ class Production(unittest.TestCase):
                         {"text": "Дальше!", "frame": 12, "note": ["tag", "text"]},
                     ],
                 },
-                {"title": "Два", "beats": [{"text": "Готово.", "recording": "two.wav"}]},
+                {
+                    "title": "Два",
+                    "beats": [{"text": "Готово.", "recording": "two.wav"}],
+                },
             ],
         }
         srt = prepare(plan, lambda _, recording: (recording or "one.wav", 0.2))
@@ -75,7 +91,9 @@ class Production(unittest.TestCase):
                     f.writeframes(bytes([i, 0]) * 9600)
             narration(root, plan, root / "test.wav")
             with wave.open(str(root / "test.wav")) as f:
-                self.assertEqual(f.getnframes(), round((at / 29 + b["seconds"]) * 48000))
+                self.assertEqual(
+                    f.getnframes(), round((at / 29 + b["seconds"]) * 48000)
+                )
                 f.setpos(round((at / 29 + 0.7) * 48000) - 1)
                 self.assertEqual(f.readframes(2), b"\0\0\2\0")
 
@@ -91,6 +109,15 @@ class Production(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one European scene"):
             timing({"scene": scene, "shots": [scene]})
 
+    def test_english_default_chapter_and_explicit_title(self):
+        plan = {"language": "en", "scene": {"seconds": 3}}
+        timing(plan)
+        self.assertIn("title=Europe", chapter_text(plan)[0])
+        plan["scene"]["title"] = "Авторская глава"
+        self.assertIn("title=Авторская глава", chapter_text(plan)[0])
+        with self.assertRaisesRegex(ValueError, "Unsupported language"):
+            timing({"language": "unknown", "scene": {"seconds": 3}})
+
     def test_optional_voice_preserves_scene_and_comments(self):
         scene = {"comments": [[15, "Баку"]], "beats": [{"text": "Ночь", "frame": 4}]}
         plan = {"scene": scene}
@@ -104,11 +131,20 @@ class Production(unittest.TestCase):
     def test_invalid_timing(self):
         with self.assertRaises(ValueError):
             prepare(
-                {"shots": [{"title": "Test", "beats": [{"text": "x", "pause": -1}]}], "fps": 24}, None
+                {
+                    "shots": [{"title": "Test", "beats": [{"text": "x", "pause": -1}]}],
+                    "fps": 24,
+                },
+                None,
             )
 
     def test_text_only_plan_has_exact_chapters_without_a_voice_pass(self):
-        plan = {"shots": [{"title": "Пролог", "seconds": 0.1875}, {"title": "Бой", "seconds": 2}]}
+        plan = {
+            "shots": [
+                {"title": "Пролог", "seconds": 0.1875},
+                {"title": "Бой", "seconds": 2},
+            ]
+        }
         self.assertAlmostEqual(timing(plan), 53 / 24)
         self.assertEqual(plan["shots"][1]["startFrame"], 5)
         chapters, _ = chapter_text(plan)
@@ -124,8 +160,13 @@ class Production(unittest.TestCase):
                 "meta": {
                     "frames": [{"run": 1, "date": "test"}],
                     "events": [
-                        {"kind": "naval_battle", "episode": {"type": "naval", "number": 99},
-                         "frame": 1, "province": i} for i in (8, 9)
+                        {
+                            "kind": "naval_battle",
+                            "episode": {"type": "naval", "number": 99},
+                            "frame": 1,
+                            "province": i,
+                        }
+                        for i in (8, 9)
                     ],
                 },
                 "atlas": {"provinces": [[8, 23, 45, 0, 0, 0], [9, 25, 17, 0, 0, 0]]},

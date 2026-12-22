@@ -20,7 +20,7 @@ from .prices import Prices, air_class
 
 SCALE = 100_000
 SLOTS = 30  # supply_system_2 daily ring. The parser exports non-empty slots.
-CACHE = "replacement-v3.gz"
+CACHE = "replacement-v4.gz"
 
 
 def shares(weights):
@@ -197,6 +197,7 @@ class Day:
         ):
             kind = air_class(role)
             weights = self.at.region(tag, z)
+            self.record(tag, total, ["aircraft"], weights)
             cost = self.p.aircraft(tag, z, kind)
             if not cost:
                 self.record(tag, total, ["unpriced_air"], weights)
@@ -281,6 +282,7 @@ def ledger(db, rules, labels, frame_data, archived=None):
                 fronts.append((i, track, side, _rounded(values)))
     return {
         "assets": assets,
+        "aircraft": True,
         "stores": stores,
         "queue": queue_table or archived is not None,
         "countries": countries,

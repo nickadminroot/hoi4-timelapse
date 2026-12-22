@@ -25,7 +25,12 @@ export type Scene = Cut & {
   insets?: Inset[]
   pace?: [number, number][]
 }
-export type Plan = { scene: Scene; colors?: Dict<string>; fps: number }
+export type Plan = {
+  language?: import('../src/i18n').Language
+  scene: Scene
+  colors?: Dict<string>
+  fps: number
+}
 export const W = 1920,
   H = 1080
 // On the standard atlas the Irish coast starts at x=363 and Baku is at x=1849.

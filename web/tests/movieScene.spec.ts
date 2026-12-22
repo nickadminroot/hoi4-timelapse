@@ -162,10 +162,10 @@ test('the seven alliance curves use the player fields, keep gaps, and never sum 
     'est_mil_ic',
     'soldiers',
     'owned_ground_ic',
-    'owned_air_ic',
+    'owned_aircraft',
     'observed_casualties',
     'loss_ground_ic',
-    'loss_air_ic',
+    'loss_aircraft',
   ])
   expect(plots.map((p) => p.rows[0].values[1])).toEqual([1, 101, 201, 301, 401, 501, 601])
   expect(plots[6].rows[1].values.slice(0, 4)).toEqual([650, 651, null, 653])

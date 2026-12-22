@@ -235,7 +235,7 @@ test('change cutoff and preserve air strength, settings URL and movable map', as
     'Самолёты',
     '↓ Потери людей · 7 дн.',
     '↓ Потери техники · IC · 7 дн.',
-    '↓ Потери авиации · IC · 7 дн.',
+    '↓ Потери самолётов · 7 дн.',
   ])
   const air = p.locator('.b-compare').filter({ hasText: 'Самолёты' }),
     airText = await air.innerText()
@@ -556,13 +556,19 @@ test('customize the headline, ordered rows and graph independently and persist t
   await expect(field).toHaveValue('air_str_damage')
   await expect(p.locator('.b-strength span')).toHaveText('Танки')
   await expect(p.locator('.b-ratios .b-hist span')).toHaveText([
-    '↓ Потери самолётов · 7 дн.',
+    '↓ Потери в воздушных регионах · 7 дн.',
     'Самолёты',
     '↓ Потери людей · 7 дн.',
     '↓ Потери техники · IC · 7 дн.',
     'Против пехоты',
-    '↓ Потери авиации · IC · 7 дн.',
+    '↓ Потери самолётов · 7 дн.',
   ])
+  await settings()
+  await p.getByLabel('Строка 6', { exact: true }).selectOption('week_air_ic')
+  await p.getByText('Готово', { exact: true }).click()
+  await expect(p.locator('.b-compare').last()).toContainText('Потери авиации · IC')
+  await field.selectOption('loss_air_ic')
+  await expect(field).toHaveValue('loss_air_ic')
   await p.locator('.b-compare').filter({ hasText: 'Против пехоты' }).click()
   await expect(field).toHaveValue('soft_attack')
   await p.locator('.b-chart .scale-summary').click()
@@ -621,13 +627,21 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
     'est_mil_ic',
     'soldiers',
     'owned_ground_ic',
-    'owned_air_ic',
+    'owned_aircraft',
     'observed_casualties',
     'loss_ground_ic',
-    'loss_air_ic',
+    'loss_aircraft',
   ]
   await expect(cells).toHaveCount(7)
   expect(await cells.evaluateAll((list) => list.map((el) => el.getAttribute('data-field')))).toEqual(expected)
+  await expect(wall.locator('[data-field="owned_aircraft"] .dash-values b').first()).toHaveAttribute(
+    'title',
+    /шт\.$/,
+  )
+  await expect(wall.locator('[data-field="loss_aircraft"] .dash-values b').first()).toHaveAttribute(
+    'title',
+    /шт\.$/,
+  )
   const start = await wall.boundingBox()
   const corner = (await wall.locator('.resize-corner').boundingBox())!
   const x = corner.x + 7,
@@ -665,8 +679,8 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
   const matrix = p.locator('.dash-report .dash-matrix')
   await expect.poll(() => matrix.evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(1)
   await expect(p.locator('.dash-report .dash-cell').last()).toBeInViewport({ ratio: 0.98 })
-  await p.locator('.dash-report [data-field="owned_air_ic"] .dash-caption button').first().click()
-  await expect(p.locator('.plot-name')).toContainText('Авиация · всего')
+  await p.locator('.dash-report [data-field="owned_aircraft"] .dash-caption button').first().click()
+  await expect(p.locator('.plot-name')).toContainText('Самолёты · всего')
   await p.keyboard.press('1')
   await expect(p.locator('.chart-single .graph')).toHaveCount(1)
   await button(p, 'Показать обзор графиков').click()

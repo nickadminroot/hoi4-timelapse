@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from voice import scenes, stamp
+from voice import language, scenes, stamp
 
 
 def quote(value):
@@ -106,7 +106,7 @@ def timing(plan):
     return frames / fps
 
 
-def voice_mix(args, gain, seconds, music):
+def voice_mix(args, gain, seconds, music, lang):
     graph = (
         "[2:a]highpass=f=68,acompressor=threshold=0.08:ratio=2.4:attack=10:release=180:makeup=1.45,"
         "pan=stereo|c0=c0|c1=c0"
@@ -149,9 +149,9 @@ def voice_mix(args, gain, seconds, music):
         "-map",
         "3:s:0",
         "-metadata:s:a:0",
-        "language=rus",
+        f"language={lang}",
         "-metadata:s:s:0",
-        "language=rus",
+        f"language={lang}",
         "-disposition:s:0",
         "0",
         "-c:s",
@@ -200,7 +200,9 @@ def export(root, dest, plan, music, gain, title, *, voice=False):
                 root / "captions.srt",
             ]
             # Keep input arguments ahead of stream mapping in the analysis pass.
-            voice_mix(args, gain, seconds, music)
+            voice_mix(
+                args, gain, seconds, music, "eng" if language(plan) == "en" else "rus"
+            )
         elif music:
             # Map music alone, even if a previous production left WAV and SRT
             # files in the same workspace. Pad a short score and trim a long one.
@@ -266,7 +268,7 @@ def main():
     p.add_argument(
         "--gain", type=float, help="Music gain in dB (default 0, or -22 under speech)"
     )
-    p.add_argument("--title", default="Хронос")
+    p.add_argument("--title")
     args = p.parse_args()
     plan = json.loads((args.root / "plan.json").read_text(encoding="utf-8"))
     gain = args.gain if args.gain is not None else (-22 if args.voice else 0)
@@ -276,7 +278,7 @@ def main():
         plan,
         args.music,
         gain,
-        args.title,
+        args.title or ("Chronos" if language(plan) == "en" else "Хронос"),
         voice=args.voice,
     )
 

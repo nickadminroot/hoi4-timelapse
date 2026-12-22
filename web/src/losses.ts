@@ -3,9 +3,10 @@ import { campAt, type CampPlan } from './camps'
 import type { Dict, Meta, Series, Stamp } from './data'
 
 type Amounts = Dict<number>
-type Inventory = [army: number, aviation: number, missing: number]
+type Inventory = [army: number, aviation: number, missing: number, aircraft: number]
 export type LossData = {
   assets?: [frame: number, tag: string, faction: string, ...stock: Inventory][]
+  aircraft?: boolean
   stores?: boolean
   queue?: boolean
   countries: [frame: number, tag: string, faction: string, changes: Amounts][]
@@ -18,10 +19,10 @@ export const mainCurves = [
   'est_mil_ic',
   'soldiers',
   'owned_ground_ic',
-  'owned_air_ic',
+  'owned_aircraft',
   'observed_casualties',
   'loss_ground_ic',
-  'loss_air_ic',
+  'loss_aircraft',
 ]
 
 const ground = {
@@ -62,26 +63,33 @@ const coverage = { unpriced_ground: msg.unpricedEquipment, unpriced_air: msg.unp
 const holdings: Dict<string> = {
   owned_ground_ic: msg.groundEquipmentTotal,
   owned_air_ic: msg.aircraftTotal,
+  owned_aircraft: msg.aircraftCount,
   assets_unpriced: msg.unpricedInStockQueueAndUnits,
 }
 export const assetKey = (k: string) => Object.hasOwn(holdings, k)
 const components: Dict<string> = { ...ground, ...air, ...combined, ...industry, ...coverage }
 const weekly = (key: string) => key.startsWith('week_')
-const component = (key: string) => key.slice(5, -3)
-export const costKey = (key: string) => /^(week|loss)_.+_ic$/.test(key) || assetKey(key)
-export const costUnit = (key: string) =>
-  key.includes('unpriced') ? msg.lossesUnits : key.includes('share_') ? '%' : 'IC'
-export const lostCost = (key: string) =>
-  costKey(key) && !assetKey(key) && !['recovered', 'output', 'balance'].includes(component(key))
+const component = (key: string) => key.slice(5).replace(/_ic$/, '')
+const aircraftLoss = (key: string) => key === 'loss_aircraft' || key === 'week_aircraft'
+export const ledgerKey = (key: string) =>
+  /^(week|loss)_.+_ic$/.test(key) || aircraftLoss(key) || assetKey(key)
+export const ledgerUnit = (key: string) =>
+  key.includes('unpriced') || key.endsWith('_aircraft')
+    ? msg.lossesUnits
+    : key.includes('share_')
+      ? '%'
+      : 'IC'
+export const ledgerLoss = (key: string) =>
+  ledgerKey(key) && !assetKey(key) && !['recovered', 'output', 'balance'].includes(component(key))
 export const weekPeople = 'week_casualties'
-export const defaultCurves = ['front_losses', 'loss_ground_ic', 'loss_air_ic']
+export const defaultCurves = ['front_losses', 'loss_ground_ic', 'loss_aircraft']
 export const triple = 'loss_charts'
-export const curveTitles = [msg.lossesManpower, msg.equipmentIc, msg.aircraftIc]
+export const curveTitles = [msg.lossesManpower, msg.equipmentIc, msg.aircraft]
 export const curvesFor = (front: boolean) =>
   front ? defaultCurves : ['observed_casualties', ...defaultCurves.slice(1)]
 export const chartOptions = (keys: string[], front = true) =>
   curvesFor(front).every((k) => keys.includes(k)) ? [triple, ...keys] : keys
-export const weeklyRows = [weekPeople, 'week_ground_ic', 'week_air_ic']
+export const weeklyRows = [weekPeople, 'week_ground_ic', 'week_aircraft']
 export const costGroups = [
   msg.icLosses7Days,
   msg.icLossesCumulative,
@@ -89,19 +97,30 @@ export const costGroups = [
   msg.estimateCoverage,
   msg.totalCost,
 ]
-export function costMetric(key: string) {
+export function ledgerMetric(key: string) {
+  if (key === 'owned_aircraft' || aircraftLoss(key))
+    return {
+      group: msg.airForce,
+      name:
+        key === 'owned_aircraft'
+          ? msg.aircraftCount
+          : weekly(key)
+            ? msg.aircraftLostIn7Days
+            : msg.cumulativeAircraftLost,
+    }
   if (assetKey(key))
     return {
       group: key === 'assets_unpriced' ? costGroups[3] : costGroups[4],
-      name: holdings[key] + ' · ' + costUnit(key),
+      name: holdings[key] + ' · ' + ledgerUnit(key),
     }
   const k = component(key),
     week = weekly(key)
   const group = k in industry ? costGroups[2] : k in coverage ? costGroups[3] : costGroups[week ? 0 : 1]
-  const name = components[k] + ' · ' + costUnit(key) + (week ? msg.period7D : msg.lossesTotal)
+  const name = components[k] + ' · ' + ledgerUnit(key) + (week ? msg.period7D : msg.lossesTotal)
   return { group, name }
 }
-export function costSource(key: string, front: boolean) {
+export function ledgerSource(key: string, front: boolean) {
+  if (key === 'owned_aircraft') return msg.aircraftCountSource
   if (key === 'assets_unpriced') return msg.unpricedHint
   if (assetKey(key)) {
     const source = key === 'owned_ground_ic' ? msg.groundCostHint : msg.airCostHint
@@ -113,6 +132,7 @@ export function costSource(key: string, front: boolean) {
     : front
       ? msg.sinceTheFrontFormed
       : msg.sinceTheBranchBegan
+  if (aircraftLoss(key)) return period + msg.aircraftLostSource + (front ? msg.sharedAirLosses : '')
   if (k in coverage) return period + msg.lostItemsWithNoAvailablePrice
   if (k in industry) return period + msg.outputLossesHint
   let text = period + msg.estimatedReplacementCostInIc
@@ -122,7 +142,9 @@ export function costSource(key: string, front: boolean) {
   if (['wear', 'combat_wear', 'training'].includes(k)) text += msg.causeCodesAreTentative
   return text + msg.gapsInLogsAndUnpricedEquipment
 }
-function costFields(planes: boolean, front: boolean) {
+function ledgerFields(data: LossData | undefined, front: boolean) {
+  if (!data) return []
+  const planes = data.air && (!front || data.regions)
   const keys = [
     'ground',
     ...(planes ? ['air', 'total'] : []),
@@ -132,9 +154,11 @@ function costFields(planes: boolean, front: boolean) {
     ...(planes ? ['unpriced_air'] : []),
     ...(front || !planes ? [] : Object.keys(industry)),
   ]
-  return keys
+  const fields = keys
     .filter((k) => !front || k !== 'training')
     .flatMap((k) => ['loss_' + k + '_ic', 'week_' + k + '_ic'])
+  if (planes && data.aircraft) fields.push('loss_aircraft', 'week_aircraft')
+  return fields
 }
 
 function add(target: Amounts, changes: Amounts) {
@@ -160,7 +184,11 @@ function reading(key: string, total: Amounts, prior: Amounts) {
   const k = component(key),
     recent = weekly(key)
   const change = (name: string) => amount(total, name) - (recent ? amount(prior, name) : 0)
-  if ((k in air || k === 'total' || k === 'balance' || k === 'share') && recent && change('air_gap') > 0)
+  if (
+    (k === 'aircraft' || k in air || k === 'total' || k === 'balance' || k === 'share') &&
+    recent &&
+    change('air_gap') > 0
+  )
     return null
   if (k === 'balance') return change('output') - change('total')
   if (k === 'share') return change('output') > 0 ? (100 * change('total')) / change('output') : null
@@ -187,8 +215,9 @@ export class CountryLosses {
   ) {
     this.missingQueue = !!data?.assets && !data.queue
     this.start = lookback(meta.frames)
-    this.keys = data ? costFields(data.air, false) : []
-    if (data?.assets && data.stores) this.keys.push(...Object.keys(holdings))
+    this.keys = ledgerFields(data, false)
+    if (data?.assets && data.stores)
+      this.keys.push(...Object.keys(holdings).filter((k) => k !== 'owned_aircraft' || data.aircraft))
     if (series.fields.includes('observed_casualties')) this.keys.unshift(weekPeople)
     // Inventories follow their current owner. Unlike debits, they are never
     // carried over from one save to another, even if the previous value was high.
@@ -225,10 +254,11 @@ export class CountryLosses {
   private column(code: string, key: string) {
     const rows = this.series.values[code],
       days = this.days.get(code)
-    if (!rows) return []
+    if (!rows || !this.keys.includes(key)) return []
     if (assetKey(key)) {
       const assets = this.assets.get(code)
-      const slot = key === 'owned_ground_ic' ? 0 : key === 'owned_air_ic' ? 1 : 2
+      const slot =
+        key === 'owned_ground_ic' ? 0 : key === 'owned_air_ic' ? 1 : key === 'assets_unpriced' ? 2 : 3
       return this.meta.frames.map((f, i) => (rows[i] ? (assets?.get(f.frame)?.[slot] ?? 0) : null))
     }
     const people = this.series.fields.indexOf('observed_casualties'),
@@ -261,7 +291,7 @@ export class CountryLosses {
 // Resolve original combat sides before the optional two-camp rename. Keep the
 // same slot when a faction ID changes or the order of a/b flips in a save.
 export function addFrontLosses(meta: Meta, series: Series, data?: LossData) {
-  const fields = data ? costFields(data.air && data.regions, true) : []
+  const fields = ledgerFields(data, true)
   const people = !!series.frontKeys?.includes('front_losses')
   if (!fields.length && !people) return
   series.frontKeys = [...(series.frontKeys || []), ...(people ? [weekPeople] : []), ...fields]

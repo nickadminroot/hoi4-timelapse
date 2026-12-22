@@ -1,3 +1,4 @@
+import { msg } from '../src/i18n'
 import { abbreviated, clamp, type Moment, type Replay, type Snapshot } from '../src/data'
 import { chartAxis, chartLines, chartScale, chartWindow, type ChartScale } from '../src/chartWindow'
 import { mainCurves, curveTitles } from '../src/losses'
@@ -14,16 +15,15 @@ export const face = '"Manrope Variable",sans-serif'
 const ink = '#101820'
 const { x: left, top, width, step } = column,
   right = left + width
-const titles = [
-  'Военная выработка · IC',
-  'Личный состав',
-  'Техника · IC',
-  'Авиация · IC',
-  'Потери людей',
-  'Потери техники · IC',
-  'Потери авиации · IC',
-]
-const months = 'ЯНВ ФЕВ МАР АПР МАЙ ИЮН ИЮЛ АВГ СЕН ОКТ НОЯ ДЕК'.split(' ')
+export const movieTitles: Record<(typeof mainCurves)[number], string> = {
+  est_mil_ic: msg.movieProduction,
+  soldiers: msg.manpower,
+  owned_ground_ic: msg.equipmentIc,
+  owned_aircraft: msg.aircraft,
+  observed_casualties: msg.dashboardCasualties,
+  loss_ground_ic: msg.movieGroundLoss,
+  loss_aircraft: msg.aircraftLost,
+}
 
 // Keep the in-game hue while giving the thin lines and numbers enough contrast on water.
 function printColor(color: number) {
@@ -113,7 +113,7 @@ export class Sidebar {
   private date(m: Moment, sec: number) {
     const [date, time] = this.repo.date(m.clock).split(' ')
     const [year, month, day] = date.split('-')
-    for (const [i, text] of [day, months[Number(month) - 1], year].entries())
+    for (const [i, text] of [day, msg.movieMonths[Number(month) - 1], year].entries())
       this.label(text, left + [0, 54, 141][i], 24, 29, 800, 'left', [44, 78, 102][i], ink, face)
     this.label(time, left, 56, 20, 760, 'left', 82, ink, face)
     const note = this.captions.find((c) => c.start <= sec && sec < c.end)
@@ -255,7 +255,7 @@ export class Sidebar {
       y += Math.min(46, (this.scene.plot?.length ? 400 : 500) / (1 + rows.length))
     }
     if (!trends.length) return
-    if (trends.length === 3) this.label('Потери', left, y + 7, 21, 650)
+    if (trends.length === 3) this.label(msg.losses, left, y + 7, 21, 650)
     const w = (width + 12) / trends.length - 12
     for (const [i, trend] of trends.entries()) {
       const x = left + i * (w + 12)
@@ -293,7 +293,7 @@ export class Sidebar {
           codes.map(color),
           y - 31,
         )
-      this.row(`${scene.plotArea || 'Европа'} · личный состав`, regional!, m, codes.map(color), y)
+      this.row(msg.movieArea(scene.plotArea || msg.movieEurope), regional!, m, codes.map(color), y)
     }
     // Front and alliance labels share coordinates. Fade one out before the other enters.
     const graphOpacity = summary ? smooth(2 * opacity - 1) : 1
@@ -315,7 +315,7 @@ export class Sidebar {
         c.globalAlpha = i < 4 ? (summary ? 0 : 1 - opacity) : graphOpacity
         if (!c.globalAlpha) continue
         if (i === 0 && regional) area(y)
-        else this.row(titles[i], plot, m, colors, y)
+        else this.row(movieTitles[plot.key], plot, m, colors, y)
       }
     }
     c.restore()

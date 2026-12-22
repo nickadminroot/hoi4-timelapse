@@ -151,11 +151,27 @@ class LossTest(unittest.TestCase):
             )
         db.execute("INSERT INTO air_gaps VALUES(3,'A',6,'missing')")
         countries, fronts = self.values()
+        self.assertEqual(countries[2, "A"]["aircraft"], 4)
+        self.assertEqual(fronts[2, 41, "west"]["aircraft"], 2)
+        self.assertEqual(fronts[2, 42, "west"]["aircraft"], 2)
         self.assertEqual(countries[2, "A"]["air"], 130)
         self.assertEqual(countries[2, "A"]["accident"], 32.5)
         self.assertEqual(fronts[2, 41, "west"]["fighter"], 65)
         self.assertEqual(fronts[2, 42, "west"]["dogfight"], 32.5)
         self.assertTrue(fronts[3, 42, "west"]["air_gap"])
+
+    def test_aircraft_without_prices_are_still_counted(self):
+        db = self.db
+        db.execute("DELETE FROM production")
+        db.execute("INSERT INTO units(frame,kind,unit,tag) VALUES(2,'W',1,'A')")
+        db.execute("INSERT INTO stock VALUES(2,'W',1,0,99,300000)")
+        db.execute("INSERT INTO stockpiles VALUES(2,'A',23,400000,0)")
+        db.execute(
+            "INSERT INTO air_losses VALUES(2,'A',6,'own','fighter',5,3,1,1,0,0,0)"
+        )
+        result = ledger(db, self.rules, {}, frame)
+        self.assertEqual(result["assets"], [(2, "A", "west", 0, 0, 7, 7)])
+        self.assertEqual(result["countries"][0][-1], {"aircraft": 5, "unpriced_air": 5})
 
     def test_deployment_includes_current_holdings_and_only_positive_warehouse_stock(
         self,
@@ -181,12 +197,12 @@ class LossTest(unittest.TestCase):
         )
         result = ledger(db, self.rules, {}, frame)
         self.assertTrue(result["stores"])
-        self.assertEqual(result["assets"], [(2, "A", "west", 38.5, 140, 2)])
+        self.assertEqual(result["assets"], [(2, "A", "west", 38.5, 140, 2, 5)])
         self.assertEqual(result["countries"], [])
         db.execute("DROP TABLE stockpiles")
         result = ledger(db, self.rules, {}, frame)
         self.assertFalse(result["stores"])
-        self.assertEqual(result["assets"], [(2, "A", "west", 37.5, 120, 0)])
+        self.assertEqual(result["assets"], [(2, "A", "west", 37.5, 120, 0, 3)])
 
     def test_warehouse_to_queue_to_division_and_warehouse_to_wing(self):
         db = self.db
@@ -199,7 +215,7 @@ class LossTest(unittest.TestCase):
                 "INSERT INTO units(frame,kind,unit,tag) VALUES (?,?,1,'A')", (i, kind)
             )
             db.execute("INSERT INTO stock VALUES(?,?,1,0,?,100000)", (i, kind, model))
-        expected = [(i, "A", "west", 15, 40, 0) for i in (1, 2, 3)]
+        expected = [(i, "A", "west", 15, 40, 0, 1) for i in (1, 2, 3)]
         self.assertEqual(ledger(db, self.rules, {}, frame)["assets"], expected)
         db.execute("DROP TABLE deployment_stock")
         legacy = defaultdict(list, {2: [("A", 22, 100000)]})
@@ -226,7 +242,7 @@ class LossTest(unittest.TestCase):
             progress = []
             raw = replacement(folder, database, progress=progress.append)
             data = json.loads(gzip.decompress(raw))
-            self.assertEqual(data["assets"], [[1, "A", "west", 5, 0, 0]])
+            self.assertEqual(data["assets"], [[1, "A", "west", 5, 0, 0, 0]])
             self.assertTrue(data["queue"])
             self.assertEqual(
                 replacement(folder, database, progress=progress.append), raw

@@ -224,13 +224,15 @@ test('combine shared regions once, weight ratios by battalions and take the late
 test('retain losses but no troops from a closed sector, never borrow the future or another run', () => {
   const f = front(1, 10, 'AAA', 'BBB', 1, 2),
     g = front(3, 11, 'BBB', 'AAA', 4, 3)
+  f.totals.AAA.loss_aircraft = 7
+  g.totals.AAA.loss_aircraft = 3
   f.totals.AAA.front_losses = 30
   g.totals.AAA.front_losses = 80
   g.totals.BBB.front_losses = 40
   const r = {
     ...repo,
     series: {
-      frontKeys: ['front_losses'],
+      frontKeys: ['front_losses', 'loss_ground_ic', 'loss_aircraft'],
       fronts: { 11: { a: 'BBB', b: 'AAA', points: [[2, 10, g.totals]] } },
     },
     meta: { frames: [{ run: 1 }, { run: 1 }] },
@@ -240,6 +242,20 @@ test('retain losses but no troops from a closed sector, never borrow the future 
     return frontSummary(r, { left, right: left, clock: i, t: 0 }, { ...spec, tracks: [10, 11, 11] })?.sides[0]
   }
   expect(read(0)?.values.front_losses).toEqual(30)
-  expect(read(2)).toMatchObject({ men: 300, values: { front_losses: 110 } })
+  expect(read(2)).toMatchObject({ men: 300, values: { front_losses: 110, loss_aircraft: 10 } })
   expect(read(2, 2)?.values.front_losses).toEqual(30)
+})
+
+test('studio names the whole coalition and front unless the author supplies a label', () => {
+  const left = snapshot([front(1, 10, 'F:A', 'BBB', 1, 2)], 'F:A')
+  const r = { ...repo, name: (code: string) => 'Side ' + code, title: () => 'North' } as Replay
+  const result = frontSummary(
+    r,
+    { left, right: left, t: 0, clock: 0 },
+    {
+      tracks: [10],
+      sides: [{ tag: 'AAA' }, spec.sides[1]],
+    },
+  )
+  expect(result).toMatchObject({ title: 'North', sides: [{ label: 'Side F:A' }, { label: 'Second' }] })
 })

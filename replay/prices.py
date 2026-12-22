@@ -110,10 +110,14 @@ class Prices:
         """Replacement cost across units, issued training gear and reserves.
         Sum before rounding. Transfers must cancel even for fractional items.
         """
-        values = defaultdict(lambda: [0.0] * 3)
+        # Ground IC, aircraft IC, unpriced items and physical aircraft.
+        values = defaultdict(lambda: [0.0, 0.0, 0, 0])
 
         def include(tag, model, raw, slot):
             rev = self.models.get(model)
+            # Wing stock identifies aircraft even without a known design.
+            if slot == 1:
+                values[tag][3] += raw
             if rev not in self.designs:
                 values[tag][2] += raw
                 return
@@ -122,6 +126,8 @@ class Prices:
                 if kind.startswith(("convoy_", "ship_hull_", "submarine_")):
                     return
                 slot = 1 if group == "air" else 0
+                if slot == 1:
+                    values[tag][3] += raw
             price = self.price(rev, tag)
             if price:
                 values[tag][slot] += price * raw

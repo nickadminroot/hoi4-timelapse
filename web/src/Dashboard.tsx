@@ -10,18 +10,21 @@ import { Graph } from './Graph'
 import { current, label, metrics, origin, places, series, unit } from './metrics'
 import { useSize } from './Timeline'
 import { paletteKey } from './style'
-import { mainCurves as main } from './losses'
+import { mainCurves as main, weeklyRows } from './losses'
 import './dashboard.css'
 
 const presets: [string, string[]][] = [
   [msg.core, main],
   [msg.losses, main.slice(4)],
-  [msg.weekly, ['week_casualties', 'week_ground_ic', 'week_air_ic']],
+  [msg.weekly, weeklyRows],
 ]
 const compactNames: Dict<string> = {
   est_mil_ic: msg.cumulativeMilitaryOutputIc,
   soldiers: msg.manpower,
   owned_ground_ic: msg.allEquipmentIc,
+  owned_aircraft: msg.aircraft,
+  loss_aircraft: msg.aircraftLost,
+  week_aircraft: msg.aircraftLost7D,
   owned_air_ic: msg.allAircraftIc,
   observed_casualties: msg.dashboardCasualties,
   loss_ground_ic: msg.equipmentLostIc,
@@ -141,7 +144,16 @@ export function Dashboard({ codes, place, children }: Props) {
     slot = map ? 'analysis' : 'detail',
     scale = p.scales[slot]
   const storage = map ? 'map-graphs' : 'country-graphs'
-  const [saved, set] = useState<string[]>(() => readLocal(storage, main))
+  const [saved, set] = useState<string[]>(() => {
+    const selection = readLocal<string[] | { keys: string[] }>(storage, main)
+    if (!Array.isArray(selection)) return selection?.keys ?? main
+    // Upgrade only the three old presets. New custom choices can still exactly match them.
+    for (const [, preset] of presets) {
+      const legacy = preset.map((key) => key.replace(/_aircraft$/, '_air_ic'))
+      if (selection.join() === legacy.join()) return preset
+    }
+    return selection
+  })
   const scope: Subject = { kind: 'world', codes }
   const available = metrics(p.repo, scope),
     selected = choose(Array.isArray(saved) ? saved : [], available),
@@ -149,7 +161,7 @@ export function Dashboard({ codes, place, children }: Props) {
   const keys = selected.length ? selected : defaults
   function change(next: string[]) {
     set(next)
-    writeLocal(storage, next)
+    writeLocal(storage, { keys: next })
   }
   // Selection and order, not the clock, determine the time series. Fit all
   // charts to one shared interval even if some countries enter the war later.
@@ -267,9 +279,11 @@ export function Dashboard({ codes, place, children }: Props) {
       </div>
       <div className="dash-dates row between">
         <span>{start}</span>
-        <span title={msg.costDependsOnAvailableModelPrices}>
-          {p.repo.losses.missingQueue ? msg.icExclQueue : msg.icEstimate}
-        </span>
+        {keys.some((k) => k.endsWith('_ic')) && (
+          <span title={msg.costDependsOnAvailableModelPrices}>
+            {p.repo.losses.missingQueue ? msg.icExclQueue : msg.icEstimate}
+          </span>
+        )}
         <span>{end}</span>
       </div>
     </div>
