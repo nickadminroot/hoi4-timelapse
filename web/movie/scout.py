@@ -32,21 +32,34 @@ def scan(root, first, last, query, view, kinds):
         raise ValueError(f"Choose a range within 1..{len(frames)}")
     labels = read(root, "labels")
     atlas = read(root, "atlas")["provinces"]
+    coordinates = {p[0]: p[1:3] for p in atlas}
     cities = {}
     region = None
     if view:
         x, y, zoom = view
         if zoom <= 0:
             raise ValueError("Expected positive zoom")
-        region = {p[0] for p in atlas if abs(p[1] - x) <= 960 / zoom and abs(p[2] - y) <= 450 / zoom}
+        region = {
+            p[0]
+            for p in atlas
+            if abs(p[1] - x) <= 960 / zoom and abs(p[2] - y) <= 450 / zoom
+        }
     for p in atlas:
         key = str(p[0])
         name = labels["cities"].get(key, "")
         if p[5] and any(q == key or q.casefold() in name.casefold() for q in query):
             cities[p[0]] = p
-            yield {"kind": "place", "province": p[0], "name": name, "x": p[1], "y": p[2]}
+            yield {
+                "kind": "place",
+                "province": p[0],
+                "name": name,
+                "x": p[1],
+                "y": p[2],
+            }
     if query and not cities:
-        raise ValueError("No matching locations. Use a localised name or a province number.")
+        raise ValueError(
+            "No matching locations. Use a localised name or a province number."
+        )
     events = {}
     for e in meta["events"]:
         if not kinds or e["kind"] in kinds:
@@ -57,14 +70,24 @@ def scan(root, first, last, query, view, kinds):
         stamp = {"frame": n, "date": f["date"], "run": f["run"]}
         if kinds or not (view or cities):
             for e in events.get(n, []):
-                yield {**stamp, **e}
+                row = {**stamp, **e}
+                if ep := e.get("episode"):
+                    row["episodeKey"] = (
+                        f"sea-{ep['number']}-{e['province']}-{n}"
+                        if ep["type"] == "naval"
+                        else f"ring-{n}-{e['province']}"
+                    )
+                    row["x"], row["y"] = coordinates[e["province"]]
+                yield row
         if view or cities:
             control, soldiers = frame_summary(read(root, f"frames/{n}"), cities, region)
             for prov, tag in control.items():
                 if run != f["run"] or tag != previous.get(prov):
                     yield dict(**stamp, kind="control", province=prov, tag=tag)
             if view:
-                yield dict(**stamp, kind="soldiers", totals=dict(soldiers.most_common()))
+                yield dict(
+                    **stamp, kind="soldiers", totals=dict(soldiers.most_common())
+                )
             previous, run = control, f["run"]
 
 
@@ -74,10 +97,15 @@ def main():
     parser.add_argument("--first", type=int, default=1)
     parser.add_argument("--last", type=int)
     parser.add_argument(
-        "--place", action="append", default=[], help="Substring or province ID. Repeatable."
+        "--place",
+        action="append",
+        default=[],
+        help="Substring or province ID. Repeatable.",
     )
     parser.add_argument("--view", nargs=3, type=float, metavar=("X", "Y", "ZOOM"))
-    parser.add_argument("--kind", action="append", default=[], help="Journal event type. Repeatable.")
+    parser.add_argument(
+        "--kind", action="append", default=[], help="Journal event type. Repeatable."
+    )
     args = parser.parse_args()
     for row in scan(args.root, args.first, args.last, args.place, args.view, args.kind):
         print(json.dumps(row, ensure_ascii=False))

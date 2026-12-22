@@ -84,3 +84,35 @@ class Production(unittest.TestCase):
             prepare(
                 {"shots": [{"title": "Test", "beats": [{"text": "x", "pause": -1}]}], "fps": 24}, None
             )
+
+    def test_text_only_plan_has_exact_chapters_without_a_voice_pass(self):
+        from assemble import timing
+
+        plan = {"shots": [{"title": "Пролог", "seconds": 0.1875}, {"title": "Бой", "seconds": 2}]}
+        self.assertAlmostEqual(timing(plan), 53 / 24)
+        self.assertEqual(plan["shots"][1]["startFrame"], 5)
+        chapters, _ = chapter_text(plan)
+        self.assertIn("END=53", chapters)
+        plan["shots"][1]["startFrame"] = 1
+        with self.assertRaises(ValueError):
+            timing(plan)
+
+    def test_battle_keys_include_location_and_source_frame(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for k, v in {
+                "meta": {
+                    "frames": [{"run": 1, "date": "test"}],
+                    "events": [
+                        {"kind": "naval_battle", "episode": {"type": "naval", "number": 99},
+                         "frame": 1, "province": i} for i in (8, 9)
+                    ],
+                },
+                "atlas": {"provinces": [[8, 23, 45, 0, 0, 0], [9, 25, 17, 0, 0, 0]]},
+                "labels": {"cities": {}},
+            }.items():
+                (path / f"{k}.gz").write_bytes(gzip.compress(json.dumps(v).encode()))
+            a, b = scan(path, 1, None, [], None, ["naval_battle"])
+            self.assertEqual(a["episodeKey"], "sea-99-8-1")
+            self.assertEqual(b["episodeKey"], "sea-99-9-1")
+            self.assertEqual((a["x"], a["y"]), (23, 45))

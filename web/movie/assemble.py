@@ -1,4 +1,4 @@
-"""Build a chaptered MP4 from the numbered clips and timed voice recordings."""
+"""Build a chaptered map film, optionally with music or a recorded voice."""
 
 import argparse
 import json
@@ -54,7 +54,11 @@ def narration(root, plan, destination):
             for b in s["beats"]:
                 pad(start + b["start"])
                 with wave.open(str(root / b["file"]), "rb") as r:
-                    if (r.getframerate(), r.getnchannels(), r.getsampwidth()) != (48000, 1, 2):
+                    if (r.getframerate(), r.getnchannels(), r.getsampwidth()) != (
+                        48000,
+                        1,
+                        2,
+                    ):
                         raise ValueError("Expected mono 48 kHz PCM16: " + b["file"])
                     samples = r.readframes(r.getnframes())
                     out.writeframesraw(samples)
@@ -79,10 +83,84 @@ def verify(clip, frames, fps):
     )
     stream = json.loads(info)["streams"][0]
     if int(stream["nb_frames"]) != frames or Fraction(stream["r_frame_rate"]) != fps:
-        raise ValueError(f"Render {clip.name} again, expected {frames} frames at {fps} fps")
+        raise ValueError(
+            f"Render {clip.name} again, expected {frames} frames at {fps} fps"
+        )
 
 
-def export(root, dest, plan, music, gain, title):
+def timing(plan):
+    """The same integer frame counts drive cuts, chapters and audio length."""
+    fps = plan.setdefault("fps", 24)
+    if not isinstance(fps, int) or fps < 1 or not plan["shots"]:
+        raise ValueError("Invalid frame rate or empty timeline")
+    frames = 0
+    for s in plan["shots"]:
+        if s.setdefault("startFrame", frames) != frames:
+            raise ValueError(f"Inconsistent start of {s['title']}")
+        # Match Math.round for positive durations, including half frames.
+        count = int(s["seconds"] * fps + 0.5)
+        if count < 2:
+            raise ValueError(f"Shot too short: {s['title']}")
+        frames += count
+        s["seconds"] = count / fps
+    return frames / fps
+
+
+def voice_mix(args, gain, seconds, music):
+    graph = (
+        "[2:a]highpass=f=68,acompressor=threshold=0.08:ratio=2.4:attack=10:release=180:makeup=1.45,"
+        "pan=stereo|c0=c0|c1=c0"
+    )
+    if music:
+        args += ["-i", music]
+        graph += (
+            f"[speech];[4:a]aresample=48000,volume={gain}dB[score];"
+            "[speech][score]amix=inputs=2:duration=first:normalize=0"
+        )
+    # Two passes keep the relative dynamics of speech, music and pauses intact.
+    norm = "loudnorm=I=-16:TP=-1.6:LRA=10"
+    run = subprocess.run(
+        [
+            *args,
+            "-loglevel",
+            "info",
+            "-filter_complex",
+            graph + "," + norm + ":print_format=json[mix]",
+            "-map",
+            "[mix]",
+            "-f",
+            "null",
+            "-",
+        ],
+        stderr=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+    stats, _ = json.JSONDecoder().raw_decode(run.stderr[run.stderr.rfind("{") :])
+    norm += (
+        f":measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:measured_LRA={stats['input_lra']}"
+        f":measured_thresh={stats['input_thresh']}:offset={stats['target_offset']}:linear=true"
+    )
+    args += [
+        "-filter_complex",
+        graph + "," + norm + f",aresample=48000,atrim=duration={seconds:.9f}[mix]",
+        "-map",
+        "[mix]",
+        "-map",
+        "3:s:0",
+        "-metadata:s:a:0",
+        "language=rus",
+        "-metadata:s:s:0",
+        "language=rus",
+        "-disposition:s:0",
+        "0",
+        "-c:s",
+        "mov_text",
+    ]
+
+
+def export(root, dest, plan, music, gain, title, *, voice=False):
+    seconds = timing(plan)
     fps = plan["fps"]
     clips = root / "clips"
     files = []
@@ -93,11 +171,9 @@ def export(root, dest, plan, music, gain, title):
     chapters, index = chapter_text(plan)
     (clips / "cuts.txt").write_text("\n".join(files) + "\n", encoding="utf-8")
     (root / "chapters.txt").write_text(index, encoding="utf-8")
-    seconds = sum(round(s["seconds"] * fps) for s in plan["shots"]) / fps
     with TemporaryDirectory(dir=dest.parent) as tmp:
         path = Path(tmp)
         (path / "chapters.ini").write_text(chapters, encoding="utf-8")
-        narration(root, plan, path / "speech.wav")
         args = [
             "ffmpeg",
             "-nostdin",
@@ -108,78 +184,49 @@ def export(root, dest, plan, music, gain, title):
             "concat",
             "-i",
             clips / "cuts.txt",
-            "-i",
-            path / "speech.wav",
-            "-f",
-            "srt",
-            "-i",
-            root / "captions.srt",
             "-f",
             "ffmetadata",
             "-i",
             path / "chapters.ini",
         ]
-        graph = (
-            "[1:a]highpass=f=68,acompressor=threshold=0.08:ratio=2.4:attack=10:release=180:makeup=1.45,"
-            "pan=stereo|c0=c0|c1=c0"
-        )
-        if music:
-            args += ["-i", music]
-            graph += (
-                f"[speech];[4:a]aresample=48000,volume={gain}dB[score];"
-                "[speech][score]amix=inputs=2:duration=first:normalize=0"
-            )
-        # Two passes keep the relative dynamics of speech, music and pauses intact.
-        norm = "loudnorm=I=-16:TP=-1.6:LRA=10"
-        run = subprocess.run(
-            [
-                *args,
-                "-loglevel",
-                "info",
-                "-filter_complex",
-                graph + "," + norm + ":print_format=json[mix]",
-                "-map",
-                "[mix]",
+        if voice:
+            narration(root, plan, path / "speech.wav")
+            args += [
+                "-i",
+                path / "speech.wav",
                 "-f",
-                "null",
-                "-",
-            ],
-            stderr=subprocess.PIPE,
-            text=True,
-            check=True,
-        )
-        stats, _ = json.JSONDecoder().raw_decode(run.stderr[run.stderr.rfind("{") :])
-        norm += (
-            f":measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:measured_LRA={stats['input_lra']}"
-            f":measured_thresh={stats['input_thresh']}:offset={stats['target_offset']}:linear=true"
-        )
+                "srt",
+                "-i",
+                root / "captions.srt",
+            ]
+            # Keep input arguments ahead of stream mapping in the analysis pass.
+            voice_mix(args, gain, seconds, music)
+        elif music:
+            # Map music alone, even if a previous production left WAV and SRT
+            # files in the same workspace. Pad a short score and trim a long one.
+            args += [
+                "-i",
+                music,
+                "-map",
+                "2:a:0",
+                "-af",
+                f"aresample=48000,volume={gain}dB,apad,atrim=duration={seconds:.9f}",
+                "-metadata:s:a:0",
+                "language=zxx",
+            ]
         args += [
-            "-filter_complex",
-            graph + "," + norm + f",aresample=48000,atrim=duration={seconds:.9f}[mix]",
             "-map",
             "0:v:0",
-            "-map",
-            "[mix]",
-            "-map",
-            "2:s:0",
             "-map_chapters",
-            "3",
+            "1",
             "-metadata",
             "title=" + title,
-            "-metadata:s:a:0",
-            "language=rus",
-            "-metadata:s:s:0",
-            "language=rus",
-            "-disposition:s:0",
-            "0",
             "-c:v",
             "copy",
             "-c:a",
             "aac",
             "-b:a",
             "224k",
-            "-c:s",
-            "mov_text",
             # FFmpeg can choose an excessively fine chapter time base when
             # combining H.264, 48 kHz audio and mov_text. Keep chapter durations
             # within MP4 sample limits, with exact integer ticks per video frame.
@@ -213,11 +260,25 @@ def main():
     p.add_argument("root", type=Path)
     p.add_argument("destination", type=Path)
     p.add_argument("--music", type=Path, help="Optional, starts at t=0 and plays once")
-    p.add_argument("--gain", type=float, default=-22, help="Music gain in dB")
+    p.add_argument(
+        "--voice", action="store_true", help="Include prepared narration and captions"
+    )
+    p.add_argument(
+        "--gain", type=float, help="Music gain in dB (default 0, or -22 under speech)"
+    )
     p.add_argument("--title", default="Хронос")
     args = p.parse_args()
     plan = json.loads((args.root / "plan.json").read_text(encoding="utf-8"))
-    export(args.root, args.destination, plan, args.music, args.gain, args.title)
+    gain = args.gain if args.gain is not None else (-22 if args.voice else 0)
+    export(
+        args.root,
+        args.destination,
+        plan,
+        args.music,
+        gain,
+        args.title,
+        voice=args.voice,
+    )
 
 
 if __name__ == "__main__":

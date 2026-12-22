@@ -11,8 +11,8 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const [repo, script, destination, mode = 'render', range = '1:', samples = '0.5'] = process.argv.slice(2)
-if (!destination || !['render', 'preview'].includes(mode))
-  throw Error('node render.mjs REPLAY PLAN.json OUTPUT [preview|render] [FROM:TO] [0.2,0.6,0.9]')
+if (!destination || !['render', 'preview', 'audit'].includes(mode))
+  throw Error('node render.mjs REPLAY PLAN.json OUTPUT [preview|render|audit] [FROM:TO] [0.2,0.6,0.9]')
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
 const c = await json(resolve(repo, 'campaign.json')),
   plan = await json(script)
@@ -97,7 +97,13 @@ try {
       num = String(i + 1).padStart(3, '0'),
       mark = Date.now(),
       count = Math.round(shot.seconds * fps)
-    if (mode === 'preview') {
+    if (mode === 'audit') {
+      const events = await page.evaluate(([i, count]) => studio.audit(i, count), [i, count])
+      await writeFile(resolve(out, `${num}.json`), JSON.stringify({ fps, events }, null, 2) + '\n')
+      for (const event of events)
+        if (event.frames < fps * 2)
+          console.warn(`${num} ${event.key} visible for only ${event.frames} frames`)
+    } else if (mode === 'preview') {
       for (const f of fractions) {
         const image = await page.evaluate(([i, f]) => studio.preview(i, f), [i, f])
         await writeFile(resolve(out, `${num}-${f}.jpg`), Buffer.from(image.split(',')[1], 'base64'))
