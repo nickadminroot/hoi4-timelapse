@@ -1,10 +1,16 @@
 """Synthetic save observations with known prices, geography and repeated reports."""
 
+import gzip
+import json
 import sqlite3
 import unittest
+from collections import defaultdict
+from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from replay.loss_cost import ledger
+from replay.core import store
+from replay.loss_cost import ledger, replacement
 
 
 def frame(_):
@@ -175,12 +181,57 @@ class LossTest(unittest.TestCase):
         )
         result = ledger(db, self.rules, {}, frame)
         self.assertTrue(result["stores"])
-        self.assertEqual(result["assets"], [(2, "A", "west", 37.5, 120, 1, 20, 2)])
+        self.assertEqual(result["assets"], [(2, "A", "west", 38.5, 140, 2)])
         self.assertEqual(result["countries"], [])
         db.execute("DROP TABLE stockpiles")
         result = ledger(db, self.rules, {}, frame)
         self.assertFalse(result["stores"])
-        self.assertEqual(result["assets"], [(2, "A", "west", 37.5, 120, 0, 0, 0)])
+        self.assertEqual(result["assets"], [(2, "A", "west", 37.5, 120, 0)])
+
+    def test_warehouse_to_queue_to_division_and_warehouse_to_wing(self):
+        db = self.db
+        db.executemany(
+            "INSERT INTO stockpiles VALUES (?, 'A', ?,100000,0)", [(1, 12), (1, 13)]
+        )
+        db.execute("INSERT INTO deployment_stock VALUES (2,'A',22,100000)")
+        for i, kind, model in [(2, "W", 23), (3, "W", 33), (3, "D", 32)]:
+            db.execute(
+                "INSERT INTO units(frame,kind,unit,tag) VALUES (?,?,1,'A')", (i, kind)
+            )
+            db.execute("INSERT INTO stock VALUES(?,?,1,0,?,100000)", (i, kind, model))
+        expected = [(i, "A", "west", 15, 40, 0) for i in (1, 2, 3)]
+        self.assertEqual(ledger(db, self.rules, {}, frame)["assets"], expected)
+        db.execute("DROP TABLE deployment_stock")
+        legacy = defaultdict(list, {2: [("A", 22, 100000)]})
+        result = ledger(db, self.rules, {}, frame, legacy)
+        self.assertEqual(result["assets"], expected)
+        self.assertTrue(result["queue"])
+        self.assertFalse(ledger(db, self.rules, {}, frame)["queue"])
+
+    def test_import_writes_complete_inventory_and_reuses_it_on_open(self):
+        self.db.execute("PRAGMA user_version=7")
+        self.db.execute("INSERT INTO deployment_stock VALUES (1,'A',11,150000)")
+        self.db.execute("INSERT INTO stockpiles VALUES (1,'A',11,100000,0)")
+        self.db.commit()
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            database = folder / "campaign.sqlite"
+            with closing(sqlite3.connect(database)) as target:
+                self.db.backup(target)
+            store(folder / "labels.gz", {})
+            store(folder / "rules.gz", self.rules)
+            (folder / "frames").mkdir()
+            for i in range(1, 6):
+                store(folder / "frames" / f"{i}.gz", frame(i))
+            progress = []
+            raw = replacement(folder, database, progress=progress.append)
+            data = json.loads(gzip.decompress(raw))
+            self.assertEqual(data["assets"], [[1, "A", "west", 5, 0, 0]])
+            self.assertTrue(data["queue"])
+            self.assertEqual(
+                replacement(folder, database, progress=progress.append), raw
+            )
+            self.assertEqual(progress, [1, 2, 3, 4, 5])
 
     def test_rollback_missing_prices_and_conversion(self):
         db = self.db

@@ -133,9 +133,9 @@ test('air history gaps expire without inventing zero loss or hiding land totals'
 test('inventories are snapshots, leave the old camp immediately and never inflate output or losses', () => {
   const { series, ledger } = recording()
   ledger.assets = [
-    [2, 'A', 'F:C', 10, 6, 1, 8, 0],
-    [2, 'B', 'F:C', 11, 3, 2, 9, 5],
-    [4, 'A', 'F:C', 12, 1, 5, 2, 0],
+    [2, 'A', 'F:C', 11, 14, 0],
+    [2, 'B', 'F:C', 13, 12, 5],
+    [4, 'A', 'F:C', 17, 3, 0],
   ]
   ledger.stores = true
   const plan: CampPlan = {
@@ -151,20 +151,19 @@ test('inventories are snapshots, leave the old camp immediately and never inflat
     },
   }
   const world = new CountryLosses(meta, series, ledger, plan)
-  expect(world.value('A', 'field_total_ic', 1)).toBe(16)
-  expect(world.value('A', 'store_total_ic', 1)).toBe(9)
-  expect(world.value('F:A', 'store_air_ic', 1)).toBe(17)
+  expect(world.value('A', 'owned_ground_ic', 1)).toBe(11)
+  expect(world.value('A', 'owned_air_ic', 1)).toBe(14)
+  expect(world.value('F:A', 'owned_air_ic', 1)).toBe(26)
   expect(world.value('F:A', 'assets_unpriced', 1)).toBe(5)
-  expect(world.value('F:A', 'field_ground_ic', 1)).toBe(21)
-  expect(world.value('F:A', 'field_ground_ic', 3)).toBe(0)
-  expect(world.value('F:B', 'field_ground_ic', 3)).toBe(12)
-  expect(world.value('F:B', 'field_air_ic', 3)).toBe(1)
-  expect(world.value('F:B', 'store_ground_ic', 3)).toBe(5)
+  expect(world.value('F:A', 'owned_ground_ic', 1)).toBe(24)
+  expect(world.value('F:A', 'owned_ground_ic', 3)).toBe(0)
+  expect(world.value('F:B', 'owned_ground_ic', 3)).toBe(17)
+  expect(world.value('F:B', 'owned_air_ic', 3)).toBe(3)
   expect(world.value('F:A', 'loss_ground_ic', 3)).toBe(13)
-  expect(world.value('F:B', 'field_total_ic', 4)).toBe(0)
-  expect(world.value('F:B', 'field_total_ic', 7)).toBe(0)
-  expect(new CountryLosses(meta, series, ledger).value('F:C', 'store_total_ic', 1)).toBe(20)
-  expect(new CountryLosses(meta, series, { ...ledger, stores: false }).keys).not.toContain('store_air_ic')
-  expect(unit('field_air_ic')).toBe('IC')
-  expect(inverse('field_ground_ic')).toBe(false)
+  expect(world.value('F:B', 'owned_ground_ic', 4)).toBe(0)
+  expect(world.value('F:B', 'owned_ground_ic', 7)).toBe(0)
+  expect(new CountryLosses(meta, series, ledger).value('F:C', 'owned_air_ic', 1)).toBe(26)
+  expect(new CountryLosses(meta, series, { ...ledger, stores: false }).keys).not.toContain('owned_air_ic')
+  expect(unit('owned_air_ic')).toBe('IC')
+  expect(inverse('owned_ground_ic')).toBe(false)
 })

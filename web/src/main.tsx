@@ -265,7 +265,10 @@ function App() {
         }
         const id = urlParams().get('id'),
           c = campaigns.find((c) => c.id === id) || campaigns[0]
-        show(c.title + ' · загружаем карту и считаем потери. Первый расчёт может занять минуту.')
+        show(
+          c.title +
+            ' · загружаем карту и считаем потери. Для старой записи первый расчёт может занять несколько минут.',
+        )
         const mode = id === c.id ? urlParams().get('camps') : null
         const repo = await Replay.load(mode ? { ...c, camps: mode === 'off' ? '' : mode } : c, a.signal)
         if (live) {

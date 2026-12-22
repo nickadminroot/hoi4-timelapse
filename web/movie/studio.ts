@@ -237,19 +237,19 @@ async function prepare(s: Shot) {
   taken.clear()
   captions = (s.notes ?? []).map(([start, , text]) => ({ start, lines: wrap(text, captionWidth) }))
   regional = s.plot?.length ? history(s, s.plot.length, s.plotScale) : undefined
-  trends=[]
+  trends = []
   if (s.front && s.front.chart !== false && (!s.plot?.length || s.front.chart)) {
-    const {chart}=filmDisplay(repo,s.front)
+    const { chart } = filmDisplay(repo, s.front)
     const formation = Math.min(
       ...s.front.tracks.map((track) => repo.series.fronts[track]?.points[0]?.[0] ?? s.from),
     )
-    for(const key of chart===triple?defaultCurves:[chart]){
-      const trend={ ...history(s, 2, s.front.chartScale), key }
-      trend.first=Math.max(trend.first,formation-1)
+    for (const key of chart === triple ? defaultCurves : [chart]) {
+      const trend = { ...history(s, 2, s.front.chartScale), key }
+      trend.first = Math.max(trend.first, formation - 1)
       trends.push(trend)
     }
   }
-  const trend=trends[0]
+  const trend = trends[0]
   if (s.cities?.length || trend || regional) {
     const ids = (s.cities ?? []).map(([id]) => id)
     let prior: Snapshot | undefined
@@ -260,8 +260,9 @@ async function prepare(s: Shot) {
         snap = moment.left
       if (trend && s.front && n >= trend.first) {
         const sample = frontSummary(repo, moment, s.front)
-        for (const plot of trends) for (const [i, row] of plot.rows.entries())
-          row.values[n] = sample?.sides[i].values[plot.key] ?? null
+        for (const plot of trends)
+          for (const [i, row] of plot.rows.entries())
+            row.values[n] = sample?.sides[i].values[plot.key] ?? null
       }
       if (regional && n >= regional.first) {
         const totals = measure(s, snap)
@@ -309,7 +310,7 @@ function drawPlot(
   top: number,
   bottom: number,
   current?: (number | null)[],
-  spark=false,
+  spark = false,
 ) {
   const { rows, scale } = series,
     range = chartWindow(repo.clock, rows, scale, m.clock),
@@ -320,7 +321,7 @@ function drawPlot(
   if (!none) {
     for (const tick of valueTicks(lo, hi, 2.5)) {
       box(start, y(tick.value), r - start, 1.2, '#54483644')
-      if(!spark)label(tick.label, start - 8, y(tick.value), 17, 500, 'right', 60, 0, sans, muted)
+      if (!spark) label(tick.label, start - 8, y(tick.value), 17, 500, 'right', 60, 0, sans, muted)
     }
     for (const t of marks) box(x(t), top, 1.5, bottom - top, '#99401f77')
     for (const [j, { segments, end }] of lines.entries()) {
@@ -333,14 +334,14 @@ function drawPlot(
         }
       }
       ctx.lineJoin = 'round'
-      ctx.lineWidth = spark?2.75:4
+      ctx.lineWidth = spark ? 2.75 : 4
       ctx.strokeStyle = shade
       ctx.stroke()
       for (const s of segments) if (s.length === 1) circle(x(s[0][0]), y(s[0][1]), 3, shade)
-      if (end != null) circle(x(range.b), y(end), spark?3.5:5, shade)
+      if (end != null) circle(x(range.b), y(end), spark ? 3.5 : 5, shade)
     }
   }
-  if(spark) return lines
+  if (spark) return lines
   label(dateLabel(repo.date(range.a), 'short'), start, bottom + 18, 17, 500, 'left', 143, 0, sans, muted)
   if (range.b > range.a)
     label(dateLabel(repo.date(range.b), 'short'), r, bottom + 18, 17, 500, 'right', 143, 0, sans, muted)
@@ -382,21 +383,23 @@ function frontColor(side: FilmSide, m: Moment) {
   return hex(tint(code, m.left))
 }
 function frontChart(sides: Summary['sides'], m: Moment, l: number, r: number, y: number) {
-  const trend=trends[0]
+  const trend = trends[0]
   if (!trend) return
   const { key } = trend
   box(l, y - 21, r - l, 1, '#54483644')
-  if (trends.length===3){
-    const w=(r-l-32)/3, colors=sides.map(side=>frontColor(side,m))
-    label('Накопленные потери',(l+r)/2,y,20,650,'center',r-l,0,sans,muted)
-    for(const [i,plot] of trends.entries()){
-      const x=l+i*(w+16), values=sides.map(side=>side.values[plot.key])
-      label(curveTitles[i],x+w/2,y+25,17,600,'center',w,0,sans,muted)
-      drawPlot(plot,m,colors,x+3,x+w-3,y+43,y+98,values,true)
-      for(const [j,v] of values.entries()){
-        const center=x+w*(j?0.76:0.24)
-        box(center-14,y+106,28,3,colors[j])
-        label(v==null?'—':abbreviated(v),center,y+122,18,700,'center',w/2-2)
+  if (trends.length === 3) {
+    const w = (r - l - 32) / 3,
+      colors = sides.map((side) => frontColor(side, m))
+    label('Накопленные потери', (l + r) / 2, y, 20, 650, 'center', r - l, 0, sans, muted)
+    for (const [i, plot] of trends.entries()) {
+      const x = l + i * (w + 16),
+        values = sides.map((side) => side.values[plot.key])
+      label(curveTitles[i], x + w / 2, y + 25, 17, 600, 'center', w, 0, sans, muted)
+      drawPlot(plot, m, colors, x + 3, x + w - 3, y + 43, y + 98, values, true)
+      for (const [j, v] of values.entries()) {
+        const center = x + w * (j ? 0.76 : 0.24)
+        box(center - 14, y + 106, 28, 3, colors[j])
+        label(v == null ? '—' : abbreviated(v), center, y + 122, 18, 700, 'center', w / 2 - 2)
       }
     }
     return

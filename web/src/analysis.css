@@ -452,6 +452,7 @@
   bottom: calc(100% + 48px);
 }
 section.map-chart {
+  isolation: isolate;
   width: min(clamp(346px, 34cqw, 402px), 100% - 76px);
   padding: 6px 12px 9px;
   background: linear-gradient(145deg, #122235f7, #0a1421f7);

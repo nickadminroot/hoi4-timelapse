@@ -14,30 +14,25 @@ import './dashboard.css'
 const main = [
   'est_mil_ic',
   'soldiers',
-  'field_ground_ic',
-  'field_air_ic',
+  'owned_ground_ic',
+  'owned_air_ic',
   'observed_casualties',
   'loss_ground_ic',
   'loss_air_ic',
 ]
-const warehouse = ['store_total_ic', 'store_ground_ic', 'store_air_ic']
 const presets: [string, string[]][] = [
   ['Основные', main],
-  ['Склады', warehouse],
   ['Потери', main.slice(4)],
   ['За неделю', ['week_casualties', 'week_ground_ic', 'week_air_ic']],
 ]
 const compactNames: Dict<string> = {
   est_mil_ic: 'Военная выработка за всё время · IC',
   soldiers: 'Личный состав',
-  field_ground_ic: 'Армия · IC',
-  field_air_ic: 'Авиация · IC',
+  owned_ground_ic: 'Вся техника · IC',
+  owned_air_ic: 'Вся авиация · IC',
   observed_casualties: 'Потери людей',
-  loss_ground_ic: 'Потери армии · IC',
+  loss_ground_ic: 'Потери техн. · IC',
   loss_air_ic: 'Потери ВВС · IC',
-  store_total_ic: 'Все склады · IC',
-  store_ground_ic: 'Запас армии · IC',
-  store_air_ic: 'Запас ВВС · IC',
   week_casualties: 'Люди · 7 дн.',
   week_ground_ic: 'Армия · IC · 7 дн.',
   week_air_ic: 'ВВС · IC · 7 дн.',
@@ -45,8 +40,8 @@ const compactNames: Dict<string> = {
 const titles: Dict<string> = {
   est_mil_ic: compactNames.est_mil_ic,
   soldiers: 'Личный состав дивизий',
-  field_ground_ic: 'Снаряжение дивизий · IC',
-  field_air_ic: 'Авиация в строю · IC',
+  owned_ground_ic: 'Наземное снаряжение · всего IC',
+  owned_air_ic: 'Авиация · всего IC',
   observed_casualties: 'Потери людей за всё время',
   loss_ground_ic: 'Потери техники за всё время · IC',
   loss_air_ic: 'Потери авиации за всё время · IC',
@@ -66,9 +61,11 @@ function Choices({
 }) {
   const { ref, panel, toggle, close } = usePopup(),
     [q, search] = useState('')
-  const all = [...new Set([...keys, ...main, ...warehouse, ...available])].filter(
-    (k) => available.includes(k) && matches(title(k) + ' ' + label(k), q),
-  )
+  const all = panel
+    ? [...new Set([...keys, ...presets.flatMap(([, set]) => set), ...available])].filter(
+        (k) => available.includes(k) && matches(title(k) + ' ' + label(k), q),
+      )
+    : []
   return (
     <div className="dash-picker" ref={ref}>
       <button
@@ -94,7 +91,8 @@ function Choices({
             {presets.map(([name, items]) => {
               const active = choose(items, available)
               return (
-                !!active.length && (
+                !!active.length &&
+                (items === main || active.length === items.length) && (
                   <button
                     key={name}
                     aria-pressed={active.join() === keys.join()}
@@ -162,10 +160,7 @@ export function Dashboard({ codes, place, children }: Props) {
   // Selection and order, not the clock, determine the time series. Fit all
   // charts to one shared interval even if some countries enter the war later.
   const palette = paletteKey(p.repo, p.s, codes)
-  const plots = useMemo(
-    () => keys.map((k) => ({ k, rows: series(p, scope, k) })),
-    [p, palette, keys.join()],
-  )
+  const plots = useMemo(() => keys.map((k) => ({ k, rows: series(p, scope, k) })), [p, palette, keys.join()])
   const range = chartWindow(
     p.repo.clock,
     plots.flatMap((plot) => plot.rows),
@@ -175,10 +170,10 @@ export function Dashboard({ codes, place, children }: Props) {
   const { ref, w, h } = useSize()
   const count = plots.length,
     across = w >= 335 && count >= 3 && count !== 4 && count !== 5 ? 3 : 2
-  const columns = count <= 1 || w < 228 ? 1 : across
+  const columns = count <= 1 || w < 228 ? 1 : count === 3 && w < 705 ? 2 : across
   const lines = Math.ceil(count / columns),
     lead = columns * lines - count + 1
-  const compact = place !== 'report' && (w < 720 || h / lines < 149)
+  const compact = (place !== 'report' && w < 720) || h / lines < 147
   const start = dateLabel(p.repo.date(range.a), 'short'),
     end = dateLabel(p.date, 'short')
   return (
@@ -219,8 +214,8 @@ export function Dashboard({ codes, place, children }: Props) {
         {plots.map(({ k, rows }, i) => {
           const wide = i === 0 ? lead : 1,
             width = (w * wide) / columns
-          const axes = width >= 240 && h / lines >= 132
-          const full = width > 290 || !compact
+          const axes = width >= 240 && h / lines >= (compact ? 115 : 138)
+          const full = width > (compact ? 260 : 299)
           const text = full ? title(k) : compactNames[k] || title(k)
           const hint = title(k) + ' · ' + origin(k, scope)
           return (
@@ -283,7 +278,9 @@ export function Dashboard({ codes, place, children }: Props) {
       </div>
       <div className="dash-dates row between">
         <span>{start}</span>
-        <span title="Стоимость зависит от цен доступных моделей и полноты журналов потерь">IC · оценка</span>
+        <span title="Стоимость зависит от цен доступных моделей и полноты журналов потерь">
+          {p.repo.losses.missingQueue ? 'IC без очереди' : 'IC · оценка'}
+        </span>
         <span>{end}</span>
       </div>
     </div>

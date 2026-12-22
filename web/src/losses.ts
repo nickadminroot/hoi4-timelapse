@@ -2,10 +2,11 @@ import { campAt, type CampPlan } from './camps'
 import type { Dict, Meta, Series, Stamp } from './data'
 
 type Amounts = Dict<number>
-type Inventory = [army: number, wings: number, groundStores: number, airStores: number, missing: number]
+type Inventory = [army: number, aviation: number, missing: number]
 export type LossData = {
   assets?: [frame: number, tag: string, faction: string, ...stock: Inventory][]
   stores?: boolean
+  queue?: boolean
   countries: [frame: number, tag: string, faction: string, changes: Amounts][]
   fronts: [frame: number, track: number, code: string, changes: Amounts][]
   air: boolean
@@ -48,33 +49,11 @@ const industry = {
 }
 const coverage = { unpriced_ground: 'Без цены · техника', unpriced_air: 'Без цены · самолёты' }
 const holdings: Dict<string> = {
-  field_ground_ic: 'Снаряжение дивизий',
-  field_air_ic: 'Авиация в крыльях',
-  field_total_ic: 'Армия и авиация в строю',
-  store_ground_ic: 'Наземное снаряжение на складах',
-  store_air_ic: 'Самолёты на складах',
-  store_total_ic: 'Все запасы на складах',
-  assets_unpriced: 'Без цены в строю и на складах',
+  owned_ground_ic: 'Наземное снаряжение · всего',
+  owned_air_ic: 'Авиация · всего',
+  assets_unpriced: 'Без цены в запасе, очереди и частях',
 }
 export const assetKey = (k: string) => Object.hasOwn(holdings, k)
-function holdingValue(key: string, [army, wings, land, air, missing]: Inventory = [0, 0, 0, 0, 0]) {
-  switch (key) {
-    case 'field_ground_ic':
-      return army
-    case 'field_air_ic':
-      return wings
-    case 'field_total_ic':
-      return army + wings
-    case 'store_ground_ic':
-      return land
-    case 'store_air_ic':
-      return air
-    case 'store_total_ic':
-      return land + air
-    default:
-      return missing
-  }
-}
 const components: Dict<string> = { ...ground, ...air, ...combined, ...industry, ...coverage }
 const weekly = (key: string) => key.startsWith('week_')
 const component = (key: string) => key.slice(5, -3)
@@ -97,7 +76,7 @@ export const costGroups = [
   'Потери в IC · накопленные',
   'Производство и потери',
   'Полнота оценки',
-  'В строю и на складах',
+  'Общая стоимость',
 ]
 export function costMetric(key: string) {
   if (assetKey(key))
@@ -113,14 +92,17 @@ export function costMetric(key: string) {
 }
 export function costSource(key: string, front: boolean) {
   if (key === 'assets_unpriced')
-    return 'Количество единиц без доступной цены в частях и на складах. В стоимость они не включены.'
-  if (assetKey(key))
+    return 'Количество единиц без доступной цены в частях, очереди и на складах. В стоимость они не включены.'
+  if (assetKey(key)) {
+    const source =
+      key === 'owned_ground_ic'
+        ? 'Снаряжение в дивизиях, на складах и уже выданное в очередь развёртывания. Потребность и будущие повторы не учитываются.'
+        : 'Все самолёты в крыльях и на складах.'
     return (
-      (key.startsWith('store_')
-        ? 'Положительные остатки на складах без техники в частях.'
-        : 'Фактическое снаряжение дивизий и авиакрыльев по стране происхождения, без складов.') +
+      source +
       ' Оценка на дату сейва по последней известной цене модели на производственной линии, базовой стоимости или аналогам. Для альянса берётся его состав на эту дату.'
     )
+  }
   const k = component(key)
   const period = weekly(key)
     ? 'За 7 игровых суток по датам наблюдений. '
@@ -199,6 +181,7 @@ function reading(key: string, total: Amounts, prior: Amounts) {
 // hundreds of mostly inactive countries and dozens of equipment categories.
 export class CountryLosses {
   keys: string[]
+  readonly missingQueue: boolean
   private assets = new Map<string, Map<number, Inventory>>()
   private days = new Map<string, Map<number, Amounts>>()
   private cache = new Map<string, (number | null)[]>()
@@ -209,10 +192,10 @@ export class CountryLosses {
     data: LossData | undefined,
     plan?: CampPlan,
   ) {
+    this.missingQueue = !!data?.assets && !data.queue
     this.start = lookback(meta.frames)
     this.keys = data ? costFields(data.air, false) : []
-    if (data?.assets)
-      this.keys.push(...Object.keys(holdings).filter((k) => data.stores || !k.startsWith('store_')))
+    if (data?.assets && data.stores) this.keys.push(...Object.keys(holdings))
     if (series.fields.includes('observed_casualties')) this.keys.unshift(weekPeople)
     // Inventories follow their current owner. Unlike debits, they are never
     // carried over from one save to another, even if the previous value was high.
@@ -252,7 +235,8 @@ export class CountryLosses {
     if (!rows) return []
     if (assetKey(key)) {
       const assets = this.assets.get(code)
-      return this.meta.frames.map((f, i) => (rows[i] ? holdingValue(key, assets?.get(f.frame)) : null))
+      const slot = key === 'owned_ground_ic' ? 0 : key === 'owned_air_ic' ? 1 : 2
+      return this.meta.frames.map((f, i) => (rows[i] ? (assets?.get(f.frame)?.[slot] ?? 0) : null))
     }
     const people = this.series.fields.indexOf('observed_casualties'),
       output = this.series.fields.indexOf('est_mil_ic')

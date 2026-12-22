@@ -23,6 +23,8 @@ using Pair = std::pair<int, int>;
 using Tags = std::pair<string, string>;
 constexpr int scale = 100000;
 Names load_tokens(const Path &file);
+using DeploymentStock = map<string, map<int, int64_t>>;
+DeploymentStock deployment_stock(std::string_view bytes);
 string game_date(int hours);
 struct State {
   string owner, controller;
@@ -161,6 +163,7 @@ struct Frame {
   vector<Template> templates;
   map<int, Base> bases;
   vector<Unit> units;
+  DeploymentStock deploying;
   vector<Front> fronts;
   vector<Pocket> pockets;
   map<std::pair<int, string>, FrontTotals> front_totals;

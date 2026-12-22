@@ -88,6 +88,14 @@ string save(int day, bool complete, bool divisions = false) {
               obj(k::energy_production_cost, field(k::resource, str("coal")) +
                                                  field(k::amount, fp(300000)) +
                                                  field(k::need, fp(50000))));
+  auto queued = [&](int64_t amount) {
+    return obj(k::military_deployment_line,
+               field(k::amount, num(8)) +
+                   obj(k::military_deployment, obj(k::equipment, eq(amount))));
+  };
+  country += obj(k::deployment, obj(k::military_deployment_conveyor,
+                                    field(k::amount, num(10)) + queued(225000) +
+                                        queued(400000) + queued(0)));
   if (divisions) {
     auto division = [&](int type) {
       auto id = obj(k::id, field(k::id, num(42)) + field(k::type, num(type)));
@@ -215,6 +223,9 @@ void national_data() {
   check(!parse_save(no_pool, {}).nations.at("A").manpower(),
         "unavailable state pool makes the reserve unknown");
   auto f = parse_save(sample::save(1, false), {});
+  check(f.deploying == DeploymentStock{{"A", {{77, 625000}}}} &&
+            deployment_stock(sample::save(1, false)) == f.deploying,
+        "count issued deployment equipment once across active lines");
   const auto &n = f.nations.at("A");
   check(f.countries.size() == 3 && f.nations.size() == 2,
         "independent active country filtering");
@@ -303,7 +314,10 @@ void national_data() {
     check(sqlite3_step(s) == SQLITE_ROW && sqlite3_column_int(s, 0) == expected,
           q);
   };
-  expect("PRAGMA user_version", 6);
+  expect("PRAGMA user_version", 7);
+  expect("SELECT count(*) FROM deployment_stock WHERE tag='A' AND model=77 AND "
+         "amount_raw=625000",
+         3);
   expect("SELECT count(*) FROM faction_leaders WHERE faction=1 AND tag='B'", 3);
   expect(
       "SELECT count(*) FROM land_combat WHERE battle=6 AND province=2 AND "

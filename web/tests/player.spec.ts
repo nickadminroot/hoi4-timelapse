@@ -70,7 +70,8 @@ test('map and analysis share the same series, calculation, range and comparison 
   const chart = p.getByRole('region', { name: 'График на карте' })
   await expect(chart).toContainText('Военная выработка за всё время · IC')
   await expect(chart.locator('.scale-summary')).toHaveText('180 дн.')
-  await expect(chart.locator('.map-chart-values .num')).toHaveCount(4)
+  await expect(chart.locator('.dash-cell')).toHaveCount(7)
+  await expect(chart.locator('.dash-legend .square')).toHaveCount(4)
   await button(p, 'Графики').click()
   await expect(p.locator('.plot-name')).toContainText('Военная выработка за всё время')
   await button(p, 'На фронте').click()
@@ -142,7 +143,7 @@ test('map chart follows playback independently of the inspector and folds away',
   await p.keyboard.press('f')
   await button(p, 'Показать график на карте').click()
   await expect(chart).toContainText('Военная выработка')
-  await button(p, 'Развернуть · Люди').click()
+  await button(p, 'Развернуть · Личный состав дивизий').click()
   await p.keyboard.press('1')
   await expect(chart).toContainText('Великобритания')
   await expect(chart.locator('.map-chart-values .num')).toHaveCount(1)
@@ -157,6 +158,7 @@ test('charts remember separate scales and a custom period after reload', async (
   await expect(detailScale).toHaveText('180 дн.')
   await mapScale.click()
   await button(p, 'Абсолютный').click()
+  await left.locator('.dash-caption .ctrl').first().click()
   await expect(left.locator('.graph')).toContainText('1936')
   await expect(left.locator('.graph text').first()).toHaveText('0')
   await detailScale.click()
@@ -292,10 +294,11 @@ test('local scope and country reports load, unit route returns to map', async ({
   await expect(p.locator('.co-cards')).toBeVisible()
   await expect(p.locator('.r-scope')).toContainText('На фронте')
   await p.locator('.r-scope .action').click()
-  await expect(p.locator('.co-cards')).toBeVisible()
+  await expect(p.locator('.dash-report .graph')).toHaveCount(7)
   await p.locator('.r-list button').filter({ hasText: 'Германия' }).first().click()
   const tabs = p.locator('.r-tabs button')
-  await expect(tabs).toHaveCount(7)
+  await expect(tabs).toHaveCount(8)
+  await expect(p.locator('.dash-report .graph')).toHaveCount(7)
   for (const tab of ['Авиация', 'Экономика', 'Склады', 'Потери', 'Бои', 'Страна', 'Состав']) {
     await tabs.filter({ hasText: tab }).click()
     await expect(p.locator('.r-body [role=status]')).toHaveCount(0)
@@ -568,7 +571,11 @@ test('customize the headline, ordered rows and graph independently and persist t
   await expect(p.getByLabel('График фронта', { exact: true })).toHaveValue('soft_attack')
   await p.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: (text: string) => { document.body.dataset.plan = text } },
+      value: {
+        writeText: (text: string) => {
+          document.body.dataset.plan = text
+        },
+      },
     })
   })
   await button(p, 'Скопировать настройки сравнения для видео').click()
@@ -603,4 +610,65 @@ test('camp selection groups the opening and the current front without changing t
   await expect(button(p, 'Два лагеря')).toHaveAttribute('aria-pressed', 'true')
   await button(p, 'Игровые альянсы').click()
   await expect(button(p, 'Применить')).toBeEnabled()
+})
+
+test('the seven alliance charts resize, remember a single loss chart and reset separately from the country dossier', async ({
+  page: p,
+}) => {
+  const wall = p.locator('section.chart-wall'),
+    cells = wall.locator('.dash-cell')
+  const expected = [
+    'est_mil_ic',
+    'soldiers',
+    'owned_ground_ic',
+    'owned_air_ic',
+    'observed_casualties',
+    'loss_ground_ic',
+    'loss_air_ic',
+  ]
+  await expect(cells).toHaveCount(7)
+  expect(await cells.evaluateAll((list) => list.map((el) => el.getAttribute('data-field')))).toEqual(expected)
+  const start = await wall.boundingBox()
+  const corner = (await wall.locator('.resize-corner').boundingBox())!
+  const x = corner.x + 7,
+    y = corner.y + 7
+  await p.mouse.move(x, y)
+  await p.mouse.down()
+  await p.mouse.move(x + 170, y - 75, { steps: 6 })
+  await p.mouse.up()
+  const big = (await wall.boundingBox())!
+  expect(big.width).toBeGreaterThan(start!.width + 140)
+  expect(big.height).toBeGreaterThan(start!.height + 60)
+  expect(big.x).toBeCloseTo(start!.x, 0)
+  await wall.getByLabel('Выбрать графики').click()
+  await wall.getByRole('button', { name: 'Потери', exact: true }).click()
+  await expect(cells).toHaveCount(3)
+  await cells.first().locator('.dash-caption .ctrl').click()
+  await expect(cells).toHaveCount(1)
+  await expect(cells).toHaveAttribute('data-field', 'observed_casualties')
+  expect((await cells.boundingBox())!.width).toBeGreaterThan(big.width - 40)
+  await p.reload()
+  await frame(p, 841)
+  await expect(cells).toHaveCount(1)
+  expect((await wall.boundingBox())!.width).toBeCloseTo(big.width, 0)
+  await wall.locator('.resize-corner').dblclick()
+  await wall.getByLabel('Вернуть основные графики').click()
+  await expect(cells).toHaveCount(7)
+  expect((await wall.boundingBox())!.width).toBeCloseTo(start!.width, 0)
+  await p.keyboard.press('Slash')
+  await p.locator('.d-filter input').fill('ENG')
+  await p.keyboard.press('Enter')
+  await expect(p.locator('.dash-board .dash-cell')).toHaveCount(7)
+  await p.locator('.b-reports button').first().click()
+  await expect(p.locator('.dash-report .dash-cell')).toHaveCount(7)
+  await p.setViewportSize({ width: 1230, height: 746 })
+  const matrix = p.locator('.dash-report .dash-matrix')
+  await expect.poll(() => matrix.evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(1)
+  await expect(p.locator('.dash-report .dash-cell').last()).toBeInViewport({ ratio: 0.98 })
+  await p.locator('.dash-report [data-field="owned_air_ic"] .dash-caption button').first().click()
+  await expect(p.locator('.plot-name')).toContainText('Авиация · всего')
+  await p.keyboard.press('1')
+  await expect(p.locator('.chart-single .graph')).toHaveCount(1)
+  await button(p, 'Показать обзор графиков').click()
+  await expect(cells).toHaveCount(7)
 })

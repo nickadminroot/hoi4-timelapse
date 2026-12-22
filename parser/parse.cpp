@@ -190,7 +190,7 @@ struct Decoder {
         });
     });
   }
-  void stock(Unit &u) {
+  void stock(vector<Stock> &items) {
     r.each([&](Token k, Token) {
       if (k.code != key::equipment)
         return;
@@ -201,7 +201,32 @@ struct Decoder {
         if (a.code == key::amount)
           item.amount = b.num();
       });
-      u.stock.push_back(item);
+      items.push_back(item);
+    });
+  }
+  void deployment(const string &tag) {
+    // Each active line holds actual model counts. Neither a conveyor's
+    // repeats nor the line's requested amount represent further equipment.
+    r.each([&](Token conveyor, Token) {
+      if (conveyor.code != key::military_deployment_conveyor)
+        return;
+      r.each([&](Token line, Token) {
+        if (line.code != key::military_deployment_line)
+          return;
+        r.each([&](Token group, Token) {
+          if (group.code != key::military_deployment)
+            return;
+          r.each([&](Token field, Token v) {
+            if (field.code != key::equipment || !v.object())
+              return;
+            vector<Stock> items;
+            stock(items);
+            for (const auto &item : items)
+              if (item.amount > 0)
+                frame.deploying[tag][item.model] += item.amount;
+          });
+        });
+      });
     });
   }
   void personnel(Unit &u) {
@@ -282,7 +307,7 @@ struct Decoder {
         personnel(u);
         break;
       case key::equipment:
-        stock(u);
+        stock(u.stock);
         break;
       case key::count:
         u.capacity = v.num();
@@ -525,6 +550,10 @@ struct Decoder {
         break;
       case key::production:
         production(c.industry, n);
+        break;
+      case key::deployment:
+        if (b.object())
+          deployment(tag);
         break;
       case key::resources:
         resources(c.industry, n);
@@ -775,5 +804,24 @@ struct Decoder {
 } // namespace
 Frame parse_save(View bytes, const Names &names) {
   return Decoder(bytes, names).parse();
+}
+// Backfill pre-v7 indexes directly from archived saves. This path needs
+// neither the original mod files nor a machine-local token dictionary.
+DeploymentStock deployment_stock(View bytes) {
+  const Names names;
+  Decoder d(bytes, names);
+  d.r.each(
+      [&](Token root, Token) {
+        if (root.code != key::countries)
+          return;
+        d.r.each([&](Token tag, Token) {
+          d.r.each([&](Token k, Token v) {
+            if (k.code == key::deployment && v.object())
+              d.deployment(string(tag.str()));
+          });
+        });
+      },
+      true);
+  return std::move(d.frame.deploying);
 }
 } // namespace hoi4

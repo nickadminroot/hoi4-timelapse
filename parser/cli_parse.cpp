@@ -1,8 +1,30 @@
 #include "export.hpp"
 #include <chrono>
 #include <iostream>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 using namespace hoi4;
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[1]) == "--deployment-stock") {
+    // Read one uncompressed save supplied by the replay library. Output
+    // only occupied queues, as tag / model / raw amount, one per line.
+    auto size = std::stoul(argv[2]);
+    if (!size || size > 512u << 20)
+      throw std::runtime_error("Invalid save size");
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+    std::ios::sync_with_stdio(false);
+    string data(size, '\0');
+    if (!std::cin.read(data.data(), size))
+      throw std::runtime_error("Truncated save");
+    for (const auto &[tag, equipment] : deployment_stock(data))
+      for (const auto &[model, amount] : equipment)
+        std::cout << tag << '\t' << model << '\t' << amount << '\n';
+    return 0;
+  }
   if (argc < 2 || string(argv[1]) == "--help") {
     std::cout << "hoi4-parse INPUT --game GAME [--mod MOD ...] [--tokens TSV] "
                  "[--manifest SHA256SUMS]\n  [--land both|continent|landmass] "

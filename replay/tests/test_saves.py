@@ -51,6 +51,13 @@ class TestSaves(unittest.TestCase):
             db.executescript(_SCHEMA.read_text())
         self.saves = Saves(self.source, self.db, self.cache)
 
+    def test_scan_for_legacy_deployment_before_and_after_packing(self):
+        self.solid(self.data)
+        self.assertEqual(list(self.saves.published_frames()), self.data)
+        self.saves.prepare()
+        self.source.unlink()
+        self.assertEqual(list(self.saves.published_frames()), self.data)
+
     def campaign(self, data):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM frames")

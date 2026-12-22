@@ -106,28 +106,27 @@ class Prices:
             return self.supply[tag, family]
         return self.base.get(family)
 
-    def deployed(self, frame):
-        """Snapshot replacement costs. Count only equipment held by units
-        and positive stores, never marketplace listings, debt or line output.
+    def inventory(self, frame, queue):
+        """Replacement cost across units, issued training gear and reserves.
+        Sum before rounding. Transfers must cancel even for fractional items.
         """
-        values = defaultdict(lambda: [0.0] * 5)
+        values = defaultdict(lambda: [0.0] * 3)
 
         def include(tag, model, raw, slot):
             rev = self.models.get(model)
             if rev not in self.designs:
-                values[tag][4] += raw
+                values[tag][2] += raw
                 return
             kind, _, group = self.designs[rev]
-            if slot == 2:
+            if slot is None:
                 if kind.startswith(("convoy_", "ship_hull_", "submarine_")):
                     return
-                if group == "air":
-                    slot = 3
+                slot = 1 if group == "air" else 0
             price = self.price(rev, tag)
             if price:
                 values[tag][slot] += price * raw
             else:
-                values[tag][4] += raw
+                values[tag][2] += raw
 
         for tag, kind, model, qty in self.db.execute(
             """
@@ -138,12 +137,15 @@ class Prices:
             (frame,),
         ):
             include(tag, model, qty, 1 if kind == "W" else 0)
+        for tag, model, qty in queue:
+            if qty > 0:
+                include(tag, model, qty, 0)
         if self.stockpiles:
             for tag, model, qty in self.db.execute(
                 "SELECT tag,model,amount_raw FROM stockpiles WHERE frame=? AND amount_raw>0",
                 (frame,),
             ):
-                include(tag, model, qty, 2)
+                include(tag, model, qty, None)
         return values
 
     def _wings(self, frame):

@@ -570,9 +570,9 @@ export class Snapshot {
     for (const f of data.fronts) {
       for (const code of [f.a, f.b]) {
         for (const k of repo.series.frontKeys || []) {
-          if (costKey(k) || k===weekPeople) {
-            const value = repo.atIndex(code,k,this.i,f.track)
-            if (value!=null) f.totals[code][k] = value
+          if (costKey(k) || k === weekPeople) {
+            const value = repo.atIndex(code, k, this.i, f.track)
+            if (value != null) f.totals[code][k] = value
           }
         }
       }
@@ -741,7 +741,7 @@ export class Replay {
           return []
         }),
         c.camps ? get<CampPlan>(`camps?anchor=${encodeURIComponent(c.camps)}`) : undefined,
-        get<LossData>('replacement?v=2').catch(() => {
+        get<LossData>('replacement?v=3').catch(() => {
           signal.throwIfAborted()
           return undefined
         }),

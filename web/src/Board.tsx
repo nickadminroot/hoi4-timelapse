@@ -165,7 +165,7 @@ function FrontReadout({ p, f, field }: { p: Player; f: Front; field: string }) {
 function LossCurves({ p, track }: { p: Player; track: number }) {
   const keys = curvesFor(!!track),
     scope = p.subject(),
-    palette = paletteKey(p.repo,p.s,p.codes())
+    palette = paletteKey(p.repo, p.s, p.codes())
   const charts = useMemo(() => keys.map((key) => series(p, scope, key)), [p, p.stateID, palette, track])
   const scale = p.scales.detail
   const range = chartWindow(p.repo.clock, charts[0], scale, p.m.clock)
@@ -191,7 +191,7 @@ function LossCurves({ p, track }: { p: Player; track: number }) {
               <button className="num" onClick={open} title={hint}>
                 {rows.map((row) => {
                   const code = row.code,
-                    v = current(p,row)
+                    v = current(p, row)
                   return (
                     <span
                       key={row.key}

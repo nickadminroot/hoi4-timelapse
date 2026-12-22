@@ -15,9 +15,9 @@ def snapshot(path: Path):
     db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     db.execute("PRAGMA mmap_size=2147483648")
     db.execute("PRAGMA query_only=ON")
-    if db.execute("PRAGMA user_version").fetchone()[0] not in (2, 3, 4, 5, 6):
+    if db.execute("PRAGMA user_version").fetchone()[0] not in (2, 3, 4, 5, 6, 7):
         db.close()
-        raise ValueError("Нужна база парсера версии 2–6. Импортируйте архив заново.")
+        raise ValueError("Нужна база парсера версии 2–7. Импортируйте архив заново.")
     return closing(db)
 
 

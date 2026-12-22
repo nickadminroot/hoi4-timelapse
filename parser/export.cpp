@@ -439,6 +439,9 @@ struct Writer {
       db.row("countries", n, tag, c.original, c.cosmetic, c.capital,
              ref(c.faction), c.side(tag), c.fighting, colors.at(tag));
     }
+    for (const auto &[tag, equipment] : f.deploying)
+      for (const auto &[model, amount] : equipment)
+        db.row("deployment_stock", n, tag, model, amount);
     for (auto &w : f.wars)
       db.row("wars", n, w.a, w.b, w.start, w.losses_a, w.losses_b, w.a_started,
              w.unknown_a, w.unknown_b);

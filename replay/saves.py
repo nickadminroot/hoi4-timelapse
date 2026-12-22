@@ -267,6 +267,29 @@ class Saves:
                 raise ValueError("Archive or campaign changed during preparation")
             os.replace(out.name, self._pack)
 
+    def published_frames(self) -> Iterator[bytes]:
+        """Scan an indexed archive once, decoding each group's prefix just once."""
+        frames = _frames(self._database)
+        if self._pack.is_file():
+            with self._pack.open("rb") as src:
+                key = src.read(len(_MAGIC) + 32)
+                src.seek(0)
+                campaign = _Campaign((), frames, key)
+                offsets = _offsets(src, campaign) if key.startswith(_MAGIC) else None
+                if offsets is None:
+                    raise ValueError("Invalid replay pack")
+                for i, frame in enumerate(frames):
+                    if i % _GROUP == 0:
+                        data = _decode(src, offsets, frame)
+                        prefix = _prefix(data)
+                        yield data
+                    else:
+                        yield _decode(src, offsets, frame, prefix)
+        else:
+            with closing(_originals(_sources(self._source))) as originals:
+                for frame, src in zip(frames, originals, strict=True):
+                    yield frame.verify(src.read(frame.size + 1))
+
     def read(self, frame: int, *, published=False) -> bytes:
         """Return verified original bytes. Frame numbers start at one.
 

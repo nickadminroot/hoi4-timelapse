@@ -1,4 +1,4 @@
-PRAGMA user_version = 6;
+PRAGMA user_version = 7;
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE frames(frame INTEGER PRIMARY KEY, source TEXT, sha256 TEXT, bytes INTEGER, game_id TEXT, player TEXT,
  version TEXT, save_version INTEGER, checksum TEXT, hours INTEGER, date TEXT, delta_hours INTEGER, run INTEGER);
@@ -187,6 +187,10 @@ CREATE INDEX nations_timeline ON nations(tag,frame);
 -- and clips negative amounts to zero for inventory display.
 -- Missing model row within an active nation's snapshot means zero of both.
 CREATE TABLE stockpiles(frame INTEGER, tag TEXT, model INTEGER, amount_raw INTEGER, market_raw INTEGER,
+ PRIMARY KEY(frame,tag,model)) WITHOUT ROWID;
+-- Equipment already issued to divisions in the training queue, by model.
+-- Same 1/100000 units as stockpiles. Excludes reserves and fielded units.
+CREATE TABLE deployment_stock(frame INTEGER, tag TEXT, model INTEGER, amount_raw INTEGER,
  PRIMARY KEY(frame,tag,model)) WITHOUT ROWID;
 CREATE VIEW stockpile_equipment AS
  SELECT s.*,s.amount_raw/100000.0 AS amount,s.market_raw/100000.0 AS market_amount,

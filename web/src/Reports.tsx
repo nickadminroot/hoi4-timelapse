@@ -28,7 +28,7 @@ import { Sky } from './Sky'
 import './reports.css'
 
 const tabs: Record<Tab, [string, typeof Warehouse, ComponentType<ReportProps>]> = {
-  overview: ['Обзор', ChartNoAxesCombined, ({code}) => <Dashboard place="report" codes={[code]} />],
+  overview: ['Обзор', ChartNoAxesCombined, ({ code }) => <Dashboard place="report" codes={[code]} />],
   units: ['Состав', Users, Companies],
   sky: ['Авиация', Plane, Sky],
   economy: ['Экономика', Factory, Economy],
@@ -129,7 +129,7 @@ export function Reports() {
     scroll.current?.scrollTo(0, 0)
   }, [tab, code, p.stateID])
   const pick = (k: string) =>
-    p.report(tab === 'bureau' && faction(k) ? 'units' : tab, k, { kind: 'country', code: k })
+    p.report(local || (tab === 'bureau' && faction(k)) ? 'overview' : tab, k, { kind: 'country', code: k })
   const props: ReportProps = {
     repo: r,
     s,

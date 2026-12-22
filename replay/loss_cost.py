@@ -13,13 +13,14 @@ from pathlib import Path
 
 from .clashes import _branches
 from .core import packed, snapshot
+from .deployment import backfill
 from .front_activity import Lines, _reports
 from .postings import DEFAULT_RADIUS
 from .prices import Prices, air_class
 
 SCALE = 100_000
 SLOTS = 30  # supply_system_2 daily ring. The parser exports non-empty slots.
-CACHE = "replacement-v2.gz"
+CACHE = "replacement-v3.gz"
 
 
 def shares(weights):
@@ -215,7 +216,8 @@ def _rounded(values):
     return {k: round(n, 5) for k, n in values.items() if n > 0}
 
 
-def ledger(db, rules, labels, frame_data):
+def ledger(db, rules, labels, frame_data, archived=None):
+    queue_table = bool(db.execute("PRAGMA table_info(deployment_stock)").fetchone())
     gear, supply, gaps = defaultdict(list), defaultdict(list), defaultdict(list)
     _reports(db, gear)
     logged = set(
@@ -244,7 +246,17 @@ def ledger(db, rules, labels, frame_data):
             prices.update(i)
             at = Deployment(frame_data(i), zones, prev)
             prev = at.lines
-            for tag, amounts in prices.deployed(i).items():
+            queue = (
+                db.execute(
+                    "SELECT tag,model,amount_raw FROM deployment_stock WHERE frame=?",
+                    (i,),
+                )
+                if queue_table
+                else archived[i]
+                if archived is not None
+                else ()
+            )
+            for tag, amounts in prices.inventory(i, queue).items():
                 assets.append(
                     (
                         i,
@@ -270,6 +282,7 @@ def ledger(db, rules, labels, frame_data):
     return {
         "assets": assets,
         "stores": stores,
+        "queue": queue_table or archived is not None,
         "countries": countries,
         "fronts": fronts,
         "air": air,
@@ -282,7 +295,7 @@ def _read(path):
         return json.load(stream)
 
 
-def replacement(folder: Path, database: Path):
+def replacement(folder: Path, database: Path, *, progress=None):
     """Cache independently of camp choice and never change imported snapshots."""
     cache = folder / CACHE
     if cache.is_file():
@@ -292,7 +305,18 @@ def replacement(folder: Path, database: Path):
     rules = _read(folder / "rules.gz") if (folder / "rules.gz").is_file() else {}
     labels = _read(folder / "labels.gz")
     with snapshot(database) as db:
-        data = ledger(db, rules, labels, lambda i: _read(folder / "frames" / f"{i}.gz"))
+        legacy = (
+            None
+            if db.execute("PRAGMA table_info(deployment_stock)").fetchone()
+            else backfill(folder, database)
+        )
+
+        def read_frame(i):
+            if progress:
+                progress(i)
+            return _read(folder / "frames" / f"{i}.gz")
+
+        data = ledger(db, rules, labels, read_frame, legacy)
     raw = gzip.compress(packed(data), compresslevel=4)
     try:
         with tempfile.TemporaryDirectory(dir=folder) as temp:

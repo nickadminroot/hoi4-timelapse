@@ -21,6 +21,7 @@ from .atlas import build_atlas
 from .core import ROOT, packed, snapshot, store
 from .identity import identity
 from .localize import localize
+from .loss_cost import replacement
 from .postings import districts, pixel_scale
 from .rules import rules
 from .saves import Saves
@@ -269,6 +270,14 @@ def _build(dest, ident, params, report):
             f"Установлена игра {version}. Версия записи отличается • {info['version']}",
         )
     store(dest / "rules.gz", profile)
+    report("Расчёт потерь и стоимости снаряжения", 0, info["count"])
+    replacement(
+        dest,
+        database,
+        progress=lambda i: report(
+            "Расчёт потерь и стоимости снаряжения", i, info["count"]
+        ),
+    )
     info.update(geometry(params))
     return record(dest, ident, info, src, game, mods, title, land, profile)
 
