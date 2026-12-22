@@ -10,19 +10,20 @@ export function visibleRects(
   w: number,
   h: number,
   dpr: number,
+  margin = 2,
 ): Rect[] | null {
   const result: Rect[] = [],
     scale = cam.scale * dpr,
     wrap = scale * worldWidth
   const width = Math.round(w * dpr),
     height = Math.round(h * dpr)
-  // Cover the cubic filter’s two-texel radius plus one physical pixel of rounding.
+  // Cover the contour support plus one physical pixel of rounding.
   for (const [x, y, a, b] of changed) {
-    const y0 = Math.max(0, Math.floor((y - 2 - cam.y) * scale + (h * dpr) / 2) - 1)
-    const y1 = Math.min(height, Math.ceil((y + b + 2 - cam.y) * scale + (h * dpr) / 2) + 1)
+    const y0 = Math.max(0, Math.floor((y - margin - cam.y) * scale + (h * dpr) / 2) - 1)
+    const y1 = Math.min(height, Math.ceil((y + b + margin - cam.y) * scale + (h * dpr) / 2) + 1)
     if (y1 <= y0) continue
-    const start = (x - 2 - cam.x) * scale + (w * dpr) / 2 - 1,
-      span = (a + 4) * scale + 2
+    const start = (x - margin - cam.x) * scale + (w * dpr) / 2 - 1,
+      span = (a + 2 * margin) * scale + 2
     for (let left = start - Math.ceil((start + span) / wrap - 1) * wrap; left < width; left += wrap) {
       let x0 = Math.max(0, Math.floor(left)),
         x1 = Math.min(width, Math.ceil(left + span)),

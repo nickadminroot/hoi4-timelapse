@@ -310,7 +310,7 @@ function viewport(
     if (m) return m
     const track = !force && p.options.contacts && layer.frontAt(p.m, x, y)
     if (track) return { ...at, w: 0, h: 0, sel: { kind: 'front', track } }
-    const id = hit(base, p.m.t, cam, w, h, x, y)
+    const id = hit(base, cam, w, h, x, y)
     if (r.prov[id]) return { ...at, w: 0, h: 0, sel: { kind: 'province', id } }
   }
   function pointer(e: PointerEvent) {

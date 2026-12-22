@@ -1,13 +1,7 @@
+import { controlNet, provinceAt, wrap } from './contours'
+import { timeline, windows, phaseTime, handover, momentum } from './flow'
 import { Advance, type Rect } from './advance'
-import {
-  clamp,
-  type Camera,
-  type Moment,
-  type Options,
-  type Replay,
-  type Selection,
-  type Snapshot,
-} from './data'
+import { type Camera, type Moment, type Options, type Replay, type Selection, type Snapshot } from './data'
 import { fields, maxima } from './style'
 import { visibleRects } from './damage'
 import fragment from './atlas.frag?raw'
@@ -17,51 +11,6 @@ void main(){
   vec2 uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
   gl_Position=vec4(uv*2.-1.,0,1);
 }`
-// Static hillshade and depth contours are shared by all lenses and all dates.
-export function relief(repo: Replay) {
-  const { w, ids, height: h, rivers: r } = repo.raster,
-    size = ids.length
-  const land = Uint8Array.from({ length: repo.prov.length }, (_, i) => (repo.prov[i]?.[5] ? 1 : 0))
-  const out = new Uint8Array(size * 3)
-  for (let i = 0; i < size; i++) {
-    const j = 3 * i,
-      m = land[ids[i]],
-      b = i >= w ? i - w : i,
-      l = i ? i - 1 : i
-    const edge = m !== land[ids[l]] || m !== land[ids[b]]
-    out[j + 2] = edge
-      ? 0
-      : Math.min(
-          255,
-          i ? out[j - 1] + 8 : 255,
-          i >= w ? out[3 * b + 2] + 8 : 255,
-          i > w ? out[3 * b - 1] + 11 : 255,
-        )
-    let light = 128
-    if (h && m && i > w + 1 && i + w + 2 < size) {
-      const nw = h[i - w - 1] + h[l] + h[b],
-        se = h[i + w + 1] + h[i + 1] + h[i + w]
-      light = clamp(130 + (se - nw) * 3 + (h[i] - 108) * 0.44, 19, 237)
-    }
-    out[j] = light
-    const river = r?.[i] ?? 255
-    out[j + 1] = river <= 12 ? (river > 2 ? 125 + 10 * river : 96) : 0
-  }
-  for (let i = size - 1; i >= 0; i--) {
-    const j = 3 * i + 2,
-      m = land[ids[i]]
-    out[j] =
-      (i + 1 < size && m !== land[ids[i + 1]]) || (i + w < size && m !== land[ids[i + w]])
-        ? 0
-        : Math.min(
-            out[j],
-            i + 1 < size ? out[j + 3] + 8 : 255,
-            i + w < size ? out[j + 3 * w] + 8 : 255,
-            i + w + 1 < size ? out[j + 3 * w + 3] + 11 : 255,
-          )
-  }
-  return out
-}
 function program(gl: WebGL2RenderingContext) {
   const p = gl.createProgram()!
   for (const [type, source] of [
@@ -83,47 +32,27 @@ function program(gl: WebGL2RenderingContext) {
 export function selectionId(s: Selection) {
   return s.kind === 'country' ? s.code : s.kind === 'province' ? s.id : -1
 }
-export const worldX = (x: number, w: number) => ((x % w) + w) % w
-// Match the cubic province coverage in atlas.frag, including the map seam.
-function kernel(x: number) {
-  const y = 1 - x
-  return [0.14 * y ** 3, 0.72 + x * x * (0.74 * x - 1.32), 0.72 + y * y * (0.74 * y - 1.32), 0.14 * x ** 3]
-}
-export function hit(base: Ground, t: number, cam: Camera, w: number, h: number, x: number, y: number) {
-  const r = base.repo.raster,
-    u = worldX(cam.x + (x - w / 2) / cam.scale, r.w) - 0.5,
-    v = cam.y + (y - h / 2) / cam.scale - 0.5
-  if (v < -0.5 || v >= r.h - 0.5) return -1
-  const a = Math.floor(u),
-    b = Math.floor(v),
-    wx = kernel(u - a),
-    wy = kernel(v - b)
-  const sample = (i: number, j: number) => {
-    const index = clamp(b + j, 0, r.h - 1) * r.w + worldX(a + i, r.w)
-    const id = r.ids[index]
-    const owner = base.pal[id * 4 + (t * 255 >= base.movement.pixels[index] ? 2 : 0)] & 65535
-    return { id, owner }
-  }
-  const candidates = [sample(0, 0), sample(1, 0), sample(0, 1), sample(1, 1)].map((cell) => ({
-    ...cell,
-    total: 0,
-    mass: 0,
-  }))
-  for (let j = 0; j < 4; j++)
-    for (let i = 0; i < 4; i++) {
-      const { id, owner } = sample(i - 1, j - 1)
-      for (const c of candidates)
-        if (c.owner === owner) {
-          c.total += wx[i] * wy[j]
-          if (c.id === id) c.mass += wx[i] * wy[j]
-        }
-    }
-  return candidates.sort((a, b) => b.total - a.total || b.mass - a.mass)[0].id
+export const worldX = wrap
+export function hit(base: Ground, cam: Camera, w: number, h: number, x: number, y: number) {
+  return provinceAt(
+    base.repo.raster,
+    base.repo.prov,
+    base.net,
+    cam.x + (x - w / 2) / cam.scale,
+    cam.y + (y - h / 2) / cam.scale,
+  )
 }
 export class Ground {
   gl: WebGL2RenderingContext
   p: WebGLProgram
   readonly movement: Advance
+  readonly net: Uint8Array
+  readonly outer: Uint32Array
+  #before?: Snapshot
+  #after?: Snapshot
+  #intervals = new Map<number, Snapshot>()
+  #previousMotion: Rect[] = []
+  #hours = [1, 1, 1]
   loc: Record<string, WebGLUniformLocation | null> = {}
   textures: WebGLTexture[] = []
   frames: WeakMap<Snapshot, ReturnType<typeof fields>> = new WeakMap()
@@ -159,6 +88,7 @@ export class Ground {
     const rows = (this.rows = Math.ceil(repo.prov.length / 256)),
       n = repo.codes.length
     this.pal = new Uint32Array(256 * rows * 4)
+    this.outer = new Uint32Array(this.pal.length)
     this.war = new Uint8Array(n * n * 2)
     const states = Uint32Array.from({ length: 256 * rows }, (_, i) => repo.prov[i]?.[3] || 0)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
@@ -170,7 +100,6 @@ export class Ground {
       format: number,
       type: number,
       data: ArrayBufferView | null,
-      smooth = false,
     ) => {
       const unit = this.textures.length,
         t = gl.createTexture()!
@@ -178,7 +107,7 @@ export class Ground {
       gl.activeTexture(gl.TEXTURE0 + unit)
       gl.bindTexture(gl.TEXTURE_2D, t)
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
-        gl.texParameteri(gl.TEXTURE_2D, k, smooth ? gl.LINEAR : gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, data)
@@ -194,12 +123,29 @@ export class Ground {
       small ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT,
       ids,
     )
-    tex('ground', w, h, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, relief(repo), true)
+    this.net = controlNet(repo.raster, repo.prov)
+    tex('ground', w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.net)
     tex('states', 256, rows, gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, states)
     tex('palette', 256, rows, gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null)
     tex('change', w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
     tex('enemies', n, n, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, null)
-    for (const k of ['world', 'view', 'show', 't', 'selected', 'dpr', 'heatmap', 'paper'])
+    tex('before', w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
+    tex('after', w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
+    tex('outerPalette', 256, rows, gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null)
+    for (const k of [
+      'before',
+      'change',
+      'after',
+      'phaseTime',
+      'world',
+      'view',
+      'show',
+      't',
+      'selected',
+      'dpr',
+      'heatmap',
+      'paper',
+    ])
       this.loc[k] = gl.getUniformLocation(this.p, k)
     gl.uniform2f(this.loc.world, w, h)
   }
@@ -208,7 +154,7 @@ export class Ground {
     this.gl.deleteProgram(this.p)
   }
   #prepare(m: Moment, o: Options, sel: Selection) {
-    const { left: l, right: r } = m,
+    const [a, l, r, b] = timeline(this.repo, m),
       { gl, repo, pal, war, movement } = this,
       { w } = repo.raster
     const key = [
@@ -221,7 +167,7 @@ export class Ground {
     ].join('/')
     const reset = key !== this.key
     this.#full = reset
-    if (!reset && this.left === l && this.right === r) {
+    if (!reset && this.left === l && this.right === r && this.#before === a && this.#after === b) {
       this.#changed = this.#next
       return
     }
@@ -229,24 +175,47 @@ export class Ground {
       this.key = key
       this.frames = new WeakMap()
     }
-    if (l !== r && (l !== this.left || r !== this.right)) {
-      gl.activeTexture(gl.TEXTURE4)
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, w)
-      for (const [x, y, width, height] of movement.update(l.controller, r.controller)) {
-        gl.texSubImage2D(
-          gl.TEXTURE_2D,
-          0,
-          x,
-          y,
-          width,
-          height,
-          gl.RED,
-          gl.UNSIGNED_BYTE,
-          movement.pixels,
-          y * w + x,
-        )
+    this.#before = a
+    this.#after = b
+    const samples = [a, l, r, b]
+    const peaceful = [l, r, b].map((v) => handover(repo, v))
+    this.#hours = windows(repo.clock, samples)
+    // Rotate textures instead of solving all three geodesic transfers on
+    // every autosave. Values outside transferred provinces are never read.
+    const active = new Set(samples.slice(0, -1).filter((s, k) => s !== samples[k + 1]))
+    const units = [4, 6, 7]
+    for (const [k, uniform] of ['before', 'change', 'after'].entries()) {
+      const from = samples[k],
+        to = samples[k + 1]
+      if (from === to) continue
+      let unit = units.find((u) => this.#intervals.get(u) === from)
+      if (unit === undefined) {
+        unit = units.find((u) => !active.has(this.#intervals.get(u)!))!
+        gl.activeTexture(gl.TEXTURE0 + unit)
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, w)
+        for (const [x, y, width, height] of movement.update(
+          from.controller,
+          to.controller,
+          peaceful[k],
+          momentum(repo, from),
+        )) {
+          gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            x,
+            y,
+            width,
+            height,
+            gl.RED,
+            gl.UNSIGNED_BYTE,
+            movement.pixels,
+            y * w + x,
+          )
+        }
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+        this.#intervals.set(unit, from)
       }
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+      gl.uniform1i(this.loc[uniform], unit)
     }
     const n = repo.codes.length
     const prevWar = war.slice(),
@@ -279,9 +248,35 @@ export class Ground {
       else if (war[j] !== prevWar[j] || war[j + 1] !== prevWar[j + 1]) changes[i] = 1
       if (changes[i]) changed = true
     }
+    for (const [k, s] of [a, b].entries()) {
+      if (!this.frames.has(s)) this.frames.set(s, fields(repo, s, o, sel))
+      const { attrs, shades } = this.frames.get(s)!
+      for (let i = 0, j = k * 2; i < attrs.length; i++, j += 4) {
+        this.outer[j] = attrs[i]
+        this.outer[j + 1] = shades[i]
+        if ((attrs[i] & 65535) !== (pal[j] & 65535)) dirty[i] = moving[i] = 1
+      }
+    }
+    // The spare upper bits in the auxiliary colours describe which of
+    // the three transfers actually have an opposing army on the other side.
+    for (let id = 0, j = 0; id < dirty.length; id++, j += 4) {
+      const p = a.controller[id],
+        q = l.controller[id],
+        u = r.controller[id],
+        v = b.controller[id]
+      const flags =
+        (p !== q && peaceful[0](p, q) ? 1 : 0) |
+        (q !== u && peaceful[1](q, u) ? 2 : 0) |
+        (u !== v && peaceful[2](u, v) ? 4 : 0)
+      this.outer[j + 1] = (this.outer[j + 1] & 0x3fffffff) | ((flags & 3) << 30)
+      this.outer[j + 3] = (this.outer[j + 3] & 0x3fffffff) | ((flags & 4) << 28)
+    }
+    gl.activeTexture(gl.TEXTURE8)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, this.rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, this.outer)
     if (changed) movement.changedBorders(l.controller, changes, n, dirty, moving)
-    this.#changed = movement.affected(dirty)
+    this.#changed = movement.affected(dirty).concat(this.#previousMotion)
     this.#next = movement.affected(moving)
+    this.#previousMotion = this.#next
     this.left = l
     this.right = r
     gl.activeTexture(gl.TEXTURE3)
@@ -312,9 +307,10 @@ export class Ground {
     gl.uniform4f(loc.show, +o.relief, +o.borders, +o.contacts, +o.grid)
     gl.uniform1i(loc.paper, +(o.theme === 'paper'))
     gl.uniform2f(loc.selected, sel.kind === 'province' ? sel.id : -1, hover)
+    gl.uniform3fv(loc.phaseTime, phaseTime(this.#hours, m.t))
     gl.uniform1f(loc.t, m.t)
     gl.uniform1f(loc.dpr, dpr)
-    gl.uniform1f(loc.heatmap, maxima[o.lens] ? 1 : 0)
+    gl.uniform1f(loc.heatmap, maxima[o.lens] || o.lens === 'ownership' || o.lens === 'terrain' ? 1 : 0)
     const key = [
       wt,
       ht,
@@ -333,7 +329,7 @@ export class Ground {
     ].join('/')
     const force = this.#full || key !== this.#lastView
     this.#lastView = key
-    const rects = force ? null : visibleRects(this.#changed, this.repo.raster.w, cam, w, h, dpr)
+    const rects = force ? null : visibleRects(this.#changed, this.repo.raster.w, cam, w, h, dpr, 3)
     if (!rects) {
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       return

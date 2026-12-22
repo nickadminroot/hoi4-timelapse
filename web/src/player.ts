@@ -10,6 +10,7 @@ import {
   garrisonKey,
   locate,
   nearest,
+  neighbourhood,
   request,
   saveParams,
   urlParams,
@@ -206,7 +207,11 @@ export class Player {
     this.sel = readSelection(repo) || defaultSelection(this.m)
     const key = q.get('episode')
     if (key) {
-      const n = repo.meta.events.findIndex((e) => episodeKey(e) === key && present(e, this.i + 1))
+      const n = repo.meta.events.findIndex(
+        (e) =>
+          (episodeKey(e) === key || (e.episode?.type === 'naval' && key === `sea-${e.episode.number}`)) &&
+          present(e, this.i + 1),
+      )
       if (n !== -1) {
         this.page = 'events'
         this.episode = repo.meta.events[n]
@@ -433,7 +438,10 @@ export class Player {
     this.requested = clock
     const r = this.repo,
       m = r.at(clock)
-    if (m) {
+    if (
+      m &&
+      neighbourhood.every((k) => r.meta.frames[m.left.i + k]?.run !== m.left.stamp.run || r.has(m.left.i + k))
+    ) {
       this.#wanted++
       this.#accept(m)
       return
@@ -447,7 +455,7 @@ export class Player {
     const id = ++this.#wanted
     this.waiting = true
     this.emit()
-    void Promise.all([r.fetch(i), r.fetch(i + 1)])
+    void Promise.all([r.fetch(i), r.fetchWindow(i)])
       .then(() => {
         if (this.#alive && id === this.#wanted) {
           const v = r.at(this.requested ?? clock)

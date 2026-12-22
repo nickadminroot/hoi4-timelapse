@@ -1,5 +1,5 @@
 import { episodeLabels } from './episodeLabels'
-import { contacts } from './contacts'
+import { drawRivers } from './rivers'
 import { abbreviated, clamp, empty, equipment, fmt, lerp, mixTotals } from './data'
 import type { Camera, Front, Moment, Occurrence, Options, Point, Replay, Selection, Snapshot } from './data'
 import { color, include, hex, pigment, tint } from './style'
@@ -73,7 +73,6 @@ type Geometry = Point & {
   dx: number
   dy: number
   span: number
-  path: Path2D
   angle: number
   extent: number
   main: Front['edges']
@@ -113,8 +112,7 @@ export function frontCenter(repo: Replay, f: Front) {
   if (geoms.has(f)) return geoms.get(f)!
   const main = longest(repo, f.edges),
     width = repo.raster.w,
-    base = repo.prov[main[0][1]][1],
-    path = new Path2D()
+    base = repo.prov[main[0][1]][1]
   const use = main.length === f.edges.length ? null : new Set(main)
   let xx = 0,
     yy = 0,
@@ -148,10 +146,6 @@ export function frontCenter(repo: Replay, f: Front) {
         x2 = base + delta(verts[i + 2], base, width),
         y1 = verts[i + 1],
         y2 = verts[i + 3]
-      if (border?.length) {
-        path.moveTo(x1, y1)
-        path.lineTo(x2, y2)
-      }
       left = Math.min(left, x1, x2)
       right = Math.max(right, x1, x2)
       top = Math.min(top, y1, y2)
@@ -185,7 +179,7 @@ export function frontCenter(repo: Replay, f: Front) {
   }
   const angle = 0.5 * Math.atan2(2 * (xy / count - x * y), xx / count - x * x - (yy / count - y * y))
   const extent = Math.hypot(Math.max(x - left, right - x), Math.max(y - top, bottom - y))
-  const result = { x, y, dx, dy, span: Math.hypot(maxX - minX, maxY - minY), path, angle, extent, main }
+  const result = { x, y, dx, dy, span: Math.hypot(maxX - minX, maxY - minY), angle, extent, main }
   geoms.set(f, result)
   return result
 }
@@ -531,38 +525,6 @@ export class Overlay {
       }
     }
   }
-  private strokes?: { left: Snapshot; right: Snapshot; lines: ReturnType<typeof contacts> }
-  line(f: Front, selected: boolean, alpha: number, paper = false) {
-    const { ctx: c, cam, repo } = this,
-      g = frontCenter(repo, f),
-      p = this.toScreen(g.x, g.y)
-    if (!this.contains(p.x, p.y, g.extent * cam.scale)) return
-    c.save()
-    c.translate(p.x, p.y)
-    c.scale(cam.scale, cam.scale)
-    c.translate(-g.x, -g.y)
-    c.lineJoin = c.lineCap = 'round'
-    c.globalAlpha = alpha * clamp((3 - cam.scale) / 1.5, 0, 1)
-    if (paper && c.globalAlpha > 0.01) {
-      c.lineWidth = (selected ? 4.2 : 2.2) / cam.scale
-      c.strokeStyle = selected ? '#632c1788' : '#41281d58'
-      c.stroke(g.path)
-      c.lineWidth = (selected ? 2 : 1) / cam.scale
-      c.strokeStyle = selected ? '#ffe49f' : '#fff4d8'
-      c.stroke(g.path)
-    } else if (c.globalAlpha > 0.01) {
-      c.lineWidth = (selected ? 7 : 4.2) / cam.scale
-      c.strokeStyle = selected ? '#ff9f4040' : '#ff914227'
-      c.stroke(g.path)
-      c.lineWidth = (selected ? 2.5 : 1.45) / cam.scale
-      c.strokeStyle = selected ? '#ffdc8d' : '#ffda93'
-      c.stroke(g.path)
-      c.lineWidth = (selected ? 1.25 : 0.75) / cam.scale
-      c.strokeStyle = '#fff3c6'
-      c.stroke(g.path)
-    }
-    c.restore()
-  }
   plaque(m: Mark, caption: string, main: StatLine, detail: StatLine | undefined, selected: boolean) {
     const { x, y, w, h } = m,
       c = this.ctx,
@@ -609,24 +571,12 @@ export class Overlay {
     if (detail) drawLine(this, detail, left + 10 + detail.width / 2, top + h - 15, ink)
   }
   fronts(m: Moment, sel: Selection, o: Options) {
-    if (!o.contacts && !showStrength(o, this.cam.scale)) return
+    if (!showStrength(o, this.cam.scale)) return
     const { repo, cam } = this,
       l = m.left,
       r = m.right,
       paper = o.theme === 'paper'
     const selected = (f: Front) => sel.kind === 'front' && sel.track === f.track
-    // Vector strokes keep subpixel fronts visible on overview maps. At detail
-    // scales the atlas draws the entire stroke on the interpolated contour.
-    if (o.contacts && cam.scale < 3) {
-      if (this.strokes?.left !== l || this.strokes.right !== r)
-        this.strokes = { left: l, right: r, lines: contacts(l.data.fronts, r.data.fronts) }
-      const { fixed, leaving, arriving } = this.strokes.lines
-      // Only the moving pieces hand off to the interpolated contour in WebGL.
-      for (const f of fixed) this.line(f, selected(f), 1, paper)
-      for (const f of leaving) this.line(f, selected(f), (1 - m.t) ** 2, paper)
-      if (m.t) for (const f of arriving) this.line(f, selected(f), m.t ** 2, paper)
-    }
-    if (!showStrength(o, cam.scale)) return
     const rows = [...l.data.fronts, ...r.data.fronts.filter((f) => !l.tracks.has(f.track))]
     const score = (f: Front) => f.length + Number(selected(f)) * 20000
     rows.sort((a, b) => score(b) - score(a))
@@ -1098,6 +1048,7 @@ export class Overlay {
     this.cam = cam
     this.marks = [...pad]
     const s = m.t < 0.5 ? m.left : m.right
+    if (o.relief) drawRivers(c, this.repo, cam, w, h, o.theme === 'paper')
     const annotations = episodeLabels(this, m, o, episode)
     this.fronts(m, sel, o)
     const close = cam.scale >= 3.5 || ['density', 'armor', 'air', 'navy'].includes(o.lens)

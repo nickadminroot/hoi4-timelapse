@@ -5,10 +5,12 @@ precision highp int;
 
 out vec4 outPixel;
 uniform usampler2D provinces; // id per pixel
-uniform sampler2D ground;    // shaded relief, river, coastal distance, state id is separate
+uniform highp sampler2D ground; // elevation, shelf distance, edge hint, interior anchor
 uniform usampler2D palette;  // previous and next [country | side, RGB | flags]
 uniform usampler2D states;
-uniform sampler2D change;
+uniform highp sampler2D before,change,after;
+uniform usampler2D outerPalette;
+uniform vec3 phaseTime;
 uniform sampler2D enemies;
 uniform vec4 view;           // world origin xy, pixels per world unit, physical height
 uniform vec4 show;           // relief, borders, contacts, grid
@@ -21,22 +23,6 @@ uniform bool paper;
 struct Field {uint prov; uint country; uint side; uint flags; vec3 color;};
 ivec2 loc(uint id) {return ivec2(id & 255u,id>>8);}
 vec3 unpackRGB(uint a){return vec3((a>>16)&255u,(a>>8)&255u,a&255u)/255.;}
-Field fetch(ivec2 p) {
-  p.x = (p.x+int(world.x))%int(world.x);
-  p.y = clamp(p.y,0,int(world.y)-1);
-  uint id=texelFetch(provinces,p,0).r;
-  uvec4 pal=texelFetch(palette,loc(id),0);
-  bool moving=((pal.x^pal.z)&65535u)!=0u;
-  float stepT=moving?step(texelFetch(change,p,0).r,t):step(.5,t);
-  uint a=stepT<.5?pal.x:pal.z;
-  uint flags=(stepT<.5?pal.y:pal.w)>>24;
-  vec3 c=unpackRGB(pal.y);
-  if(t>0.) {
-    float tween=moving && heatmap==0.?stepT:t;
-    c=mix(c,unpackRGB(pal.w),tween);
-  }
-  return Field(id,a&65535u,a>>16,flags,c);
-}
 float testFlag(Field a,uint bit){return float((a.flags&bit)!=0u);}
 float distLine(float p){return abs(fract(p+.5)-.5);}
 float lattice(vec2 p,float period) {
@@ -50,134 +36,299 @@ float hostile(Field a,Field b) {
   return mix(z.r,z.g,t);
 }
 float rnd(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
-// Cubic reconstruction of categorical samples. The four weights sum to one,
-// with zero slope at the ends of the support. The centre weight (.72) keeps
-// even a one-texel island above 50% coverage at its centre. See hit() in renderer.ts.
-vec4 kernel(float x) {
-  float y=1.-x;
-  return vec4(.14*y*y*y, .72+x*x*(.74*x-1.32), .72+y*y*(.74*y-1.32), .14*x*x*x);
+// Cardinal cubic basis and derivatives. The surface itself is never sampled
+// as an image: screen width follows the gradient of each level curve.
+vec4 cubic(float t0){
+  float u=1.-t0;
+  return vec4(u*u*u,4.-6.*t0*t0+3.*t0*t0*t0,4.-6.*u*u+3.*u*u*u,t0*t0*t0)/6.;
 }
-vec4 slope(float x) {
-  float y=1.-x;
-  return vec4(-.42*y*y, x*(2.22*x-2.64), y*(2.64-2.22*y), .42*x*x);
+vec4 derivative(float t0){
+  float u=1.-t0;
+  return vec4(-.5*u*u,t0*(1.5*t0-2.),u*(2.-1.5*u),.5*t0*t0);
 }
-// Hardware bilinear interpolation combines each pair of cubic taps.
-vec3 terrain(ivec2 p,vec4 x,vec4 y){
-  vec2 lo=vec2(x.x+x.y,y.x+y.y), hi=1.-lo;
-  vec2 a=(vec2(p)-.5+vec2(x.y,y.y)/lo)/world;
-  vec2 b=(vec2(p)+1.5+vec2(x.w,y.w)/hi)/world;
-  return mix(mix(texture(ground,a).rgb,texture(ground,vec2(b.x,a.y)).rgb,hi.x),
-             mix(texture(ground,vec2(a.x,b.y)).rgb,texture(ground,b).rgb,hi.x),hi.y);
+ivec2 at(ivec2 p){return ivec2((p.x+int(world.x))%int(world.x),clamp(p.y,0,int(world.y)-1));}
+// Combine the cardinal basis with a binomial stencil, also used for picking.
+float knot(vec4 v,int i){
+  return .25*((i<4?v[i]:0.)+(i>0&&i<5?2.*v[i-1]:0.)+(i>1?v[i-2]:0.));
+}
+struct Votes {uvec4 ids;vec4 score;vec4 dx;vec4 dy;uvec4 refs;vec4 best;};
+const uint NONE=0xffffffffu;
+void vote(inout Votes v,uint id,vec3 w,uint ref){
+  if(w.x<=.000001)return;
+  bvec4 found=equal(v.ids,uvec4(id));
+  if(!any(found)){
+    int j=v.ids.x==NONE?0:v.ids.y==NONE?1:v.ids.z==NONE?2:3;
+    if(v.ids[j]!=NONE){
+      // Multi-way junction with a tiny fifth neighbour in the support.
+      j=v.score.x<v.score.y?0:1;
+      if(v.score.z<v.score[j])j=2;
+      if(v.score.w<v.score[j])j=3;
+      if(w.x<=v.score[j])return;
+      v.score[j]=v.dx[j]=v.dy[j]=v.best[j]=0.;
+    }
+    v.ids[j]=id;
+    found=equal(v.ids,uvec4(id));
+  }
+  vec4 mask=vec4(found);
+  v.score+=mask*w.x;v.dx+=mask*w.y;v.dy+=mask*w.z;
+  uvec4 replace=uvec4(greaterThan(mask*w.x,v.best));
+  v.refs=v.refs*(uvec4(1)-replace)+uvec4(ref)*replace;
+  v.best=max(v.best,mask*w.x);
+}
+int winner(Votes v){
+  int j=v.score.x>=v.score.y?0:1;
+  if(v.score.z>v.score[j])j=2;
+  if(v.score.w>v.score[j])j=3;
+  return j;
+}
+float separation(Votes v,int a,int b,float zoom){
+  return (v.score[a]-v.score[b])*zoom/max(.0001,length(vec2(v.dx[a]-v.dx[b],v.dy[a]-v.dy[b])));
+}
+Field field(uint ref){
+  uint id=ref>>2,k=ref&3u;
+  uvec4 pair=(k==0u||k==3u)?texelFetch(outerPalette,loc(id),0):texelFetch(palette,loc(id),0);
+  uint a=k<2u?pair.x:pair.z, shade=k<2u?pair.y:pair.w;
+  return Field(id,a&65535u,a>>16,shade>>24,unpackRGB(shade));
+}
+// A single phase for all interior samples. No independent clocks at
+// province centres. Neighbours on either side of a save affect the same
+// travelling wave, without changing the source controller in the interior.
+float phase(float arrival,float time){
+  return smoothstep(-.56,.56,time-(1.3*arrival-.15));
+}
+void territory(inout Votes v,ivec2 p,uint id,uvec4 pair,vec3 w){
+  uvec4 other=texelFetch(outerPalette,loc(id),0);
+  uvec4 tags=uvec4(other.x,pair.x,pair.z,other.z)&65535u;
+  uint ref=id<<2;
+  if(all(equal(tags,tags.yyyy))){vote(v,tags.y,w,ref+1u);return;}
+  bool transfer=(other.y&0x80000000u)!=0u;
+  if(transfer){
+    // Administrative transfer. Colour fades across the entire region and
+    // never creates a fake beachhead, moving battle or pocket.
+    if(t<.5)vote(v,tags.y,w,ref+1u);
+    else vote(v,tags.z,w,ref+2u);
+    return;
+  }
+  float past=1.,now=0.,future=0.;
+  if(tags.x!=tags.y&&(other.y&0x40000000u)==0u)past=phase(texelFetch(before,p,0).r,phaseTime.x);
+  if(tags.y!=tags.z)now=phase(texelFetch(change,p,0).r,phaseTime.y);
+  if(tags.z!=tags.w&&(other.w&0x40000000u)==0u)future=phase(texelFetch(after,p,0).r,phaseTime.z);
+  float left=(1.-now)*(1.-future);
+  if(past<1.)vote(v,tags.x,w*(1.-past)*left,ref);
+  vote(v,tags.y,w*past*left,ref+1u);
+  if(now>0.)vote(v,tags.z,w*now*(1.-future),ref+2u);
+  if(future>0.)vote(v,tags.w,w*future,ref+3u);
 }
 void main(){
   float zoom=view.z/dpr;
   vec2 pixel=vec2(gl_FragCoord.x,view.w-gl_FragCoord.y);
   vec2 uv=view.xy+pixel/view.z;
   uv.x=mod(uv.x,world.x);
-  vec3 ocean=paper?vec3(.857,.897,.934):vec3(.028,.075,.119);
+  vec3 ocean=paper?vec3(.745,.835,.86):vec3(.028,.075,.119);
   if(uv.y<0.||uv.y>=world.y){outPixel=vec4(ocean*(paper?.93:.54),1.);return;}
   vec2 cell=uv-.5;
-  ivec2 p=ivec2(floor(cell));vec2 q=fract(cell);
-  vec4 wx=kernel(q.x),wy=kernel(q.y);
-  vec3 soil=zoom>1.?terrain(p,wx,wy):texture(ground,uv/world).rgb;
-  Field cells[4];
-  cells[0]=fetch(p);cells[1]=fetch(p+ivec2(1,0));
-  cells[2]=fetch(p+ivec2(0,1));cells[3]=fetch(p+ivec2(1));
-  uvec4 ids=uvec4(cells[0].prov,cells[1].prov,cells[2].prov,cells[3].prov);
-  uvec4 owners=uvec4(cells[0].country,cells[1].country,cells[2].country,cells[3].country);
-  Field center=cells[0];
+  ivec2 p=ivec2(floor(cell)),nearest=ivec2(uv);vec2 q=fract(cell);
+  vec4 wx=cubic(q.x),wy=cubic(q.y),dx=derivative(q.x),dy=derivative(q.y);
+  vec4 info=texelFetch(ground,nearest,0);
+  uint primary=texelFetch(provinces,nearest,0).r;
+  uvec4 colors=texelFetch(palette,loc(primary),0),around=texelFetch(outerPalette,loc(primary),0);
+  bool motion=(((colors.x^colors.z)|(around.x^colors.x)|(around.z^colors.z))&65535u)!=0u;
+  bool edge=info.b>.70||motion;
+  Votes emptyVotes=Votes(uvec4(NONE),vec4(0),vec4(0),vec4(0),uvec4(0),vec4(0));
+  Votes nations=emptyVotes, districts=emptyVotes;
+  vec3 land=vec3(0.);
+  vec4 surface=vec4(0.);
+  // Hydrography is separate from political influence, so changing flags at
+  // a port cannot move the shoreline. Mountains use the elevation spline.
+  for(int j=0;j<4;j++)for(int i=0;i<4;i++){
+    vec2 s=texelFetch(ground,at(p+ivec2(i-1,j-1)),0).rg;
+    surface+=vec4(s.x*255.*vec3(wx[i]*wy[j],dx[i]*wy[j],wx[i]*dy[j]),s.y*wx[i]*wy[j]);
+  }
+  if(edge){
+    // Most support windows cover one or two provinces. Sum the basis once
+    // per province before looking up its palette. Only moving samples need
+    // individual arrival times. Rare four-way corners use the general path.
+    // Reserve the four core samples before considering the outer support.
+    uvec4 candidates=uvec4(primary,NONE,NONE,NONE);
+    for(int c=0;c<4;c++){
+      uint id=texelFetch(provinces,at(p+ivec2(c%2,c/2)),0).r;
+      if(!any(equal(candidates,uvec4(id)))) {
+        if(candidates.y==NONE)candidates.y=id;
+        else if(candidates.z==NONE)candidates.z=id;
+        else candidates.w=id;
+      }
+    }
+    bool anyMotion=motion;
+    for(int j=0;j<6;j++){
+      float sy=knot(wy,j),gy=knot(dy,j);
+      for(int i=0;i<6;i++){
+        float sx=knot(wx,i);
+        ivec2 pos=at(p+ivec2(i-2,j-2));
+        uint id=texelFetch(provinces,pos,0).r;
+        float anchor=texelFetch(ground,pos,0).a;
+        vec3 w=vec3(sx*sy,knot(dx,i)*sy,sx*gy)*(1.+7.*anchor);
+        if(!any(equal(candidates,uvec4(id)))){
+          if(candidates.y==NONE)candidates.y=id;
+          else if(candidates.z==NONE)candidates.z=id;
+          else if(candidates.w==NONE)candidates.w=id;
+          else {
+            uvec4 pal=texelFetch(palette,loc(id),0);
+            bool dry=(pal.y&0x08000000u)!=0u;
+            land+=dry?w:-w;
+            if(dry){
+              uvec4 aux=texelFetch(outerPalette,loc(id),0);
+              if((((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)!=0u)anyMotion=true;
+              else vote(nations,pal.x&65535u,w,(id<<2)+1u);
+            }
+            continue;
+          }
+        }
+        vec4 mask=vec4(equal(candidates,uvec4(id)));
+        districts.score+=mask*w.x;
+        districts.dx+=mask*w.y;
+        districts.dy+=mask*w.z;
+      }
+    }
+    districts.ids=candidates;
+    districts.refs=(candidates<<2u)+1u;
+    for(int i=0;i<4;i++)if(candidates[i]!=NONE){
+      uint id=candidates[i];
+      uvec4 pal=texelFetch(palette,loc(id),0), aux=texelFetch(outerPalette,loc(id),0);
+      vec3 w=vec3(districts.score[i],districts.dx[i],districts.dy[i]);
+      bool dry=(pal.y&0x08000000u)!=0u;
+      land+=dry?w:-w;
+      if(!dry)continue;
+      if((((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)!=0u)anyMotion=true;
+      else vote(nations,pal.x&65535u,w,(id<<2)+1u);
+    }
+    if(anyMotion){
+      for(int j=0;j<6;j++){
+        float sy=knot(wy,j),gy=knot(dy,j);
+        for(int i=0;i<6;i++){
+          ivec2 pos=at(p+ivec2(i-2,j-2));
+          uint id=texelFetch(provinces,pos,0).r;
+          uvec4 pal=texelFetch(palette,loc(id),0), aux=texelFetch(outerPalette,loc(id),0);
+          if((pal.y&0x08000000u)==0u||(((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)==0u)continue;
+          float sx=knot(wx,i);
+          float anchor=texelFetch(ground,pos,0).a;
+          vec3 w=vec3(sx*sy,knot(dx,i)*sy,sx*gy)*(1.+7.*anchor);
+          territory(nations,pos,id,pal,w);
+        }
+      }
+    }
+  }
   float border=0.,coast=0.,line=0.,inner=0.,province=0.,state=0.,halo=0.;
-  // Only boundary cells need the outer ring. Keep controller and province
-  // separate: the moving front may divide a single province between saves.
-  if(any(notEqual(ids,ids.xxxx))||any(notEqual(owners,owners.xxxx))){
-    vec4 dx=slope(q.x),dy=slope(q.y);
-    vec4 mass=vec4(0.),gx=vec4(0.),gy=vec4(0.);
-    vec4 total=vec4(0.),tx=vec4(0.),ty=vec4(0.);
-    for(int j=0;j<4;j++){
-      vec4 row=vec4(0.),derivative=vec4(0.);
-      for(int i=0;i<4;i++){
-        Field sampleCell;
-        if(i>=1&&i<=2&&j>=1&&j<=2) sampleCell=cells[(j-1)*2+i-1];
-        else sampleCell=fetch(p+ivec2(i-1,j-1));
-        vec4 groupMask=vec4(equal(owners,uvec4(sampleCell.country)));
-        total+=groupMask*(wx[i]*wy[j]);
-        tx+=groupMask*(dx[i]*wy[j]);
-        ty+=groupMask*(wx[i]*dy[j]);
-        vec4 mask=vec4(equal(ids,uvec4(sampleCell.prov)))*groupMask;
-        row+=mask*wx[i];derivative+=mask*dx[i];
-      }
-      mass+=row*wy[j];gx+=derivative*wy[j];gy+=row*dy[j];
+  float sw=max(zoom,.5);
+  // Integrate the two fills over a physical pixel at the curve. Do not
+  // widen the outline or blur either region when zooming out.
+  float coverage=1., neighbourWeight=0.;
+  vec3 neighbourColor=vec3(0.);
+  bool wet=edge?land.x<0.:(colors.y&0x08000000u)==0u;
+  int best=0;
+  if(edge){
+    float shore=abs(land.x)/max(.0001,length(land.yz));
+    coast=1.-smoothstep(.03,1.13,shore*sw);
+    coverage=smoothstep(-.67,.67,shore*view.z);
+    float score=-1.;
+    for(int i=0;i<4;i++)if(districts.ids[i]!=NONE&&districts.score[i]>score){
+      bool water=testFlag(field(districts.refs[i]),8u)<.5;
+      if(water==wet){best=i;score=districts.score[i];primary=districts.ids[i];}
     }
-    int best=0;
-    // Resolve the outer contour first. Internal subdivisions must not
-    // pull the coast or front inward where two friendly provinces meet.
-    for(int i=1;i<4;i++){
-      if(total[i]>total[best] || (total[i]==total[best] && mass[i]>mass[best])) best=i;
+    colors=texelFetch(palette,loc(primary),0);
+  }
+  Field center=field((primary<<2)+(t<.5?1u:2u));
+  bool geographic=heatmap>.5;
+  bool exact=true;
+  if(edge&&!wet){
+    int leader=winner(nations);
+    Field controller=field(nations.refs[leader]);
+    // The winning country controls both the fill and the outline. A
+    // reference can also point to the *same province* in an outer save.
+    // Reading its current palette in that case cuts squares into the front.
+    if(!geographic){
+      exact=controller.country==center.country;
+      if(!exact)center=controller;
     }
-    center=cells[best];
-    float sw=max(zoom,.65);
     for(int i=0;i<4;i++){
-      Field other=cells[i];
-      if(other.prov==center.prov&&other.country==center.country) continue;
-      // Divide the difference in coverage by its analytic gradient to get
-      // screen distance, keeping stroke width constant through bends and joins.
-      bool outer=center.country!=other.country;
-      vec4 mx=outer?tx:gx,my=outer?ty:gy,coverage=outer?total:mass;
-      vec2 grad=vec2(mx[best]-mx[i],my[best]-my[i]);
-      float d=(coverage[best]-coverage[i])*sw/max(.35,length(grad));
-      float weight=smoothstep(0.,.085,coverage[i]);
-      if(testFlag(center,8u)!=testFlag(other,8u)){
-        coast=max(coast,weight*(1.-smoothstep(.05,1.16,d)));
-        continue;
-      }
-      if(testFlag(center,8u)<.5)continue;
-      if(center.side!=other.side) border=max(border,weight*(1.-smoothstep(.08,1.18,d)));
-      if(center.country!=other.country){
+      if(i!=leader&&nations.score[i]>.0001){
+        Field other=field(nations.refs[i]);
+        float d=separation(nations,leader,i,sw);
+        float weight=smoothstep(0.,.045,nations.score[i]);
+        float blend=(1.-smoothstep(-.67,.67,d*view.z/sw))*weight;
+        if(blend>neighbourWeight){neighbourWeight=blend;neighbourColor=other.color;}
+        if(controller.side!=other.side)border=max(border,weight*(1.-smoothstep(.08,1.18,d)));
         inner=max(inner,weight*(1.-smoothstep(.02,.82,d)));
         if(show.z>.5){
-          float power=weight*hostile(center,other);
-          float emphasis=testFlag(center,32u)*testFlag(other,32u);
+          float power=weight*hostile(controller,other);
+          float emphasis=testFlag(controller,32u)*testFlag(other,32u);
           line=max(line,power*(1.-smoothstep(.48,1.55,d-emphasis*.42)));
           halo=max(halo,power*(1.-smoothstep(.6,2.8,d))*(.28+.24*emphasis));
         }
       }
-      if(show.y>.5&&center.prov!=other.prov){
-        province=max(province,weight*(1.-smoothstep(.25,1.4,d))*smoothstep(2.,5.5,zoom));
-        if(texelFetch(states,loc(center.prov),0).r!=texelFetch(states,loc(other.prov),0).r)
-          state=max(state,weight*(1.-smoothstep(.38,1.53,d))*smoothstep(.48,1.62,zoom));
+      if(show.y>.5&&i!=best&&districts.score[i]>.001&&testFlag(field(districts.refs[i]),8u)>.5){
+        float d=separation(districts,best,i,sw);
+        province=max(province,(1.-smoothstep(.2,1.12,d))*smoothstep(2.,5.5,zoom));
+        if(texelFetch(states,loc(primary),0).r!=texelFetch(states,loc(districts.ids[i]),0).r)
+          state=max(state,(1.-smoothstep(.31,1.34,d))*smoothstep(.48,1.62,zoom));
       }
     }
   }
-  uint id=center.prov;
-  bool wet=testFlag(center,8u)<.5;
-  vec3 tone=center.color;
-  float dist=soil.b*32.;
+  uint id=primary;
+  bool peaceful=(texelFetch(outerPalette,loc(primary),0).y&0x80000000u)!=0u;
+  bool fixedTag=((colors.x^colors.z)&65535u)==0u;
+  vec3 tone=geographic||(exact&&(fixedTag||peaceful))?
+    mix(unpackRGB(colors.y),unpackRGB(colors.w),peaceful?smoothstep(0.,1.,t):t):center.color;
+  if(!geographic&&!peaceful&&!wet)tone=mix(tone,neighbourColor,neighbourWeight);
+  float dist=surface.w*32.;
+  vec2 grad=surface.yz;
+  float slope=length(grad);
+  float hill=clamp((surface.x-108.)*.002+dot(grad,vec2(.058,.066))/sqrt(1.+.022*slope*slope),-.43,.41);
+  // Keep every second or fourth contour as a major curve. Fade the minor
+  // ones out on steep faces when their separation approaches the stroke width.
+  float spacing=zoom/max(.0001,slope);
+  float minor=distLine((surface.x-1.5)/6.)*6.*spacing;
+  float major=distLine((surface.x-1.5)/24.)*24.*spacing;
+  float ridge=max((1.-smoothstep(.12,.94,minor))*smoothstep(4.,10.,6.*spacing)*.61,
+                  (1.-smoothstep(.18,1.12,major))*smoothstep(3.,8.,24.*spacing));
+  ridge*=smoothstep(.34,1.5,slope)*smoothstep(1.15,3.8,zoom)*smoothstep(1.,4.,dist);
   vec3 outColor;
   float detail=show.x;
   float grid=show.w*lattice(uv,pow(2.,floor(log2(152./zoom))));
   if(paper){
     vec3 ink=vec3(.14,.155,.15);
-    float shelf=exp(-dist*.21);
-    vec3 sea=ocean+vec3(.044,.035,.026)*shelf;
+    float shelf=exp(-dist*.25);
+    vec3 sea=ocean+vec3(.093,.073,.054)*shelf;
     if(testFlag(center,16u)>.5)sea=mix(sea,center.color,.76);
     outColor=sea;
     if(!wet){
       // Cool shadow on the slopes, warm paper visible at the crests.
-      float hill=(soil.r-.50)*detail;
-      outColor=tone+vec3(.31,.30,.28)*hill;
-      outColor+=vec3(.010,.010,.017)*smoothstep(.21,.58,uv.y/world.y);
-      outColor-=vec3(.064,.057,.044)*shelf;
-      float river=soil.g*detail*mix(.30,.52,smoothstep(1.,5.,zoom));
-      river*=mix(1.,smoothstep(.20,.64,soil.g),smoothstep(1.,5.,zoom));
-      outColor=mix(outColor,vec3(.105,.145,.163),river);
+      float light=dot(grad,vec2(.37,.48))*inversesqrt(10.+dot(grad,grad));
+      float altitude=smoothstep(105.,195.,surface.x);
+      // At close range relief follows the same height bands as the
+      // contour lines. Preserve relief on distant, compressed mountain ranges.
+      float local=smoothstep(3.,10.,zoom);
+      float level=(surface.x-1.5)/6.;
+      float hypsometry=(floor(level-.5)+smoothstep(-.55,.55,(fract(level-.5)-.5)*6.*spacing))/20.;
+      float reliefInk=(.062*altitude+.16*light)*smoothstep(.4,3.3,dist);
+      reliefInk=mix(reliefInk,(.052*light+.19*(hypsometry-.88))*smoothstep(.4,3.3,dist),local*.78);
+      // Reserve highlights on pale neutral paper, even at high elevations.
+      vec3 bright=min(vec3(1.),(1.-tone)*4.2);
+      outColor=tone+detail*(bright*max(0.,reliefInk)*vec3(1.,.97,.87)
+        +min(reliefInk,0.)*vec3(1.12,1.,.78)-ridge*vec3(.086,.077,.062));
+      outColor-=vec3(.032,.026,.018)*shelf;
       outColor*=1.-.18*testFlag(center,1u)*step(3.,mod((pixel.x-pixel.y)/dpr,9.));
       outColor*=1.-.095*testFlag(center,2u);
       outColor=mix(outColor,vec3(1.,.83,.43),testFlag(center,4u)*.27);
       outColor=mix(outColor,ink,max(max(province*.17,state*.12),inner*.30));
-      outColor=mix(outColor,vec3(.41,.19,.14),border*.49);
+      outColor=mix(outColor,vec3(.27,.16,.11),border*.54);
+    }
+    if(coverage<1.) {
+      vec3 adjacent=sea;
+      if(wet&&nations.score.x>0.)adjacent=field(nations.refs[winner(nations)]).color;
+      outColor=mix(adjacent,outColor,coverage);
     }
     outColor=mix(outColor,ink,grid*.12);
-    outColor=mix(outColor,vec3(.13,.18,.23),coast*.37);
+    outColor=mix(outColor,vec3(.13,.24,.28),coast*.59);
     if(float(id)==selected.x)outColor=mix(outColor,vec3(1.,.76,.28),.62+province*.34);
     if(float(id)==selected.y)outColor=mix(outColor,vec3(1.,.82,.5),.24);
     outColor=mix(outColor,ink,halo);
@@ -187,17 +338,15 @@ void main(){
   }
   if(wet){
     float glow=exp(-dist*.18);
-    float steps=1.-smoothstep(.05,.5,distLine(sqrt(dist+1.)*1.05));
-    outColor=ocean+vec3(.021,.19,.25)*glow+vec3(.017,.064,.082)*steps*exp(-dist*.064)*detail;
+    float steps=1.-smoothstep(.06,.45,distLine(sqrt(dist+1.)*.76));
+    outColor=ocean+vec3(.021,.19,.25)*glow+vec3(.012,.043,.062)*steps*exp(-dist*.064)*detail;
     outColor+=vec3(.072,.142,.17)*grid;
     if(testFlag(center,16u)>.5)outColor=mix(outColor,tone,.64);
   }else{
-    float hill=(soil.r-.5)*detail;
+    hill=(hill-.23*ridge)*detail;
     float strength=clamp(.457+hill*.54+.19*exp(-dist*.19)+.21*heatmap,.17,.95);
     outColor=vec3(.027,.046,.078)+tone*strength;
     outColor+=vec3(.051,.066,.084)*clamp(hill*2.,0.,1.);
-    float river=detail*soil.g*smoothstep(.66,3.6,zoom);
-    outColor=mix(outColor,vec3(.18,.54,.69),river*.57);
     outColor+=vec3(.027)*grid;
     outColor+=vec3(.07)*step(3.,mod((pixel.x-pixel.y)/dpr,9.))*testFlag(center,1u);
     outColor*=1.-.23*testFlag(center,2u);
@@ -205,6 +354,11 @@ void main(){
     outColor*=1.-max(max(province*.31,state*.25),inner*.38);
     outColor+=tone*state*.085;
     outColor=mix(outColor,mix(tone,vec3(1.),.24),border*.83);
+  }
+  if(coverage<1.) {
+    vec3 adjacent=ocean+vec3(.021,.19,.25);
+    if(wet&&nations.score.x>0.)adjacent=vec3(.027,.046,.078)+field(nations.refs[winner(nations)]).color*.647;
+    outColor=mix(adjacent,outColor,coverage);
   }
   outColor+=vec3(.23,.4,.46)*coast*.84;
   if(float(id)==selected.x)outColor=outColor*1.08+vec3(.09,.12,.15)+province*.3;

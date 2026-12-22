@@ -1,5 +1,7 @@
 // Units and times always come from one published, immutable campaign.
 // IDs on the wire and in links start at 1, offsets in series start at 0.
+// Three overlapping transfers, each with two earlier and two later intervals.
+export const neighbourhood = [-3, -2, -1, 1, 2, 3, 4] as const
 export type Dict<T> = Record<string, T>
 export type Layer = { layer: number; name: string; version: string; replace_path: string[] }
 export type Profile = { game: string; mods: string[]; land: string }
@@ -626,7 +628,7 @@ export class Replay {
       if (!res.ok) throw Error('Не удалось прочитать карту')
       return parseRaster(await res.arrayBuffer())
     }
-    return new Replay(
+    const replay = new Replay(
       c,
       ...(await Promise.all([
         // Older imports can acquire new journal entries without changing the save data.
@@ -638,6 +640,17 @@ export class Replay {
         get<Flags>('flags'),
         get<Frame>(`frame/${frameAt(c)}`),
       ])),
+    )
+    await replay.fetchWindow(frameAt(c) - 1)
+    return replay
+  }
+  async fetchWindow(i: number) {
+    // An unavailable neighbour must not make the source save inaccessible.
+    const run = this.meta.frames[i]?.run
+    await Promise.all(
+      neighbourhood.map((k) =>
+        this.meta.frames[i + k]?.run === run ? this.fetch(i + k).catch(() => {}) : undefined,
+      ),
     )
   }
   has(i: number) {
@@ -665,7 +678,7 @@ export class Replay {
   }
   lookAhead(i: number, speed: number) {
     if (this.#pending.size >= 4) return
-    const n = clamp(Math.ceil(speed / 24), 2, 16)
+    const n = clamp(Math.ceil(speed / 24), 6, 16)
     for (let j = i + 1; j <= i + n && this.#pending.size < 4; j++)
       if (!this.#pending.has(j)) void this.fetch(j).catch(() => {})
   }

@@ -65,7 +65,8 @@ export function lastFrame(e: Occurrence) {
 export function episodeKey(e: Occurrence) {
   const ep = e.episode
   if (!ep) return ''
-  return ep.type === 'naval' ? `sea-${ep.number}` : `ring-${e.frame}-${e.province}`
+  // Battle IDs get reused across sea zones and runs, sometimes on the same day.
+  return ep.type === 'naval' ? `sea-${ep.number}-${e.province}-${e.frame}` : `ring-${e.frame}-${e.province}`
 }
 export function site(e: Occurrence, frame: number) {
   return e.episode?.samples.findLast((s) => s.frame <= frame)?.province ?? e.province!

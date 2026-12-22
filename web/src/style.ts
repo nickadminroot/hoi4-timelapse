@@ -125,12 +125,18 @@ const countries: Dict<number> = {
   JAP: 0xab6672,
   FIN: 0x80a5a7,
 }
-const ivory = 0xf2efdc
+const ivory = 0xf2ebd5
 export function pigment(repo: Replay, code: string) {
   const f = repo.meta.factions[code]
   if (f) {
     if (pigments[f.name]) return pigments[f.name]
     if (f.name.includes('сопроцветания')) return pigments.faction_template_co_prosperity_sphere
+    // A renamed faction can retain the source colour of its template. Only
+    // inherit the print palette when this campaign gives an unambiguous match.
+    const matches = Object.values(repo.meta.factions).filter(
+      (other) => other.color === f.color && pigments[other.name] !== undefined,
+    )
+    if (f.color && matches.length === 1) return pigments[matches[0].name]
   } else if (countries[code]) return countries[code]
   const original = f?.color || repo.atlas.colors[code] || value(color(repo, code))
   const [r, g, b] = rgb(original),
@@ -263,11 +269,6 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
     else if (lens === 'occupation' && ctrl && own && ctrl !== own) {
       bits |= 1
       c = paper ? pigment(repo, tag) : value(color(repo, tag))
-    }
-    if (paper && !limit && lens !== 'terrain' && o.relief) {
-      if (terrain === 'forest' || terrain === 'jungle') c = tint(c, 0x355333, 0.044)
-      else if (terrain === 'desert') c = tint(c, 0xffe9b8, 0.14)
-      else if (terrain === 'urban') c = tint(c, 0x42362e, 0.15)
     }
     if (block) bits |= 2
     if (idx && (tag === idx || s.data.nations[tag]?.[0] === idx)) bits |= 4

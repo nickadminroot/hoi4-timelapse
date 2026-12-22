@@ -1,3 +1,5 @@
+import { arrivalCurve, arrival, type momentum } from './flow'
+type Momentum = ReturnType<typeof momentum>
 export type Rect = [x: number, y: number, width: number, height: number]
 
 type Run = {
@@ -176,11 +178,11 @@ export class Advance {
   }
 
   /**
-   * A diplomatic change only affects hostile edges. A shader footprint is
-   * 2×2 texels, including diagonals and the wrap at the date line. For two
+   * A diplomatic change only affects hostile edges. Include diagonal
+   * neighbours and the wrap at the date line. For two
    * neighboring row spans the rightmost of the two starts touches the other
    * span at x or x−1. Visiting both neighboring rows captures both orders.
-   * Already moving provinces (and their one-texel margins) invalidate the
+   * Already moving provinces (and their contour margins) invalidate the
    * entire transition independently of this pass.
    */
   changedBorders(
@@ -219,13 +221,18 @@ export class Advance {
   /** Supply controller codes by province ID, zero for all water in both
    * snapshots. Only upload the returned rectangles. Unchanged pixels are
    * unspecified, including inside a rectangle enclosing a lake or island. */
-  update(from: Uint32Array, to: Uint32Array): Rect[] {
+  update(
+    from: Uint32Array,
+    to: Uint32Array,
+    skip?: (a: number, b: number) => boolean,
+    tempo?: Momentum,
+  ): Rect[] {
     const pairs = new Map<string, number[]>()
     for (let i = 0; i < this.provinces.length; i++) {
       const id = this.provinces[i]
       const a = from[id],
         b = to[id]
-      if (a === b || !a || !b) continue
+      if (a === b || !a || !b || skip?.(a, b)) continue
       const spans = this.spans[i]
       const key = `${a}/${b}`
       let runs = pairs.get(key)
@@ -244,12 +251,12 @@ export class Advance {
         if (last && last.end === start && start % this.w !== 0) last.end = end
         else runs.push({ start, end, parent: 0, offset: 0 })
       }
-      for (const group of components(runs, this.w)) this.solve(group, from, to, rects)
+      for (const group of components(runs, this.w)) this.solve(group, from, to, rects, tempo)
     }
     return rects
   }
 
-  private solve(runs: Run[], from: Uint32Array, to: Uint32Array, rects: Rect[]) {
+  private solve(runs: Run[], from: Uint32Array, to: Uint32Array, rects: Rect[], tempo?: Momentum) {
     const { w, ids, pixels } = this
     const id = ids[runs[0].start]
     const a = from[id],
@@ -341,6 +348,7 @@ export class Advance {
       }
       depth += HALF
     }
+    const curve = tempo && arrivalCurve(...tempo(a, b, left, top, width, height))
     // The ratio d_old / (d_old + d_new) follows the local thickness of
     // the front, so a narrow tip can advance alongside a deep breakthrough.
     for (const r of runs) {
@@ -348,7 +356,11 @@ export class Advance {
       for (let p = r.start; p < r.end; p++, i++) {
         const d = hasStart ? start[i] : depth - end[i]
         const total = depth || d + end[i]
-        pixels[p] = Math.max(1, Math.min(254, Math.round((255 * d) / total)))
+        // Reserve 15% on either end for continuous pushes over two joins.
+        // The raw solver remains usable independently of the cinematic clock.
+        const f = d / total
+        const time = curve ? (arrival(curve, f, p % w, Math.floor(p / w), w, total / 10) + 0.15) / 1.3 : f
+        pixels[p] = Math.max(1, Math.min(254, Math.round(255 * time)))
       }
     }
   }
