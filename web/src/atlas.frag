@@ -12,6 +12,7 @@ uniform highp sampler2D before,change,after;
 uniform usampler2D outerPalette;
 uniform vec3 phaseTime, hours;
 uniform sampler2D enemies, fighting;
+uniform highp sampler2D footprint;
 uniform vec4 view;           // world origin xy, pixels per world unit, physical height
 uniform vec4 show;           // relief, borders, contacts, grid
 uniform vec2 world;
@@ -135,7 +136,24 @@ void main(){
   uint primary=texelFetch(provinces,nearest,0).r;
   uvec4 colors=texelFetch(palette,loc(primary),0),around=texelFetch(outerPalette,loc(primary),0);
   bool motion=(((colors.x^colors.z)|(around.x^colors.x)|(around.z^colors.z))&65535u)!=0u;
-  bool edge=info.b>.70||motion;
+  // Inverse displacement with compact support. The radius is bounded by
+  // both banks and any third province. The maximum slope of .48*(1-r²)²
+  // is below one: the curve cannot fold over or leave an island behind.
+  vec2 shift=vec2(0.),axis=vec2(0.),shear=vec2(0.);
+  vec2 attacks=(show.z>.5&&heatmap<.5)?texelFetch(fighting,loc(primary),0).gb:vec2(0.);
+  float push=attacks.x-attacks.y;
+  if(push!=0.){
+    vec4 area=texelFetch(footprint,loc(primary),0);
+    vec2 offset=uv-area.xy;
+    offset.x-=world.x*round(offset.x/world.x);
+    axis=area.zw;
+    float r2=max(.001,dot(axis,axis));
+    float f=max(0.,1.-dot(offset,offset)/r2);
+    shift=.48*push*f*f*axis;
+    shear=1.92*push*f*offset/r2;
+  }
+  bool bent=any(notEqual(shift,vec2(0.)));
+  bool edge=info.b>.70||motion||bent;
   Votes emptyVotes=Votes(uvec4(NONE),vec4(0),vec4(0),vec4(0),uvec4(0),vec4(0));
   Votes nations=emptyVotes, districts=emptyVotes;
   vec3 land=vec3(0.);
@@ -164,7 +182,7 @@ void main(){
         else candidates.w=id;
       }
     }
-    bool anyMotion=motion;
+    bool anyMotion=motion||bent;
     for(int j=0;j<6;j++){
       float sy=knot(wy,j),gy=knot(dy,j);
       for(int i=0;i<6;i++){
@@ -184,7 +202,7 @@ void main(){
             if(dry){
               uvec4 aux=texelFetch(outerPalette,loc(id),0);
               if((((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)!=0u)anyMotion=true;
-              else vote(nations,pal.x&65535u,w,(id<<2)+1u);
+              else if(!bent)vote(nations,pal.x&65535u,w,(id<<2)+1u);
             }
             continue;
           }
@@ -213,20 +231,32 @@ void main(){
         flowing+=w.x*(moving?1.:max(moved?1.-smoothstep(0.,.55,t):0.,pending?smoothstep(.45,1.,t):0.));
       }
       if((((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)!=0u)anyMotion=true;
-      else vote(nations,pal.x&65535u,w,(id<<2)+1u);
+      else if(!bent)vote(nations,pal.x&65535u,w,(id<<2)+1u);
     }
     if(anyMotion){
+      // Resample only the political field. Rivers, the coastline, province
+      // borders, relief and picking retain their geographic coordinates.
+      if(bent){
+        cell-=shift;
+        p=ivec2(floor(cell));q=fract(cell);
+        wx=cubic(q.x);wy=cubic(q.y);dx=derivative(q.x);dy=derivative(q.y);
+      }
       for(int j=0;j<6;j++){
         float sy=knot(wy,j),gy=knot(dy,j);
         for(int i=0;i<6;i++){
           ivec2 pos=at(p+ivec2(i-2,j-2));
           uint id=texelFetch(provinces,pos,0).r;
           uvec4 pal=texelFetch(palette,loc(id),0), aux=texelFetch(outerPalette,loc(id),0);
-          if((pal.y&0x08000000u)==0u||(((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)==0u)continue;
+          if((pal.y&0x08000000u)==0u)continue;
+          bool fixedCell=(((pal.x^pal.z)|(aux.x^pal.x)|(aux.z^pal.z))&65535u)==0u;
+          if(!bent&&fixedCell)continue;
           float sx=knot(wx,i);
           float anchor=step(.99,texelFetch(ground,pos,0).a);
           vec3 w=vec3(sx*sy,knot(dx,i)*sy,sx*gy)*(1.+7.*anchor);
-          territory(nations,loss,pos,id,pal,w);
+          // Apply the chain rule so the outline keeps its screen width.
+          w.yz+=shear*dot(w.yz,axis);
+          if(fixedCell)vote(nations,pal.x&65535u,w,(id<<2)+1u);
+          else territory(nations,loss,pos,id,pal,w);
         }
       }
     }
@@ -282,8 +312,7 @@ void main(){
         inner=max(inner,weight*(1.-smoothstep(.02,.82,d)));
         if(show.z>.5){
           float power=weight*hostile(controller,other);
-          // A timed combat report lights only the engaged segment, including
-          // on a stationary front. It never changes the controller vote.
+          // A combat report follows the same contour as the two fills.
           float fire=power*smoothstep(0.,.7,pressure)*(1.-smoothstep(.65,1.8,d/sw));
           wash=max(wash,.68*fire*(1.-smoothstep(.05,.75,flowing)));
           float emphasis=testFlag(controller,32u)*testFlag(other,32u);

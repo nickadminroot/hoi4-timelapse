@@ -28,7 +28,7 @@ export function captures(repo: Replay, from: Snapshot, to: Snapshot, ids = citie
 // Three previous saves are guaranteed to be loaded even after a seek.
 // When saves are unusually close, fit the fade into this known window.
 export function recentCaptures(repo: Replay, m: Moment, filter: string) {
-  const changes: { id: number; label: string; age: number; left: number }[] = []
+  const changes: { id: number; tag: string; age: number; left: number }[] = []
   const seen = new Set<number>()
   for (let i = m.left.i; i > 0 && i > m.left.i - 3; i--) {
     const age = (m.clock - repo.clock[i]) / eventHours
@@ -44,7 +44,7 @@ export function recentCaptures(repo: Replay, m: Moment, filter: string) {
         from = repo.codes[a.controller[id]]
       if (filter && ![tag, from, b.data.nations[tag]?.[0], a.data.nations[from]?.[0]].includes(filter))
         continue
-      changes.push({ id, label: `${repo.city(id)} → ${repo.name(tag, b)}`, age, left: hold - age })
+      changes.push({ id, tag, age, left: hold - age })
     }
   }
   return changes

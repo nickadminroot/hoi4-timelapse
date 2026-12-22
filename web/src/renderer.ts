@@ -2,6 +2,7 @@ import { controlNet, provinceAt, wrap } from './contours'
 import { timeline, windows, phaseTime, handover, momentum, activeReports, battleLight } from './flow'
 import { Advance, type Rect } from './advance'
 import { type Camera, type Moment, type Options, type Replay, type Selection, type Snapshot } from './data'
+import { excursion, pressureSites } from './frontPressure'
 import { fields, maxima } from './style'
 import { visibleRects } from './damage'
 import fragment from './atlas.frag?raw'
@@ -52,6 +53,8 @@ export class Ground {
   #after?: Snapshot
   #intervals = new Map<number, Snapshot>()
   #reports: [number, number][] = []
+  #fights: ReturnType<typeof pressureSites> = []
+  #shapes: Float32Array
   #light: Uint8Array
   #lit = false
   #previousMotion: Rect[] = []
@@ -93,7 +96,8 @@ export class Ground {
     this.pal = new Uint32Array(256 * rows * 4)
     this.outer = new Uint32Array(this.pal.length)
     this.war = new Uint8Array(n * n * 2)
-    this.#light = new Uint8Array(rows * 256)
+    this.#shapes = new Float32Array(this.pal.length)
+    this.#light = new Uint8Array(rows * 256 * 4)
     const states = Uint32Array.from({ length: 256 * rows }, (_, i) => repo.prov[i]?.[3] || 0)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     const tex = (
@@ -136,7 +140,8 @@ export class Ground {
     tex('before', w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
     tex('after', w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
     tex('outerPalette', 256, rows, gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null)
-    tex('fighting', 256, rows, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null)
+    tex('fighting', 256, rows, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    tex('footprint', 256, rows, gl.RGBA32F, gl.RGBA, gl.FLOAT, null)
     for (const k of [
       'before',
       'change',
@@ -282,6 +287,14 @@ export class Ground {
     if (changed) movement.changedBorders(l.controller, changes, n, dirty, moving)
     this.#reports = activeReports(repo, l, r)
     for (const [id] of this.#reports) moving[id] = dirty[id] = 1
+    this.#fights = pressureSites(repo, l, r, this.#shapes)
+    if (this.#fights.length) {
+      // Only the two active banks read these parameters. Both must be
+      // repainted on the return, even if only one side reported the fight.
+      for (const { a, b } of this.#fights) moving[a] = moving[b] = dirty[a] = dirty[b] = 1
+      gl.activeTexture(gl.TEXTURE10)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, this.rows, gl.RGBA, gl.FLOAT, this.#shapes)
+    }
     this.#changed = movement.affected(dirty).concat(this.#previousMotion)
     this.#next = movement.affected(moving)
     this.#previousMotion = this.#next
@@ -312,9 +325,19 @@ export class Ground {
     gl.viewport(0, 0, wt, ht)
     this.#prepare(m, o, sel)
     if (this.#lit || this.#reports.length) {
-      battleLight(this.#reports, m.clock, this.#light)
+      battleLight(this.#reports, m.clock, this.#light, 4)
+      const first = this.repo.clock[this.left!.i],
+        last = this.repo.clock[this.right!.i]
+      for (const { a, b, peaks, counter } of this.#fights) {
+        this.#light[4 * a + 1] = this.#light[4 * b + 1] = Math.round(
+          255 * excursion(peaks, m.clock, first, last),
+        )
+        this.#light[4 * a + 2] = this.#light[4 * b + 2] = Math.round(
+          255 * excursion(counter, m.clock, first, last),
+        )
+      }
       gl.activeTexture(gl.TEXTURE9)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, this.rows, gl.RED, gl.UNSIGNED_BYTE, this.#light)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, this.rows, gl.RGBA, gl.UNSIGNED_BYTE, this.#light)
       this.#lit = !!this.#reports.length
     }
     gl.uniform4f(loc.view, cam.x - (w * 0.5) / cam.scale, cam.y - (h * 0.5) / cam.scale, cam.scale * dpr, ht)

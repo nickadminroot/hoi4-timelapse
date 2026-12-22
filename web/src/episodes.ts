@@ -91,32 +91,38 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
     0,
     ep.samples.findLastIndex((s) => s.frame <= m.left.i + 1),
   )
-  const a = ep.samples[i],
-    b = ep.samples[i + 1]
-  const province = a?.province || e.province
+  // Samples track the province with the most troops. The map pin
+  // marks the original incident, including during the result hold.
+  const province = e.province
   const finished = closing >= 0
   const ease = (x: number) => {
     const t = clamp(x, 0, 1)
     return t * t * (3 - 2 * t)
   }
-  const intro = ease((finished ? closing : age) / 12)
+  const intro = ease(age / 12)
   const opacity = 1 - ease((closing - 32) / 28)
-  const t = b ? clamp((now - r.clock[a.frame - 1]) / (r.clock[b.frame - 1] - r.clock[a.frame - 1]), 0, 1) : 0
-  const timing = {
-    province,
-    next: b?.province ?? province,
-    t,
-    finished,
-    opacity,
-    intro,
-    age,
-    closing,
-  }
+  const timing = { province, finished, opacity, intro, age, closing }
   const values: { sign: Sign; value: string }[] = []
   if (ep.type === 'pocket') {
     const sample = ep.samples[i]
-    const parties = [e.members?.length ? e.members : [e.a]]
-    const title = finished ? results[ep.reason] : sample.ring ? 'В окружении' : 'Отрезаны по суше'
+    // The roster includes later reinforcements. Show the flags of the
+    // current group until the result, which covers the full episode.
+    const frame = m.left.i + 1
+    const present = new Set(
+      ep.roster.filter((u) => u.first <= frame && (u.until == null || u.until > frame)).map((u) => u.tag),
+    )
+    const members = e.members?.length ? e.members : [e.a]
+    // Preserve flag order when one contingent leaves the group.
+    const tags = new Set([...members, ...present])
+    const parties = [finished || !present.size ? members : [...tags].filter((tag) => present.has(tag))]
+    const ring = finished ? ep.samples.some((s) => s.ring) : sample.ring
+    let title = ring ? 'В окружении' : 'Отрезаны по суше'
+    if (finished) {
+      title = results[ep.reason] ?? results.uncertain
+      if (!ring && ep.reason === 'destroyed') title = 'Группа уничтожена'
+      if (!ring && ep.reason === 'relieved') title = 'Связь по суше восстановлена'
+      if (!ring && ep.reason === 'escaped') title = 'Группа вышла к своим'
+    }
     const sign: Sign = finished ? 'division' : sample.ring ? 'ring' : 'isolated'
     if (finished) {
       if (ep.lost) values.push({ sign: 'lost', value: '≈' + fmt(ep.lost) })
@@ -133,8 +139,11 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
       : `${fmt(sample.count)} див. · ${fmt(sample.people)} чел.`
     return { ...timing, parties, sign, title, detail, values }
   }
-  const sample = ep.samples[i],
-    losses = finished || !sample ? ep.lost : sample.lost
+  const sample = ep.samples[i]
+  // A battle may be known only from individual ship-loss reports, which
+  // need not arrive together. Never show a later report on an earlier date.
+  const losses = finished ? ep.lost : (sample?.lost ?? [0, 0, 0])
+  if (!finished && !sample) for (const ship of ep.sunk) if (ship.frame <= m.left.i + 1) losses[ship.side]++
   if (!finished && sample) values.push({ sign: 'ship', value: forces(sample.count) })
   if (finished || !sample || losses.some(Boolean))
     values.push({
@@ -145,31 +154,19 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
   const detail = finished
     ? outcome(ep)
     : !sample
-      ? 'Данные журнала потерь'
+      ? `По журналу потоплено ${navalLosses(losses)}`
       : `${forces(sample.count)} кораблей` + (losses.some(Boolean) ? ` · потери ${navalLosses(losses)}` : '')
   const parties = [e.a, e.b].map((leader, j) => (ep.parties[j]?.length ? ep.parties[j] : [leader]))
-  return { ...timing, parties, sign: 'battle' as const, title, detail, values }
+  return {
+    ...timing,
+    parties,
+    sign: 'battle' as const,
+    title,
+    detail,
+    values,
+    losses,
+    ships: sample?.count,
+  }
 }
 
-// Keep the map caption short. The roster, full breakdown and original
-// observations remain available in the hover hint and chronicle.
-export function eventCaption(ep: Episode, frame: number) {
-  const done = ep.end !== null && frame >= ep.end
-  if (ep.type === 'naval') {
-    const s = ep.samples[0]
-    if (done) return ep.lost.some(Boolean) ? `Потоплено ${navalLosses(ep.lost)}` : 'Без потоплений'
-    return s ? `Морской бой · ${forces(s.count)}` : 'Морской бой'
-  }
-  if (done) {
-    if (ep.reason === 'destroyed')
-      return ep.samples.some((s) => s.ring) ? 'Котёл ликвидирован' : 'Группа уничтожена'
-    if (ep.reason === 'escaped') return `Вышло ${fmt(ep.out)} див.`
-    if (!ep.samples.some((s) => s.ring) && ep.reason === 'relieved') return 'Сухопутная связь восстановлена'
-    return results[ep.reason] ?? 'Исход не установлен'
-  }
-  // Announce the observed initial strength once. The live count belongs to
-  // the tooltip, so reinforcements cannot rewrite a headline mid-fade.
-  const sample = ep.samples[0]
-  const n = sample.people ? fmt(sample.people) : `${fmt(sample.count)} див.`
-  return sample.ring ? `${n} в окружении` : `Отрезаны по суше · ${n}`
-}
+export type Stage = NonNullable<ReturnType<typeof stage>>

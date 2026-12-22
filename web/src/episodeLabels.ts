@@ -2,9 +2,10 @@ import { recentCaptures } from './captures'
 import type { Sign } from './symbols'
 import { color } from './style'
 import type { Mark, Overlay } from './overlay'
-import { clamp, lerp, type Options, type Moment, type Occurrence } from './data'
-import { eventCaption, stage } from './episodes'
-import { drawEvent, eventHold, eventHours, eventPulse, placeEvent, type Placement } from './eventPulse'
+import { clamp, type Options, type Moment, type Occurrence } from './data'
+import { stage } from './episodes'
+import { cityBadge, drawBadge, episodeBadge, layoutBadge, type Badge } from './eventBadge'
+import { eventHold, eventHours, eventPulse, type Placement, type Pulse } from './eventPulse'
 
 const positions = new WeakMap<Overlay, Map<Occurrence | number, Placement>>()
 
@@ -38,11 +39,9 @@ export function episodeLabels(view: Overlay, m: Moment, o: Options, selected?: O
     const scale = clamp(view.h / 992, 0.88, 1.15)
     // All battle sites take precedence over captions, including simultaneous
     // engagements. The clickable area stays put as the spokes contract.
-    const sites = episodes.flatMap(({ e, id, province, next, t, age, closing }) => {
-      const p = view.project(province),
-        to = view.project(next)
-      const x = lerp(p.x, to.x, t),
-        y = lerp(p.y, to.y, t)
+    const sites = episodes.flatMap((v) => {
+      const { e, id, province, age, closing } = v
+      const { x, y } = view.project(province)
       if (!view.contains(x, y, 0)) return []
       const w = 32 * scale
       const pin: Mark = {
@@ -54,8 +53,13 @@ export function episodeLabels(view: Overlay, m: Moment, o: Options, selected?: O
         episode: id,
         sel: { kind: 'province', id: province },
       }
-      const pulse = eventPulse(age / eventHours, eventHold - closing / eventHours, closing / eventHours)
-      return [{ e, pin, pulse, caption: eventCaption(e.episode!, m.left.i + 1) }]
+      const pulse = eventPulse(
+        age / eventHours,
+        eventHold - closing / eventHours,
+        closing / eventHours,
+        e === selected ? Infinity : undefined,
+      )
+      return [{ e, pin, pulse, badge: episodeBadge(e, v) }]
     })
     // Several successive actions in one sea zone can have precisely the same
     // site. Its one pin selects the active battle. The separate captions
@@ -76,64 +80,58 @@ export function episodeLabels(view: Overlay, m: Moment, o: Options, selected?: O
     const last = positions.get(view),
       placed = new Map<Occurrence | number, Placement>()
     positions.set(view, placed)
-    // Place unchanged captions first, so a new encounter or result does
-    // not displace text that was already visible on the previous frame.
-    const staying = (s: (typeof sites)[number]) => Number(last?.get(s.e)?.text === s.caption)
-    sites.sort((a, b) => staying(b) - staying(a))
-    for (const { e, pin, pulse, caption } of sites) {
-      const label = pulse.reserve
-        ? placeEvent(
-            c,
-            pin,
-            [caption],
-            scale,
-            view.w,
-            (b) => view.fits(b, 4),
-            m.clock / eventHours,
-            last?.get(e),
-          )
-        : undefined
-      if (label) {
-        placed.set(e, label.placement)
-        view.marks.push(pulse.text > 0.05 ? { ...pin, ...label.box } : label.box)
-      }
-      if (!pins.includes(pin)) pulse.ring = 0
-      draw.unshift(() => drawEvent(c, pin, [caption], scale, pulse, label?.box))
-    }
-    for (const { id, label, age, left } of recentCaptures(r, m, o.filter)) {
-      const p = view.project(id)
-      if (!view.contains(p.x, p.y, 0)) continue
-      const w = 32 * scale,
-        pin: Mark = { ...p, w, h: w, type: 'city', sel: { kind: 'province', id } }
-      if (pins.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < w)) continue
-      const pulse = eventPulse(age, left, -Infinity)
-      view.marks.push(pin)
-      const text = placeEvent(
+    // A short label is still clickable and follows its original site.
+    const flag = (tag: string) => view.flag(tag, m.left)
+    const place = (key: Occurrence | number, pin: Mark, badge: Badge, pulse: Pulse) => {
+      const label = layoutBadge(
         c,
-        p,
-        [label],
+        pin,
+        badge,
+        pulse,
         scale,
         view.w,
         (b) => view.fits(b, 4),
         m.clock / eventHours,
-        last?.get(id),
+        last?.get(key),
       )
-      if (text) {
-        view.marks.push(pulse.text > 0.05 ? { ...pin, ...text.box } : text.box)
-        placed.set(id, text.placement)
+      if (label) {
+        placed.set(key, label.placement)
+        view.marks.push({ ...pin, ...label.box })
       }
-      draw.unshift(() => drawEvent(c, p, [label], scale, pulse, text?.box))
+      draw.unshift(() => drawBadge(c, pin, badge.icon, pulse, scale, flag, label))
     }
+    // Reserve cities before the first battle label too. A city changing
+    // hands beside a long siege must not stamp its pin over the figures.
+    const cities = recentCaptures(r, m, o.filter).flatMap(({ id, tag, age, left }) => {
+      const p = view.project(id)
+      if (!view.contains(p.x, p.y, 0)) return []
+      const w = 32 * scale
+      if (pins.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < w)) return []
+      const pin: Mark = { ...p, w, h: w, type: 'city', sel: { kind: 'province', id } }
+      view.marks.push(pin)
+      return [
+        {
+          id,
+          pin,
+          badge: cityBadge(r.city(id), tag, r.name(tag, m.left)),
+          pulse: eventPulse(age, left, -Infinity),
+        },
+      ]
+    })
+    const staying = (s: (typeof sites)[number]) => Number(last?.has(s.e))
+    sites.sort((a, b) => staying(b) - staying(a))
+    for (const { e, pin, pulse, badge } of sites) {
+      if (!pins.includes(pin)) pulse.ring = 0
+      place(e, pin, badge, pulse)
+    }
+    for (const { id, pin, badge, pulse } of cities) place(id, pin, badge, pulse)
     return draw
   }
   const scale = clamp(0.94 + Math.log2(view.cam.scale) * 0.08, 0.86, 1.15)
   const body = `630 ${Math.round(14 * scale)}px "Roboto Condensed Variable", sans-serif`
   for (const v of episodes) {
-    const { e, id, province, next, t, opacity, intro, finished } = v
-    const p = view.project(province),
-      to = view.project(next)
-    const x = lerp(p.x, to.x, t),
-      y = lerp(p.y, to.y, t)
+    const { e, id, province, opacity, intro, finished } = v
+    const { x, y } = view.project(province)
     if (!view.contains(x, y, 4)) continue
     const naval = e.episode!.type === 'naval',
       accent = naval ? '#85dfff' : finished ? '#ffce84' : '#ff9980'

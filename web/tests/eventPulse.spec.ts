@@ -1,59 +1,110 @@
 import { expect, test } from '@playwright/test'
 import type { Moment, Occurrence, Replay } from '../src/data'
-import { eventCaption, stage } from '../src/episodes'
+import { site, stage } from '../src/episodes'
 import { eventHold, eventHours, eventPulse, placeEvent } from '../src/eventPulse'
+import { cityBadge, episodeBadge, layoutBadge } from '../src/eventBadge'
 
-test('the spokes converge before the caption, then fade without a second burst', () => {
-  const at = (time: number) => eventPulse(time, eventHold - time, time)
-  expect(at(0).radius).toBeGreaterThan(2 * at(0.15).radius)
-  expect(at(0.07).radius).toBeLessThan(at(0).radius)
-  expect(at(0.35).text).toBe(0)
-  expect(at(0.5).text).toBeGreaterThan(0)
-  expect(at(0.5).text).toBeLessThan(1)
-  expect(at(0.72).text).toBe(1)
-  expect(at(2.1).text).toBeLessThan(1)
-  expect(at(eventHold).text).toBe(0)
-  expect(at(eventHold).ring).toBe(0)
-  expect(eventPulse(4, 9, -7)).toMatchObject({ text: 0, ring: 1, reserve: false })
-  expect(eventPulse(0.5, 2.5, -0.1).text).toBe(0)
-  expect(eventPulse(1.1, 1.9, 0.5).text).toBe(1)
+test('one entrance, a persistent observation and a legible result without a second burst', () => {
+  const at = (hours: number) =>
+    eventPulse(hours / eventHours, eventHold - (hours - 120) / eventHours, (hours - 120) / eventHours)
+  expect(at(0).radius).toBeGreaterThan(2 * at(8).radius)
+  expect(at(4).radius).toBeLessThan(at(0).radius)
+  expect(at(0).body).toBeGreaterThan(0.5)
+  expect(at(12).text).toBe(1)
+  expect(at(62).text).toBeLessThan(1)
+  expect(at(72)).toMatchObject({ text: 0, body: 1, expand: 0, ring: 1 })
+  for (let t = 8; t <= 204; t++) expect(at(t).radius).toBe(at(8).radius)
+  expect(at(120).text).toBeGreaterThan(0.5)
+  expect(at(180).text).toBe(1)
+  expect(at(196).body).toBeLessThan(1)
+  expect(at(204)).toMatchObject({ text: 0, body: 0, ring: 0 })
+  expect(eventPulse(0.1, 2.5, -0.1)).toMatchObject({ text: 0, expand: 0 })
+  expect(eventPulse(0, eventHold, 0).text).toBeGreaterThan(0.5)
+  expect(eventPulse(10, Infinity, -Infinity)).toMatchObject({ text: 0, body: 1, ring: 1 })
 })
 
-test('the position follows sparse observations on the replay clock, including after seeking back', () => {
-  const e = {
-    frame: 1,
-    province: 5,
-    a: 'A',
-    episode: {
-      type: 'pocket',
-      end: 4,
-      reason: 'escaped',
-      out: 2,
-      roster: [],
-      samples: [
-        { frame: 1, province: 5, people: 371, count: 1, ring: false },
-        { frame: 3, province: 8, people: 592, count: 2, ring: true },
-      ],
-    },
-  } as Occurrence
-  const r = { clock: [0, 12, 72, 120], meta: { frames: [{ run: 1 }] } } as Replay
-  const at = (i: number, clock: number, run = 1) =>
-    stage(r, { left: { i, stamp: { run } }, clock } as Moment, e)
-  const midway = at(1, 36)!
-  expect(midway).toMatchObject({ t: 0.5, province: 5, next: 8, age: 36 })
-  expect(at(3, 120)?.finished).toBe(true)
-  expect(at(3, 120 + eventHours * eventHold)).toBeUndefined()
-  expect(at(1, 36)).toEqual(midway)
+const pocket = {
+  frame: 1,
+  province: 5,
+  a: 'A',
+  members: ['A', 'B'],
+  episode: {
+    type: 'pocket',
+    end: 5,
+    reason: 'escaped',
+    out: 1,
+    lost: 1,
+    roster: [
+      { id: 1, first: 1, until: 4, tag: 'A', status: 'lost' },
+      { id: 2, first: 3, until: 5, tag: 'B', status: 'out' },
+    ],
+    samples: [
+      { frame: 1, province: 5, people: 371, count: 1, ring: false },
+      { frame: 3, province: 8, people: 592, count: 2, ring: true },
+      { frame: 4, province: 6, people: 221, count: 1, ring: true },
+    ],
+  },
+} as Occurrence
+const repo = { clock: [0, 12, 72, 96, 120], meta: { frames: [{ run: 1 }] } } as Replay
+const at = (i: number, clock: number, run = 1) =>
+  stage(repo, { left: { i, stamp: { run } }, clock } as Moment, pocket)
+
+test('the pin stays at the original site during advances, results, seeks and rewinds', () => {
+  expect(site(pocket, 3)).toBe(8)
+  expect(site(pocket, 4)).toBe(6)
+  for (const hour of [0, 36, 72, 90, 96, 120, 200, 120, 72, 36, 96]) {
+    const i = repo.clock.findLastIndex((t) => t <= hour)
+    expect(at(i, hour)).toMatchObject({ province: 5, age: hour, finished: hour >= 120 })
+  }
+  expect(at(4, 120 + eventHours * eventHold)).toBeUndefined()
   expect(at(1, 36, 2)).toBeUndefined()
-  expect(eventCaption(e.episode!, 1)).toContain('Отрезаны по суше')
-  expect(eventCaption(e.episode!, 4)).toContain('Вышло 2 див.')
 })
 
-test('a caption stays beside the moving site when an adjacent front figure leaves', () => {
-  const ctx = { measureText: () => ({ width: 120 }) } as unknown as CanvasRenderingContext2D
-  const lines = ['Морской бой']
-  const p = placeEvent(ctx, { x: 300, y: 300 }, lines, 1, 800, (b) => b.x > 300, 1)!
-  const next = placeEvent(ctx, { x: 303, y: 301 }, lines, 1, 800, () => true, 1.04, p.placement)!
-  expect(next.box.x - p.box.x).toBe(3)
+test('the observation follows the current garrison while the result includes all participants', () => {
+  const badge = (i: number) => episodeBadge(pocket, at(i, repo.clock[i])!)
+  expect(badge(0)).toMatchObject({
+    title: 'Отрезаны по суше',
+    icon: 'isolated',
+    rows: [[{ flags: ['A'] }, '1 див.', { icon: 'soldier' }, '371']],
+  })
+  expect(badge(2)).toMatchObject({
+    title: 'В окружении',
+    icon: 'division',
+    rows: [[{ flags: ['A', 'B'] }, '2 див.', { icon: 'soldier' }, '592']],
+  })
+  expect(badge(3).small).toEqual([{ flags: ['B'] }, '1 див.'])
+  expect(badge(4)).toMatchObject({
+    title: 'Вышло 1 из 2 див.',
+    icon: 'escaped',
+    rows: [[{ flags: ['A', 'B'] }, 'Потери ≈1 див.']],
+  })
+  expect(badge(1)).toEqual(badge(0))
+})
+
+test('a caption keeps the same edge next to the pin when the map pans and the heading folds', () => {
+  const p = placeEvent({ x: 300, y: 300 }, { w: 120, h: 50 }, 1, 800, (b) => b.x > 300, 1)!
+  const next = placeEvent({ x: 303, y: 301 }, { w: 90, h: 25 }, 1, 800, () => true, 1.04, p.placement)!
+  expect(next.box.x - next.box.w / 2 - (p.box.x - p.box.w / 2)).toBe(3)
   expect(next.box.y - p.box.y).toBe(1)
+})
+
+test('a tight space keeps the flag and live division count even when the headline cannot fit', () => {
+  const ctx = {
+    measureText: (s: string) => ({ width: s.length * 10 }),
+  } as unknown as CanvasRenderingContext2D
+  const city = cityBadge('Город', 'B', 'Страна')
+  expect(city.small).toEqual(['Город', '→', { flags: ['B'] }])
+  const live = episodeBadge(pocket, at(0, 0)!)
+  const place = layoutBadge(
+    ctx,
+    { x: 300, y: 300 },
+    live,
+    eventPulse(0, 10, -5),
+    1,
+    800,
+    (b) => b.w < 120,
+    1,
+  )!
+  expect(place.small).toBe(true)
+  expect(place.rows[0].cells.map((c) => c.cell)).toEqual(live.small)
 })

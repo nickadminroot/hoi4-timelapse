@@ -1,5 +1,6 @@
-import { clamp, fmt, dateLabel, type Dict, type Moment, type Occurrence, type Replay } from '../src/data'
-import { episodeKey, eventCaption, forces, lastFrame, navalLosses } from '../src/episodes'
+import { dateLabel, type Moment, type Occurrence, type Replay } from '../src/data'
+import { episodeKey, lastFrame, stage } from '../src/episodes'
+import { episodeBadge } from '../src/eventBadge'
 import type { Placement } from '../src/eventPulse'
 
 export type Feature = { key: string; sides?: string[]; offset?: [number, number]; hold?: number }
@@ -32,52 +33,18 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
       ep = e.episode!,
       start = second(e.frame),
       end = second(lastFrame(e))
-    // A log-only encounter has no opening phase. Allow the delayed type to
-    // remain readable for two seconds even when start and end coincide.
+    // Keep results readable even for encounters known only from the ship log.
     const until = ep.end ? end + (spec.hold ?? Math.max(2.4, 2.75 - (end - start))) : end
     return { spec, e, start, end, until, placement: undefined as Placement | undefined }
   })
 }
-export function incidentText(r: Replay, m: Moment, e: Occurrence, spec: Feature, names: Dict<string>) {
-  const ep = e.episode!,
-    frame = m.left.i + 1
-  const party = (tags: string[]) => tags.map((k) => names[k] || r.name(k, m.left)).join(' и ')
-  const done = ep.end !== null && frame >= ep.end
-  const date = done ? dateLabel(r.meta.frames[ep.end! - 1].date, 'mini') : ''
-  const index = ep.samples.findLastIndex((v) => v.frame <= frame)
-  const caption = eventCaption(ep, frame)
-  if (ep.type === 'naval') {
-    const s = ep.samples[done ? index : 0],
-      tags = spec.sides || ep.parties.map(party)
-    // A brief opening caption uses the initial observation. Only the
-    // result may include the final roster and confirmed loss totals.
-    const result = done
-      ? `${date} · ${caption}`
-      : s?.lost.some(Boolean)
-        ? `Потоплено ${navalLosses(s.lost)}`
-        : ''
-    return {
-      id: e.province!,
-      next: e.province!,
-      mix: 0,
-      lines: [tags.join(' / ') + (result && s ? ` · ${forces(s.count)}` : ''), result ? '' : caption, result],
-    }
-  }
-  const s = ep.samples[Math.max(0, index)],
-    next = ep.samples[index + 1]
-  const tags = spec.sides?.[0] || party(e.members?.length ? e.members : [e.a])
-  const detail = [
-    date,
-    ep.lost ? `Потеряно ≈${fmt(ep.lost)} див.` : '',
-    ep.out && ep.reason !== 'escaped' ? `Вышло ${fmt(ep.out)} див.` : '',
-    ep.unknown ? `${fmt(ep.unknown)} неясно` : '',
-  ].filter(Boolean)
+export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature) {
+  // Shot seconds, including a custom hold, decide how long to keep a result.
+  const v = stage(r, m, e, Infinity)
+  if (!v) return
+  const date = v.finished ? dateLabel(r.meta.frames[e.episode!.end! - 1].date, 'mini') : ''
   return {
-    id: s.province,
-    next: next?.province ?? s.province,
-    mix: next
-      ? clamp((m.clock - r.clock[s.frame - 1]) / (r.clock[next.frame - 1] - r.clock[s.frame - 1]), 0, 1)
-      : 0,
-    lines: [`${tags} · ${caption}`, done ? detail.join(' · ') : ''],
+    id: v.province,
+    badge: episodeBadge(e, v, date, spec.sides),
   }
 }

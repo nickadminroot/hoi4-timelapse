@@ -3,6 +3,7 @@ import { Advance } from '../src/advance'
 import { activeReports, battleLight, momentum } from '../src/flow'
 import { alignBanks } from '../src/rivers'
 import { captures, recentCaptures } from '../src/captures'
+import { cityBadge } from '../src/eventBadge'
 import type { Replay, Snapshot, Moment, Province } from '../src/data'
 
 const province = (id: number) => [id, 10, 10, 1, 0, 1, 0, 0, 'plains'] as Province
@@ -135,6 +136,7 @@ test('city events require a recorded hostile change at a named major VP in the s
   expect(captures(repo, snaps[0], snaps[1])).toEqual([1])
   expect(captures(repo, snaps[2], snaps[3])).toEqual([])
   const m = { left: snaps[2], clock: 48 } as Moment
-  expect(recentCaptures(repo, m, 'B')[0]?.label).toBe('Port → B')
+  const [{ id, tag }] = recentCaptures(repo, m, 'B')
+  expect(cityBadge(repo.city(id), tag, repo.name(tag)).rows[0]).toEqual(['Port', '→', { flags: ['B'] }, 'B'])
   expect(recentCaptures(repo, m, 'C')).toEqual([])
 })

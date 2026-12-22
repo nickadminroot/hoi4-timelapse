@@ -173,10 +173,15 @@ export function activeReports(repo: Replay, l: Snapshot, r: Snapshot) {
   return marks
 }
 
-export function battleLight(marks: readonly [number, number][], clock: number, light: Uint8Array) {
+export function battleLight(
+  marks: readonly [number, number][],
+  clock: number,
+  light: Uint8Array,
+  stride = 1,
+) {
   light.fill(0)
   for (const [id, hour] of marks) {
     const t = 1 - Math.abs(clock - hour) / pulseRadius
-    if (t > 0) light[id] = Math.max(light[id], Math.round(255 * t * t * (3 - 2 * t)))
+    if (t > 0) light[id * stride] = Math.max(light[id * stride], Math.round(255 * t * t * (3 - 2 * t)))
   }
 }

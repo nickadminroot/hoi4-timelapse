@@ -13,8 +13,9 @@ import {
   type Options,
   type Snapshot,
 } from '../src/data'
-import { incidents, incidentText, shotTime, type Feature } from './events'
-import { drawEvent, eventPulse, placeEvent } from '../src/eventPulse'
+import { incidents, incidentBadge, shotTime, type Feature } from './events'
+import { eventPulse } from '../src/eventPulse'
+import { cityBadge, drawBadge, layoutBadge } from '../src/eventBadge'
 import { drawRivers } from '../src/rivers'
 import { frontCenter, visibleSection } from '../src/overlay'
 import { locateFigure } from '../src/paper'
@@ -59,6 +60,10 @@ video.width = W
 video.height = H
 const options: Options = { ...DEFAULT_OPTIONS, theme: 'paper', lens: 'political' }
 let repo: Replay, ground: Ground, plan: Plan
+// Decode the replay's own flags before drawing. Preview, audit and export
+// must agree even for the very first frame of a shot.
+const flags = new Map<string, HTMLImageElement>()
+const flagAt = (m: Moment) => (tag: string) => flags.get(repo.flag(tag, m.left) ?? '')
 export async function open(c: Campaign, p: Plan) {
   plan = p
   for (const color of Object.values(p.colors || {}))
@@ -81,6 +86,17 @@ export async function open(c: Campaign, p: Plan) {
       throw Error('Bad shot: ' + s.title)
   }
   repo = await Replay.load(c, new AbortController().signal)
+  flags.clear()
+  if (p.shots.some((s) => s.events?.length || s.cities?.length)) {
+    await Promise.all(
+      [...new Set(Object.values(repo.flags.flags ?? {}))].map(async (src) => {
+        const im = new Image()
+        im.src = src
+        await im.decode().catch(() => {})
+        if (im.naturalWidth) flags.set(src, im)
+      }),
+    )
+  }
   ground = new Ground(atlas, repo)
   for (const s of p.shots) {
     if (repo.meta.frames[s.from - 1].run !== repo.meta.frames[s.to - 1].run)
@@ -426,12 +442,13 @@ function drawCities(s: Shot, camera: View, i: number, m: Moment, used: Rect[], s
       const age = sec - change.sec,
         scale = H / 992,
         site = { x, y }
-      const lines = [`${text} → ${s.legend[change.tag] || repo.name(change.tag, m.left)}`]
+      const badge = cityBadge(text, change.tag, s.legend[change.tag] || repo.name(change.tag, m.left))
+      const pulse = eventPulse(age, 2.25 - age, -Infinity)
       const corner = (b: Rect) => ({ ...b, x: b.x - b.w / 2, y: b.y - b.h / 2 })
       used.push(dot)
-      const box = placeEvent(ctx, site, lines, scale, W, (b) => fits(corner(b), used, 4), sec)?.box
-      if (box) used.push(corner(box))
-      drawEvent(ctx, site, lines, scale, eventPulse(age, 2.25 - age, -Infinity), box)
+      const placed = layoutBadge(ctx, site, badge, pulse, scale, W, (b) => fits(corner(b), used, 4), sec)
+      if (placed) used.push(corner(placed.box))
+      drawBadge(ctx, site, badge.icon, pulse, scale, flagAt(m), placed)
       continue
     }
     const position = [
@@ -565,10 +582,11 @@ function drawEvents(s: Shot, cam: View, m: Moment, sec: number, used: Rect[], fi
   for (const event of events) {
     const { spec, e, start, end, until } = event
     if (sec < start || sec >= until || m.left.i + 1 < e.frame) continue
-    const { id, next, mix, lines } = incidentText(repo, m, e, spec, s.legend)
+    const info = incidentBadge(repo, m, e, spec)
+    if (!info) continue
+    const { id, badge } = info
     const a = repo.prov[id],
-      b = repo.prov[next],
-      point = project(cam, lerp(a[1], b[1], mix), lerp(a[2], b[2], mix)),
+      point = project(cam, a[1], a[2]),
       dot = corner({ ...point, w: 32 * scale, h: 32 * scale })
     if (!fits(dot, fixed, 0)) continue
     // As in the player, consecutive battles at the same point share the
@@ -577,34 +595,31 @@ function drawEvents(s: Shot, cam: View, m: Moment, sec: number, used: Rect[], fi
     if (site === dot) sites.push(site)
     if (start > (latest.get(site)?.start ?? -Infinity)) latest.set(site, event)
     const closing = e.episode!.end ? sec - end : -Infinity
-    // With no result in this shot, give the announcement at least two
-    // readable seconds including the delay and half-opacity fade thresholds.
     const opening = !e.episode!.end || s.seconds - end < 2.4 ? 2.75 : undefined
     const pulse = eventPulse(sec - start, Math.min(until, s.seconds) - sec, closing, opening)
-    active.push({ point, event, pulse, site, lines: lines.filter(Boolean) })
+    active.push({ point, event, pulse, site, badge })
   }
   used.push(...sites)
-  for (const { point, event, pulse, lines, site } of active) {
+  for (const { point, event, pulse, badge, site } of active) {
     if (event !== latest.get(site)) pulse.ring = 0
-    const label = pulse.reserve
-      ? placeEvent(
-          ctx,
-          point,
-          lines,
-          scale,
-          W,
-          (b) => fits(corner(b), used, 5),
-          sec,
-          event.placement,
-          event.spec.offset,
-        )
-      : undefined
+    const label = layoutBadge(
+      ctx,
+      point,
+      badge,
+      pulse,
+      scale,
+      W,
+      (b) => fits(corner(b), used, 5),
+      sec,
+      event.placement,
+      event.spec.offset,
+    )
     event.placement = label?.placement
     if (label) {
       used.push(corner(label.box))
-      if (pulse.text >= 0.5) visible.push(event.spec.key)
+      if (!label.small && pulse.body >= 0.5) visible.push(event.spec.key)
     }
-    drawEvent(ctx, point, lines, scale, pulse, label?.box)
+    drawBadge(ctx, point, badge.icon, pulse, scale, flagAt(m), label)
   }
   return visible
 }

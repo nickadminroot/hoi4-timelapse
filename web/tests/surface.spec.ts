@@ -1,11 +1,10 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 
 // Opt-in with the existing browser tests. No campaign, game or server needed.
 test.skip(!process.env.CHROMIUM && !process.env.REPLAY_URL, 'Requires local Chromium with WebGL2')
 test.use({ launchOptions: { executablePath: process.env.CHROMIUM, args: ['--enable-unsafe-swiftshader'] } })
-test('a rapid advance at 22× is a single filled contour and survives a backwards seek', async ({ page }) => {
-  test.setTimeout(60000)
+async function loadGround(page: Page) {
   const { build } = await import('vite')
   const bundle = await build({
     configFile: false,
@@ -18,6 +17,11 @@ test('a rapid advance at 22× is a single filled contour and survives a backward
   })
   const code = (Array.isArray(bundle) ? bundle[0] : bundle).output.find((o) => o.type === 'chunk')!.code
   await page.addScriptTag({ content: code })
+}
+
+test('a rapid advance at 22× is a single filled contour and survives a backwards seek', async ({ page }) => {
+  test.setTimeout(60000)
+  await loadGround(page)
   const check = await page.evaluate(() => {
     const w = 64,
       h = 20,
@@ -116,4 +120,105 @@ test('a rapid advance at 22× is a single filled contour and survives a backward
   expect(check.spear[6]).toBeLessThan(check.spear[3] / 2)
   for (let i = 1; i < check.progress.length; i++)
     expect(check.progress[i]).toBeGreaterThan(check.progress[i - 1])
+})
+
+test('a repelled attack moves the ink with the fill and comes back without changing province picking', async ({
+  page,
+}) => {
+  test.setTimeout(60000)
+  await loadGround(page)
+  const result = await page.evaluate(() => {
+    const w = 80,
+      h = 42,
+      scale = 12,
+      width = 22 * scale,
+      height = 30 * scale
+    const ids = Uint16Array.from({ length: w * h }, (_, i) => (i % w < 40 ? 1 : i % w < 52 ? 2 : 3))
+    const prov = [0, 21, 46, 64].map((x, id) => [id, x, 20, 1, 0, 1, 0, 0, 'plains'])
+    const snaps = [0, 1, 2].map((i) => ({
+      i,
+      stamp: { run: 1 },
+      data: { nations: {}, wars: [['A', 'B']], fronts: [{ edges: [[1, 1, 2]] }] },
+      controller: Uint32Array.of(0, 1, 2, 2),
+      owner: Uint32Array.of(0, 1, 2, 2),
+    }))
+    const repo = {
+      raster: { w, h, ids },
+      prov,
+      atlas: { provinces: prov, borders: { 1: [40, 0, 40, h] } },
+      codes: ['', 'A', 'B'],
+      index: { A: 1, B: 2 },
+      clock: [0, 24, 48],
+      meta: { frames: snaps.map((s) => s.stamp) },
+      clashesAt: (i: number) => (i === 1 ? [[2, 12]] : []),
+      at: (time: number) => ({ left: snaps[time / 24] }),
+    }
+    const { Ground, hit } = (window as any).surface
+    const ground = new Ground(document.createElement('canvas'), repo),
+      gl = ground.gl as WebGL2RenderingContext
+    const cam = { x: 40, y: 21, scale }
+    const pixels = new Uint8Array(width * height * 4)
+    const draw = (time: number, lens = 'political') => {
+      const i = Math.floor(time / 24)
+      const m = { left: snaps[i], right: snaps[i + 1], clock: time, t: time / 24 - i }
+      const o = {
+        theme: 'paper',
+        lens,
+        contacts: true,
+        borders: false,
+        grid: false,
+        relief: false,
+        paperColors: { A: 0xbe2211, B: 0x1122be },
+      }
+      ground.paint(m, cam, width, height, o, { kind: 'summary' }, -1, 1)
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      const line = []
+      for (let y = 0; y < height; y++) {
+        let stroke = -1,
+          red = -1,
+          blue = width
+        for (let x = 0; x < width; x++) {
+          const j = 4 * (y * width + x),
+            r = pixels[j],
+            g = pixels[j + 1],
+            b = pixels[j + 2]
+          // The green channel alone also picks up the plains terrain (#aabf7c).
+          if (g > 190 && b > 155) stroke = x
+          if (r > b + 65) red = x
+          if (b > r + 65) blue = Math.min(blue, x)
+        }
+        if (lens === 'political' && (stroke < 0 || red >= blue || stroke < red - 1 || stroke > blue + 1))
+          throw Error(`Detached ink at hour ${time}, row ${y}`)
+        line.push(stroke)
+      }
+      return line
+    }
+    const base = draw(0),
+      half = draw(6),
+      peak = draw(12),
+      back = draw(18),
+      end = draw(24),
+      quiet = draw(45)
+    const rewind = draw(12),
+      geography = draw(12, 'terrain')
+    const x = width / 2 + scale,
+      y = height - peak.indexOf(Math.max(...peak)) - 1
+    const picked = hit(ground, cam, width, height, x, y)
+    ground.dispose()
+    return { base, half, peak, back, end, quiet, rewind, geography, picked, scale, err: gl.getError() }
+  })
+  const { base, half, peak, back, end, quiet, rewind, geography, scale } = result
+  const distance = (line: number[]) => Math.max(...line) - base[0]
+  expect(distance(half)).toBeGreaterThan(0)
+  expect(distance(peak)).toBeGreaterThan(2 * scale)
+  expect(distance(peak)).toBeLessThan(6 * scale)
+  expect(distance(peak)).toBeGreaterThan(distance(half))
+  expect(peak[0]).toBe(base[0])
+  expect(half).toEqual(back)
+  expect(end).toEqual(base)
+  expect(quiet).toEqual(base)
+  expect(rewind).toEqual(peak)
+  expect(geography).toEqual(base)
+  expect(result.picked).toBe(2)
+  expect(result.err).toBe(0)
 })
