@@ -1,0 +1,272 @@
+import { abbreviated, type Moment, type Replay, type Snapshot } from '../src/data'
+import { chartAxis, chartLines, chartScale, chartWindow, type ChartScale } from '../src/chartWindow'
+import { mainCurves, curveTitles } from '../src/losses'
+import { hex, rgb } from '../src/style'
+import { advantage, chartLabel, frontNumber, rowLabel } from '../src/frontDisplay'
+import { filmDisplay, type FilmSide, type frontSummary } from './fronts'
+import { column, smooth, wrap, type Scene, type Schedule } from './scene'
+
+export type Plot = { scale: ChartScale; rows: { values: (number | null)[] }[] }
+export type Trend = Plot & { key: string }
+export type Summary = NonNullable<ReturnType<typeof frontSummary>>
+export const sans = '"Roboto Condensed Variable",sans-serif'
+export const face = '"Manrope Variable",sans-serif'
+const ink = '#101820'
+const { x: left, top, width, step } = column,
+  right = left + width
+const titles = [
+  'Военная выработка · IC',
+  'Личный состав',
+  'Техника · IC',
+  'Авиация · IC',
+  'Потери людей',
+  'Потери техники · IC',
+  'Потери авиации · IC',
+]
+const months = 'ЯНВ ФЕВ МАР АПР МАЙ ИЮН ИЮЛ АВГ СЕН ОКТ НОЯ ДЕК'.split(' ')
+
+// Keep the in-game hue while giving the thin lines and numbers enough contrast on water.
+function printColor(color: number) {
+  const [r, g, b] = rgb(color)
+  const luma = 0.24 * r + 0.66 * g + 0.1 * b
+  const channel = (n: number) => Math.min(255, Math.max(0, Math.round((n - luma) * 1.5 + Math.min(luma, 78))))
+  return hex(channel(r) * 65536 + channel(g) * 256 + channel(b))
+}
+
+export function alliancePlots(repo: Replay, codes: string[], scale: ChartScale): Trend[] {
+  return mainCurves.map((key) => ({
+    key,
+    scale,
+    rows: codes.map((code) => ({
+      values: repo.clock.map((_, i) => repo.atIndex(code, key, i)),
+    })),
+  }))
+}
+
+export class Sidebar {
+  readonly codes: string[]
+  readonly plots: Trend[]
+  readonly captions: (Schedule['captions'][number] & { lines: string[] })[]
+  constructor(
+    readonly ctx: CanvasRenderingContext2D,
+    readonly repo: Replay,
+    readonly scene: Scene,
+    timeline: Schedule,
+    readonly pigment: (code: string, snap: Snapshot) => number,
+  ) {
+    this.codes = Object.keys(scene.legend)
+    this.plots = alliancePlots(repo, this.codes, chartScale(scene.plotScale))
+    ctx.font = `760 28px ${face}`
+    this.captions = timeline.captions.map((c) => ({
+      ...c,
+      lines: wrap(c.text, width, (s) => ctx.measureText(s).width),
+    }))
+  }
+  private label(
+    text: string,
+    x: number,
+    y: number,
+    size: number,
+    weight = 640,
+    align: CanvasTextAlign = 'left',
+    max = width,
+    color = ink,
+    family = sans,
+  ) {
+    const c = this.ctx
+    c.font = `${weight} ${size}px ${family}`
+    c.fillStyle = color
+    c.textAlign = align
+    c.textBaseline = 'middle'
+    c.fillText(text, x, y, max)
+  }
+  private line(x: number, y: number, w: number, color: string, h = 3) {
+    this.ctx.fillStyle = color
+    this.ctx.fillRect(x, y - h / 2, w, h)
+  }
+  private date(m: Moment, sec: number) {
+    const [date, time] = this.repo.date(m.clock).split(' ')
+    const [year, month, day] = date.split('-')
+    for (const [i, text] of [day, months[Number(month) - 1], year].entries())
+      this.label(text, left + [0, 54, 141][i], 24, 29, 800, 'left', [44, 78, 102][i], ink, face)
+    this.label(time, left, 56, 20, 760, 'left', 82, ink, face)
+    const note = this.captions.find((c) => c.start <= sec && sec < c.end)
+    if (!note) return
+    const c = this.ctx
+    c.save()
+    c.globalAlpha = smooth(Math.min(sec - note.start, note.end - sec) / 0.26)
+    for (const [i, line] of note.lines.entries())
+      this.label(line, left, 94 + 32 * i, 28, 760, 'left', width, ink, face)
+    c.restore()
+  }
+  private legend(names: string[], colors: string[], y: number) {
+    const slot = width / names.length
+    const c = this.ctx
+    c.font = `680 20px ${sans}`
+    const stacked = names.some((s) => c.measureText(s).width > slot - 36)
+    for (const [i, name] of names.entries()) {
+      const x = left + slot * i
+      if (!stacked) {
+        this.line(x, y, 23, colors[i], 4)
+        this.label(name, x + 31, y, 20, 680, 'left', slot - 36, colors[i])
+        continue
+      }
+      // Long faction names share two lines, with a small stroke beside each.
+      c.font = `680 18px ${sans}`
+      const measure = (s: string) => c.measureText(s).width
+      const limit = slot - 15
+      const words = name.trim().split(/\s+/)
+      let lines = [name]
+      let widest = measure(name)
+      for (let n = 1; widest > limit && n < words.length; n++) {
+        const pair = [words.slice(0, n).join(' '), words.slice(n).join(' ')]
+        const w = Math.max(...pair.map(measure))
+        if (w < widest) {
+          widest = w
+          lines = pair
+        }
+      }
+      this.line(x, y + 4, 3, colors[i], lines.length === 1 ? 16 : 30)
+      for (const [j, line] of lines.entries())
+        this.label(line, x + 9, y + 4 + (j - (lines.length - 1) / 2) * 18, 18, 680, 'left', limit, colors[i])
+    }
+  }
+  private spark(
+    plot: Plot,
+    m: Moment,
+    colors: string[],
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    current?: (number | null)[],
+  ) {
+    const c = this.ctx,
+      { rows, scale } = plot
+    const range = chartWindow(this.repo.clock, rows, scale, m.clock)
+    const { lines, lo, hi } = chartLines(this.repo, rows, scale, range, current)
+    const axis = chartAxis(range, x - 3, x + w + 3)
+    const at = (v: number) => y + h - ((v - lo) / (hi - lo)) * h
+    c.lineJoin = c.lineCap = 'round'
+    for (const [i, { segments, end }] of lines.entries()) {
+      c.beginPath()
+      for (const segment of segments) {
+        for (const [j, [t, n]] of segment.entries()) {
+          if (j) c.lineTo(axis.x(t), at(n))
+          else c.moveTo(axis.x(t), at(n))
+        }
+      }
+      c.lineWidth = w < 130 ? 2 : 2.7
+      c.strokeStyle = colors[i]
+      c.stroke()
+      if (end != null) {
+        c.beginPath()
+        c.arc(axis.x(range.b), at(end), w < 130 ? 2.5 : 3.6, 0, 2 * Math.PI)
+        c.fillStyle = colors[i]
+        c.fill()
+      }
+    }
+    return lines.map((l) => l.end)
+  }
+  private row(title: string, plot: Plot, m: Moment, colors: string[], y: number) {
+    this.label(title, left, y + 12, 20, 590)
+    const values = this.spark(plot, m, colors, left + 1, y + 33, width - 86, 61)
+    for (const [j, n] of values.entries()) {
+      const center = y + 63 + (j - (values.length - 1) / 2) * 24
+      this.label(n == null ? '—' : abbreviated(n), right, center, 21, 690, 'right', 73, colors[j])
+    }
+  }
+  private comparison({ title, sides }: Summary, m: Moment, trends: Trend[]) {
+    const { primary, rows } = filmDisplay(this.repo, this.scene.front!)
+    const colors = sides.map((side) => printColor(this.pigment(side.camp ?? side.tag, m.left)))
+    this.label(title, left, 229, 23, 730)
+    this.legend(
+      sides.map((s) => s.label),
+      colors,
+      267,
+    )
+    const amount = (s: FilmSide, k: string) =>
+      frontNumber(k, s.values[k], (s.values.estimated_losses ?? 0) > 0)
+    const [a, b] = sides
+    let y = 313
+    for (const [i, key] of [primary, ...rows].entries()) {
+      this.label(amount(a, key), left, y, i ? 20 : 24, 720, 'left', 87, colors[0])
+      this.label(rowLabel(key), left + width / 2, y, 18, 580, 'center', 125)
+      this.label(amount(b, key), right, y, i ? 20 : 24, 720, 'right', 87, colors[1])
+      const share = advantage(key, a.values[key], b.values[key])
+      if (share != null) {
+        this.line(left, y + 18, Math.max(0, width * share - 1), colors[0])
+        this.line(right, y + 18, -Math.max(0, width * (1 - share) - 1), colors[1])
+      }
+      // Ten custom rows still leave room for both the loss curves and the area chart.
+      y += Math.min(46, (this.scene.plot?.length ? 400 : 500) / (1 + rows.length))
+    }
+    if (!trends.length) return
+    if (trends.length === 3) this.label('Потери', left, y + 7, 21, 650)
+    const w = (width + 12) / trends.length - 12
+    for (const [i, trend] of trends.entries()) {
+      const x = left + i * (w + 12)
+      this.label(trends.length === 3 ? curveTitles[i] : chartLabel(trend.key), x, y + 36, 18, 600, 'left', w)
+      const values = this.spark(
+        trend,
+        m,
+        colors,
+        x,
+        y + 58,
+        w,
+        69,
+        sides.map((s) => s.values[trend.key]),
+      )
+      for (const [j, n] of values.entries())
+        this.label(n == null ? '—' : abbreviated(n), x, y + 149 + j * 22, 19, 700, 'left', w, colors[j])
+    }
+  }
+  draw(
+    m: Moment,
+    sec: number,
+    opacity: number,
+    summary: Summary | null | undefined,
+    trends: Trend[],
+    regional?: Plot,
+  ) {
+    const c = this.ctx,
+      scene = this.scene
+    c.save()
+    this.date(m, sec)
+    const color = (k: string) => printColor(this.pigment(k, m.left))
+    const area = (y: number) => {
+      const codes = scene.plot!
+      if (summary)
+        this.legend(
+          codes.map((k) => scene.legend[k]),
+          codes.map(color),
+          y - 31,
+        )
+      this.row(`${scene.plotArea || 'Европа'} · личный состав`, regional!, m, codes.map(color), y)
+    }
+    // Front and alliance labels share coordinates. Fade one out before the other enters.
+    const graphOpacity = summary ? smooth(2 * opacity - 1) : 1
+    if (summary && opacity < 0.5) {
+      c.globalAlpha = smooth(1 - 2 * opacity)
+      this.comparison(summary, m, trends)
+      if (regional) area(954)
+    }
+    if (graphOpacity > 0) {
+      const colors = this.codes.map(color)
+      c.globalAlpha = graphOpacity
+      this.legend(
+        this.codes.map((k) => scene.legend[k]),
+        colors,
+        220,
+      )
+      for (const [i, plot] of this.plots.entries()) {
+        const y = top + i * step
+        c.globalAlpha = i < 4 ? (summary ? 0 : 1 - opacity) : graphOpacity
+        if (!c.globalAlpha) continue
+        if (i === 0 && regional) area(y)
+        else this.row(titles[i], plot, m, colors, y)
+      }
+    }
+    c.restore()
+  }
+}

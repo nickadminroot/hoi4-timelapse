@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from voice import stamp
+from voice import scenes, stamp
 
 
 def quote(value):
@@ -19,7 +19,7 @@ def chapter_text(plan):
     fps = plan["fps"]
     chapters = [";FFMETADATA1"]
     index = []
-    for s in plan["shots"]:
+    for s in scenes(plan):
         start = s["startFrame"]
         end = start + round(s["seconds"] * fps)
         title = s["title"]
@@ -49,7 +49,7 @@ def narration(root, plan, destination):
             out.writeframesraw(bytes(2 * (target - pos)))
             pos = target
 
-        for s in plan["shots"]:
+        for s in scenes(plan):
             start = s["startFrame"] / fps
             for b in s["beats"]:
                 pad(start + b["start"])
@@ -90,11 +90,11 @@ def verify(clip, frames, fps):
 
 def timing(plan):
     """The same integer frame counts drive cuts, chapters and audio length."""
-    fps = plan.setdefault("fps", 24)
-    if not isinstance(fps, int) or fps < 1 or not plan["shots"]:
+    fps = plan.setdefault("fps", 60 if "scene" in plan else 24)
+    if not isinstance(fps, int) or fps < 1 or not scenes(plan):
         raise ValueError("Invalid frame rate or empty timeline")
     frames = 0
-    for s in plan["shots"]:
+    for s in scenes(plan):
         if s.setdefault("startFrame", frames) != frames:
             raise ValueError(f"Inconsistent start of {s['title']}")
         # Match Math.round for positive durations, including half frames.
@@ -164,7 +164,7 @@ def export(root, dest, plan, music, gain, title, *, voice=False):
     fps = plan["fps"]
     clips = root / "clips"
     files = []
-    for i, shot in enumerate(plan["shots"], 1):
+    for i, shot in enumerate(scenes(plan), 1):
         name = f"{i:03}.mp4"
         verify(clips / name, round(shot["seconds"] * fps), fps)
         files.append(f"file {name}")
@@ -245,7 +245,7 @@ def export(root, dest, plan, music, gain, title, *, voice=False):
             ["ffprobe", "-v", "error", "-show_chapters", "-of", "json", str(film)]
         )
         stored = json.loads(info)["chapters"]
-        for chap, shot in zip(stored, plan["shots"], strict=True):
+        for chap, shot in zip(stored, scenes(plan), strict=True):
             if (
                 abs(float(chap["start_time"]) * fps - shot["startFrame"]) > 0.5
                 or chap["tags"]["title"] != shot["title"]

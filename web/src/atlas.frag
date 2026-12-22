@@ -21,6 +21,7 @@ uniform float t;
 uniform float dpr;
 uniform float heatmap;
 uniform bool paper;
+uniform bool film;
 struct Field {uint prov; uint country; uint side; uint flags; vec3 color;};
 ivec2 loc(uint id) {return ivec2(id & 255u,id>>8);}
 vec3 unpackRGB(uint a){return vec3((a>>16)&255u,(a>>8)&255u,a&255u)/255.;}
@@ -356,6 +357,11 @@ void main(){
     vec3 ink=vec3(.14,.155,.15);
     float shelf=exp(-dist*.25);
     vec3 sea=ocean+vec3(.093,.073,.054)*shelf;
+    if(film){
+      // Quiet, screen-locked paper grain behind the film's unboxed charts.
+      float hatch=cos((pixel.x+pixel.y)*1.28);
+      sea=vec3(.847,.893,.929)+.021*shelf+.006*hatch;
+    }
     if(testFlag(center,16u)>.5)sea=mix(sea,center.color,.76);
     outColor=sea;
     if(!wet){

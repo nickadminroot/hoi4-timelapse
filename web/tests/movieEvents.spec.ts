@@ -42,6 +42,7 @@ const moment = (i: number, clock = i) => ({ left: { i, stamp: { run: 1 } }, cloc
 test('the studio keeps both flags, separates participants from losses and honours the result hold', () => {
   const read = (i: number, clock = i) =>
     incidentBadge(repo, moment(i, clock), b, { ...spec, sides: ['Запад', 'Восток'] })!.badge
+  expect(read(1).title).toBe('')
   expect(read(1).rows).toEqual([
     ['Запад / Восток'],
     [{ flags: ['A'] }, '33', { icon: 'ship' }, '17', { flags: ['B'] }],
@@ -51,7 +52,7 @@ test('the studio keeps both flags, separates participants from losses and honour
   expect(read(2).rows[2]).toContain('Потоплено 1 : 4')
   expect(read(3).rows[1]).toEqual(read(2).rows[1])
   expect(read(3).title).toBe('')
-  expect(read(3, 300).rows[2]).toEqual([{ icon: 'sunk' }, 'Потоплено 1 : 7 · 22 июн'])
+  expect(read(3, 300).rows[2]).toEqual([{ icon: 'sunk' }, 'Потоплено 1 : 7'])
 })
 
 test('the naval result itself replaces the heading, with or without confirmed sinkings', () => {

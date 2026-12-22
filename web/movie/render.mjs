@@ -11,9 +11,9 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-const [repo, script, destination, mode = 'render', range = '1:', samples = '0.5'] = process.argv.slice(2)
+const [repo, script, destination, mode = 'render', samples = '0.5', legacySamples] = process.argv.slice(2)
 if (!destination || !['render', 'preview', 'audit'].includes(mode))
-  throw Error('node render.mjs REPLAY PLAN.json OUTPUT [preview|render|audit] [FROM:TO] [0.2,0.6,0.9]')
+  throw Error('node render.mjs REPLAY PLAN.json OUTPUT [preview|render|audit] [0.2,0.6,0.9]')
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
 const c = await json(resolve(repo, 'campaign.json')),
   plan = await json(script)
@@ -23,20 +23,24 @@ const preference = (name) =>
   })
 c.camps = plan.camps ?? (await preference('camps.json')) ?? ''
 if (c.camps) c.campColors = await preference('camp-colors.json')
-const { fps = 24, shots } = plan
-const [start, end] = range.includes(':') ? range.split(':').map(Number) : [Number(range), Number(range)]
-const fractions = samples.split(',').map(Number)
+if (plan.shots && (plan.scene || !Array.isArray(plan.shots) || plan.shots.length !== 1))
+  throw Error('Expected one European scene')
+const scene = (plan.scene ??= plan.shots?.[0])
+if (!scene) throw Error('Missing scene')
+const fps = (plan.fps ??= plan.shots ? 24 : 60)
+scene.from ??= 1
+scene.to ??= c.count
+const count = Math.round(scene.seconds * fps)
+const fractions = (legacySamples ?? (plan.shots && samples === '1:' ? '0.5' : samples)).split(',').map(Number)
 if (
-  !/^\d+(:[1-9]\d*|:)?$/.test(range) ||
+  !Number.isFinite(scene.seconds) ||
   !Number.isInteger(fps) ||
   fps < 1 ||
-  !shots.length ||
-  !(start >= 1 && start <= shots.length) ||
-  end > shots.length ||
-  (end && end < start) ||
+  !Number.isSafeInteger(count) ||
+  count < 2 ||
   fractions.some((x) => !(x >= 0 && x <= 1))
 )
-  throw Error('Invalid time range or fps')
+  throw Error('Invalid duration, preview position or fps')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const bundle = await build({
   configFile: false,
@@ -69,7 +73,9 @@ const server = createServer(async (req, res) => {
         process.env.PYTHON || 'python3',
         costs
           ? ['-B', '-m', 'replay.loss_cost', resolve(repo), db]
-          : camps ? ['-B', '-m', 'replay.camps', db, c.camps] : ['-B', '-m', 'replay.clashes', db],
+          : camps
+            ? ['-B', '-m', 'replay.camps', db, c.camps]
+            : ['-B', '-m', 'replay.clashes', db],
         { cwd: resolve(root, '..'), encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 },
       )
       if (costs) res.setHeader('Content-Encoding', 'gzip')
@@ -114,82 +120,79 @@ try {
   await page.addStyleTag({ content: css })
   await page.addScriptTag({ content: code })
   await page.evaluate(([c, plan]) => studio.open(c, plan), [c, plan])
-  for (let i = start - 1; i < (end || shots.length); i++) {
-    const shot = shots[i],
-      num = String(i + 1).padStart(3, '0'),
-      mark = Date.now(),
-      count = Math.round(shot.seconds * fps)
-    if (mode === 'audit') {
-      const events = await page.evaluate(([i, count]) => studio.audit(i, count), [i, count])
-      await writeFile(resolve(out, `${num}.json`), JSON.stringify({ fps, events }, null, 2) + '\n')
-      for (const event of events)
-        if (event.frames < fps * 2)
-          console.warn(`${num} ${event.key} visible for only ${event.frames} frames`)
-    } else if (mode === 'preview') {
-      for (const f of fractions) {
-        const image = await page.evaluate(([i, f]) => studio.preview(i, f), [i, f])
-        await writeFile(resolve(out, `${num}-${f}.jpg`), Buffer.from(image.split(',')[1], 'base64'))
-      }
-    } else {
-      const temp = resolve(out, `${num}.part.mp4`)
-      const enc = spawn(
-        'ffmpeg',
-        [
-          '-y',
-          '-v',
-          'error',
-          '-threads',
-          '3',
-          '-f',
-          'image2pipe',
-          '-framerate',
-          String(fps),
-          '-c:v',
-          'mjpeg',
-          '-i',
-          'pipe:0',
-          '-vf',
-          'scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p',
-          '-colorspace',
-          'bt709',
-          '-color_primaries',
-          'bt709',
-          '-color_trc',
-          'bt709',
-          '-c:v',
-          'libx264',
-          '-preset',
-          'veryfast',
-          '-threads',
-          '7',
-          '-crf',
-          '16',
-          temp,
-        ],
-        { stdio: ['pipe', 'ignore', 'inherit'] },
-      )
-      sink = enc.stdin
-      sink.on('error', (e) => (problem = e))
-      const closed = once(enc, 'close').catch((e) => {
-        problem = e
-        return [null]
-      })
-      try {
-        await page.evaluate(([i, count, fps]) => studio.record(i, count, fps), [i, count, fps])
-      } finally {
-        sink.end()
-      }
-      if ((await closed)[0] !== 0 || problem) throw problem || Error('FFmpeg failed')
-      sink = null
-      await rename(temp, resolve(out, `${num}.mp4`))
+  const num = '001',
+    mark = Date.now()
+  if (mode === 'audit') {
+    const events = await page.evaluate((count) => studio.audit(count), count)
+    await writeFile(resolve(out, `${num}.json`), JSON.stringify({ fps, events }, null, 2) + '\n')
+    for (const event of events)
+      if (event.frames < fps * 2) console.warn(`${num} ${event.key} visible for only ${event.frames} frames`)
+  } else if (mode === 'preview') {
+    for (const f of fractions) {
+      const image = await page.evaluate((f) => studio.preview(f), f)
+      await writeFile(resolve(out, `${num}-${f}.jpg`), Buffer.from(image.split(',')[1], 'base64'))
     }
-    console.log(
-      num,
-      shot.title,
-      `${((Date.now() - mark) / 1000).toFixed(1)} s`,
-      mode === 'render' ? `${Math.round((count * 1000) / (Date.now() - mark))} fps` : '',
+  } else {
+    const temp = resolve(out, `${num}.part.mp4`)
+    const enc = spawn(
+      'ffmpeg',
+      [
+        '-y',
+        '-v',
+        'error',
+        '-threads',
+        '3',
+        '-f',
+        'image2pipe',
+        '-framerate',
+        String(fps),
+        '-c:v',
+        'mjpeg',
+        '-i',
+        'pipe:0',
+        '-vf',
+        'scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p',
+        '-colorspace',
+        'bt709',
+        '-color_primaries',
+        'bt709',
+        '-color_trc',
+        'bt709',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-threads',
+        '7',
+        '-crf',
+        '16',
+        '-movflags',
+        '+faststart',
+        temp,
+      ],
+      { stdio: ['pipe', 'ignore', 'inherit'] },
     )
+    sink = enc.stdin
+    sink.on('error', (e) => (problem = e))
+    const closed = once(enc, 'close').catch((e) => {
+      problem = e
+      return [null]
+    })
+    try {
+      await page.evaluate(([count, fps]) => studio.record(count, fps), [count, fps])
+    } finally {
+      sink.end()
+    }
+    if ((await closed)[0] !== 0 || problem) throw problem || Error('FFmpeg failed')
+    sink = null
+    await rename(temp, resolve(out, `${num}.mp4`))
   }
+  console.log(
+    num,
+    scene.title ?? 'Европа',
+    `${((Date.now() - mark) / 1000).toFixed(1)} s`,
+    mode === 'render' ? `${Math.round((count * 1000) / (Date.now() - mark))} fps` : '',
+  )
 } finally {
   sink?.destroy()
   await browser.close()

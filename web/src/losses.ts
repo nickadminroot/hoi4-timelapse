@@ -13,6 +13,16 @@ export type LossData = {
   regions: boolean
 }
 
+export const mainCurves = [
+  'est_mil_ic',
+  'soldiers',
+  'owned_ground_ic',
+  'owned_air_ic',
+  'observed_casualties',
+  'loss_ground_ic',
+  'loss_air_ic',
+]
+
 const ground = {
   ground: 'Наземная техника',
   battle: 'Наземные бои',

@@ -20,7 +20,7 @@ type SideSpec = {
   near?: [x: number, y: number]
 }
 
-/** One comparison per shot. Use persistent track numbers, including any detached
+/** One comparison per scene. Use persistent track numbers, including any detached
  * sections to include, never the local front numbers printed in a single save. */
 export type FrontSpec = {
   title: string

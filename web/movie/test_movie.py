@@ -5,7 +5,7 @@ import unittest
 import wave
 from pathlib import Path
 
-from assemble import chapter_text, narration
+from assemble import chapter_text, narration, timing
 from scout import frame_summary, scan
 from voice import prepare, stamp
 
@@ -79,6 +79,28 @@ class Production(unittest.TestCase):
                 f.setpos(round((at / 29 + 0.7) * 48000) - 1)
                 self.assertEqual(f.readframes(2), b"\0\0\2\0")
 
+    def test_europe_is_one_scene_even_with_overlays(self):
+        scene = {"seconds": 5.125, "insets": [{"track": 5}, {"from": 15, "to": 18}]}
+        plan = {"scene": scene}
+        self.assertAlmostEqual(timing(plan), 308 / 60)
+        self.assertEqual(plan["fps"], 60)
+        self.assertEqual(scene["startFrame"], 0)
+        meta, index = chapter_text(plan)
+        self.assertIn("END=308", meta)
+        self.assertEqual(index, "00:00:00  Европа\n")
+        with self.assertRaisesRegex(ValueError, "one European scene"):
+            timing({"scene": scene, "shots": [scene]})
+
+    def test_optional_voice_preserves_scene_and_comments(self):
+        scene = {"comments": [[15, "Баку"]], "beats": [{"text": "Ночь", "frame": 4}]}
+        plan = {"scene": scene}
+        srt = prepare(plan, lambda *_: ("take.wav", 0.5))
+        self.assertIn("00:00:00,700 --> 00:00:01,200", srt)
+        self.assertNotIn("shots", plan)
+        self.assertEqual(scene["comments"], [[15, "Баку"]])
+        self.assertEqual(scene["pace"][0][1], 4)
+        self.assertEqual(timing(plan), 2.5)
+
     def test_invalid_timing(self):
         with self.assertRaises(ValueError):
             prepare(
@@ -86,8 +108,6 @@ class Production(unittest.TestCase):
             )
 
     def test_text_only_plan_has_exact_chapters_without_a_voice_pass(self):
-        from assemble import timing
-
         plan = {"shots": [{"title": "Пролог", "seconds": 0.1875}, {"title": "Бой", "seconds": 2}]}
         self.assertAlmostEqual(timing(plan), 53 / 24)
         self.assertEqual(plan["shots"][1]["startFrame"], 5)

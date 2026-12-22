@@ -1,0 +1,186 @@
+import { expect, test } from '@playwright/test'
+import { chartScale } from '../src/chartWindow'
+import type { Occurrence, Replay } from '../src/data'
+import { mainCurves } from '../src/losses'
+import { alliancePlots } from '../movie/sidebar'
+import {
+  column,
+  europe,
+  H,
+  insetAt,
+  insetHeight,
+  pacing,
+  schedule,
+  W,
+  wrap,
+  type Scene,
+} from '../movie/scene'
+
+const clock = [0, 24, 72, 96, 144, 192, 240, 288, 336]
+const naval = {
+  frame: 3,
+  province: 44,
+  episode: { type: 'naval', number: 8, end: 4, samples: [{ frame: 3, province: 44 }] },
+} as Occurrence
+const repo = {
+  clock,
+  meta: { events: [naval], frames: clock.map(() => ({ run: 1 })) },
+  series: { fronts: { 15: { points: [[2], [3], [4]] } } },
+} as unknown as Replay
+const scene: Scene = {
+  title: 'Европа',
+  view: europe,
+  legend: { 'F:A': 'Запад', 'F:B': 'Восток' },
+  from: 1,
+  to: 9,
+  seconds: 28,
+}
+const view: [number, number, number] = [4800, 690, 1.25]
+
+test('Europe keeps Baku in frame, the sidebar west of Ireland and all three losses under an inset', () => {
+  const [x, y, z] = europe
+  const project = (p: number) => W / 2 + (p - x) * z
+  expect(project(3582)).toBeLessThan(W - 60)
+  expect(project(3582)).toBeGreaterThan(W - 110)
+  expect(project(2636)).toBeGreaterThan(column.x + column.width + 20)
+  expect(H / 2 + (900 - y) * z).toBeLessThan(H - 30)
+  expect(insetHeight).toBeLessThan(4 * column.step)
+  expect(column.top + 7 * column.step).toBeLessThan(H)
+})
+
+test('pace is in game hours, with exact saves, a hold and a single European camera', () => {
+  const at = pacing(clock, {
+    ...scene,
+    pace: [
+      [0.25, 3],
+      [0.5, 3],
+    ],
+  })
+  expect([0, 0.125, 0.25, 0.36, 0.5, 0.75, 1].map(at)).toEqual([0, 36, 72, 72, 72, 204, 336])
+  for (const plan of [
+    { to: 10 },
+    { from: 0 },
+    {
+      pace: [
+        [0.5, 3],
+        [0.4, 5],
+      ],
+    },
+    {
+      pace: [
+        [0.5, 4],
+        [0.7, 2],
+      ],
+    },
+    { pace: [[0.5, 3.5]] },
+  ]) {
+    expect(() => pacing(clock, { ...scene, ...plan })).toThrow()
+  }
+})
+
+test('a front opens and closes a single inset on its first and first absent save, even on seeking', () => {
+  const timeline = schedule(repo, { ...scene, insets: [{ track: 15, view }] })
+  expect(timeline.insets[0].start).toBeCloseTo(2)
+  expect(timeline.insets[0].until).toBeCloseTo(12)
+  expect(insetAt(timeline, 1.98)).toBeUndefined()
+  expect(insetAt(timeline, 2.24)?.opacity).toBeCloseTo(0.5)
+  expect(insetAt(timeline, 4)?.opacity).toBe(1)
+  expect(insetAt(timeline, 11.76)?.opacity).toBeCloseTo(0.5)
+  expect(insetAt(timeline, 12.05)).toBeUndefined()
+  expect(insetAt(timeline, 4)?.cut.spec.view).toEqual(view)
+  expect(timeline.clockAt(0.5)).toBe(168)
+})
+
+test('a naval result remains on its own map, using a single copy of the customised badge', () => {
+  const event = 'sea-8-44-3'
+  const t = schedule(repo, { ...scene, insets: [{ event, view, events: [{ key: event, hold: 4 }] }] })
+  expect(t.events).toHaveLength(0)
+  expect(t.insets[0].cues).toHaveLength(1)
+  expect(t.insets[0].start).toBeCloseTo(6)
+  expect(t.insets[0].until).toBeCloseTo(12)
+  expect(insetAt(t, 11)?.opacity).toEqual(1)
+  expect(insetAt(t, 12.1)).toBeUndefined()
+  expect(schedule(repo, { ...scene, insets: [{ event, view }] }).insets[0].cues[0].e).toBe(naval)
+})
+
+test('a continued engagement uses the held final save instead of disappearing at its timestamp', () => {
+  const e = { ...naval, episode: { ...naval.episode, end: undefined, samples: [{ frame: 3 }, { frame: 9 }] } }
+  const r = { ...repo, meta: { ...repo.meta, events: [e] } } as Replay
+  const t = schedule(r, { ...scene, pace: [[0.7, 9]], events: [{ key: 'sea-8-44-3' }] })
+  expect(t.events[0].until).toBe(28)
+  expect(t.clockAt(0.9)).toBe(clock.at(-1))
+})
+
+test('reject accidental overlapping theatres, invalid triggers and late or duplicate cues', () => {
+  const inset = { from: 2, to: 4, view }
+  expect(() => schedule(repo, { ...scene, insets: [inset, { from: 3, to: 6, view }] })).toThrow(/Overlapping/)
+  expect(() => schedule(repo, { ...scene, insets: [{ track: 31, view }] })).toThrow(/No front/)
+  expect(() => schedule(repo, { ...scene, insets: [{ from: 2, to: 10, view }] })).toThrow(/interval/)
+  expect(() =>
+    schedule(repo, { ...scene, insets: [{ from: 5, to: 6, view, events: [{ key: 'sea-8-44-3' }] }] }),
+  ).toThrow(/after/)
+  expect(() =>
+    schedule(repo, {
+      ...scene,
+      comments: [
+        [3, 'Раз'],
+        [3, 'Два'],
+      ],
+    }),
+  ).toThrow(/timing/)
+})
+
+test('short commentary follows pacing, clears on its own and keeps short prepositions and numbers together', () => {
+  const { captions } = schedule(repo, {
+    ...scene,
+    pace: [[0.5, 3]],
+    comments: [
+      [2, 'Рига', 15],
+      [3, 'Минск'],
+      [5, 'Баку', 3],
+    ],
+  })
+  expect(captions[0].end).toBeCloseTo(14)
+  expect(captions[1].start).toBeCloseTo(14)
+  expect(captions[1].end).toBeCloseTo(17.75)
+  expect(captions[2].end - captions[2].start).toBeCloseTo(3)
+  const lines = wrap('Фронт в Карелии. 100 000 человек', 15, (s) => s.length)
+  expect(lines.join(' ')).toContain('в\u00a0Карелии')
+  expect(lines.join(' ')).toContain('100\u202f000')
+  expect(() => wrap('А Б В Г Д Е Ж З И К Л М Н О П', 1, (s) => s.length)).toThrow(/Shorten/)
+  expect(() => schedule(repo, { ...scene, comments: [[12, 'Минск']] })).toThrow(/outside/)
+})
+
+test('the seven alliance curves use the player fields, keep gaps, and never sum reserves twice', () => {
+  const r = {
+    clock,
+    atIndex: (code: string, k: string, i: number) =>
+      i === 2 ? null : mainCurves.indexOf(k) * 100 + (code === 'F:B' ? 50 : 0) + i,
+  } as unknown as Replay
+  const plots = alliancePlots(r, ['F:A', 'F:B'], chartScale())
+  expect(plots.map((p) => p.key)).toEqual([
+    'est_mil_ic',
+    'soldiers',
+    'owned_ground_ic',
+    'owned_air_ic',
+    'observed_casualties',
+    'loss_ground_ic',
+    'loss_air_ic',
+  ])
+  expect(plots.map((p) => p.rows[0].values[1])).toEqual([1, 101, 201, 301, 401, 501, 601])
+  expect(plots[6].rows[1].values.slice(0, 4)).toEqual([650, 651, null, 653])
+  expect(plots[0].scale.mode).toBe('relative')
+})
+
+test('one anchor per inset, one occurrence per film, and readable intervals', () => {
+  const event = 'sea-8-44-3'
+  expect(() => schedule(repo, { ...scene, insets: [{ view, from: 3, to: 4, event }] })).toThrow(/Choose/)
+  expect(() => schedule(repo, { ...scene, insets: [{ view, event }], events: [{ key: event }] })).toThrow(
+    /Duplicate/,
+  )
+  expect(() => schedule(repo, { ...scene, events: [{ key: event, hold: -1 }] })).toThrow(/duration/)
+  expect(() => schedule(repo, { ...scene, insets: [{ view, from: 9, to: 9 }] })).toThrow(/end/)
+  expect(() => schedule(repo, { ...scene, comments: [[9, 'Поздно']] })).toThrow(/timing/)
+  const held = schedule(repo, { ...scene, pace: [[0.75, 9]], comments: [[9, 'Конец']] })
+  expect(held.captions[0].start).toBeCloseTo(21)
+})

@@ -1,4 +1,4 @@
-"""Time each cut to the narration. Run before render.mjs. See README.md."""
+"""Time a film to optional narration before running render.mjs."""
 
 import argparse
 import hashlib
@@ -6,6 +6,17 @@ import json
 import re
 import wave
 from pathlib import Path
+
+
+def scenes(plan):
+    """Keep already recorded legacy clips usable in the audio and mux passes."""
+    if "scene" not in plan:
+        return plan.get("shots", [])
+    if "shots" in plan:
+        raise ValueError("Expected one European scene")
+    scene = plan["scene"]
+    scene.setdefault("title", "Европа")
+    return [scene]
 
 
 def stamp(t):
@@ -31,11 +42,11 @@ def subtitles(line, start, end):
 
 
 def prepare(plan, synth):
-    fps, cursor = plan.setdefault("fps", 24), 0
-    if not isinstance(fps, int) or fps < 1 or not plan["shots"]:
+    fps, cursor = plan.setdefault("fps", 60 if "scene" in plan else 24), 0
+    if not isinstance(fps, int) or fps < 1 or not scenes(plan):
         raise ValueError("Expected positive integer fps and at least one shot")
     captions = []
-    for shot in plan["shots"]:
+    for shot in scenes(plan):
         t = shot.get("lead", 0.7)
         if not shot["beats"] or t < 0 or shot.get("tail", 0.65) < 0:
             raise ValueError("Missing beats or negative padding in " + shot["title"])
@@ -102,9 +113,9 @@ def main():
     srt = prepare(plan, synth)
     (root / "captions.srt").write_text(srt, encoding="utf-8")
     (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-    for i, s in enumerate(plan["shots"], 1):
+    for i, s in enumerate(scenes(plan), 1):
         print(f"{i:03}  {stamp(s['startFrame'] / plan['fps'])}  {s['seconds']:5.1f}  {s['title']}")
-    print("Total", sum(s["seconds"] for s in plan["shots"]))
+    print("Total", sum(s["seconds"] for s in scenes(plan)))
 
 
 if __name__ == "__main__":

@@ -75,6 +75,7 @@ export class Ground {
   constructor(
     readonly canvas: HTMLCanvasElement,
     readonly repo: Replay,
+    film = false,
   ) {
     const gl = canvas.getContext('webgl2', {
       alpha: false,
@@ -159,6 +160,7 @@ export class Ground {
     ])
       this.loc[k] = gl.getUniformLocation(this.p, k)
     gl.uniform2f(this.loc.world, w, h)
+    gl.uniform1i(gl.getUniformLocation(this.p, 'film'), +film)
   }
   dispose() {
     for (const t of this.textures) this.gl.deleteTexture(t)

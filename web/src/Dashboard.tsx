@@ -9,17 +9,9 @@ import { Graph } from './Graph'
 import { current, label, metrics, origin, places, series, unit } from './metrics'
 import { useSize } from './Timeline'
 import { paletteKey } from './style'
+import { mainCurves as main } from './losses'
 import './dashboard.css'
 
-const main = [
-  'est_mil_ic',
-  'soldiers',
-  'owned_ground_ic',
-  'owned_air_ic',
-  'observed_casualties',
-  'loss_ground_ic',
-  'loss_air_ic',
-]
 const presets: [string, string[]][] = [
   ['Основные', main],
   ['Потери', main.slice(4)],
