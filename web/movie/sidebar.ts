@@ -1,4 +1,4 @@
-import { abbreviated, type Moment, type Replay, type Snapshot } from '../src/data'
+import { abbreviated, clamp, type Moment, type Replay, type Snapshot } from '../src/data'
 import { chartAxis, chartLines, chartScale, chartWindow, type ChartScale } from '../src/chartWindow'
 import { mainCurves, curveTitles } from '../src/losses'
 import { hex, rgb } from '../src/style'
@@ -31,6 +31,32 @@ function printColor(color: number) {
   const luma = 0.24 * r + 0.66 * g + 0.1 * b
   const channel = (n: number) => Math.min(255, Math.max(0, Math.round((n - luma) * 1.5 + Math.min(luma, 78))))
   return hex(channel(r) * 65536 + channel(g) * 256 + channel(b))
+}
+
+// The labels follow their dots. Subtracting one line height per rank turns
+// the minimum-spacing constraint into a simple ordering constraint. Pool only
+// overlapping neighbours so each cluster stays centred on its actual points.
+export function chartLabels(points: (number | null)[], top: number, bottom: number, gap = 22) {
+  const labels = points.map((point, index) => ({ point, index, y: point ?? bottom }))
+  labels.sort((a, b) => a.y - b.y)
+  const groups: { center: number; count: number }[] = []
+  for (const [i, label] of labels.entries()) {
+    let center = label.y - i * gap,
+      count = 1
+    while (groups.length && groups.at(-1)!.center > center) {
+      const prev = groups.pop()!
+      center = (prev.center * prev.count + center * count) / (prev.count + count)
+      count += prev.count
+    }
+    groups.push({ center, count })
+  }
+  const limit = bottom - (labels.length - 1) * gap
+  let i = 0
+  for (const { center, count } of groups) {
+    const start = clamp(center, top, limit)
+    for (let j = 0; j < count; j++, i++) labels[i].y = start + i * gap
+  }
+  return labels
 }
 
 export function alliancePlots(repo: Replay, codes: string[], scale: ChartScale): Trend[] {
@@ -137,7 +163,7 @@ export class Sidebar {
     colors: string[],
     x: number,
     y: number,
-    w: number,
+    space: number,
     h: number,
     current?: (number | null)[],
   ) {
@@ -145,10 +171,15 @@ export class Sidebar {
       { rows, scale } = plot
     const range = chartWindow(this.repo.clock, rows, scale, m.clock)
     const { lines, lo, hi } = chartLines(this.repo, rows, scale, range, current)
-    const axis = chartAxis(range, x - 3, x + w + 3)
+    const compact = space < 130
+    const w = compact ? space : space - 85
+    // Keep the newest sample on the right even in the first hour of a series.
+    const axis = chartAxis({ ...range, a: Math.min(range.a, range.b - 1) }, x - 3, x + w + 3)
+    const endX = axis.x(range.b)
     const at = (v: number) => y + h - ((v - lo) / (hi - lo)) * h
     c.lineJoin = c.lineCap = 'round'
-    for (const [i, { segments, end }] of lines.entries()) {
+    const points = lines.map(({ end }) => (end == null ? null : at(end)))
+    for (const [i, { segments }] of lines.entries()) {
       c.beginPath()
       for (const segment of segments) {
         for (const [j, [t, n]] of segment.entries()) {
@@ -156,25 +187,47 @@ export class Sidebar {
           else c.moveTo(axis.x(t), at(n))
         }
       }
-      c.lineWidth = w < 130 ? 2 : 2.7
+      c.lineWidth = compact ? 2 : 2.7
       c.strokeStyle = colors[i]
       c.stroke()
-      if (end != null) {
+      const point = points[i]
+      if (point != null) {
         c.beginPath()
-        c.arc(axis.x(range.b), at(end), w < 130 ? 2.5 : 3.6, 0, 2 * Math.PI)
+        c.arc(endX, point, compact ? 2.5 : 3.6, 0, 2 * Math.PI)
         c.fillStyle = colors[i]
         c.fill()
       }
     }
-    return lines.map((l) => l.end)
+    const labels = chartLabels(points, y - 6, y + h + 5)
+    for (const [rank, label] of labels.entries()) {
+      const { point, index } = label
+      const value = lines[index].end
+      const text = value == null ? '—' : abbreviated(value)
+      const color = colors[index]
+      if (compact) {
+        // Three small loss plots only have room below. Keep the same vertical order.
+        this.label(text, x, y + h + 22 + rank * 22, 19, 700, 'left', space, color)
+        continue
+      }
+      const tx = x + w + 16
+      // A short connector only appears when a label has moved away from its dot.
+      if (point != null && point !== label.y) {
+        c.save()
+        c.globalAlpha *= 0.75 * smooth(Math.abs(point - label.y) / 5)
+        c.strokeStyle = color
+        c.lineWidth = 1.5
+        c.beginPath()
+        c.moveTo(endX + 3, point)
+        c.bezierCurveTo(endX + 9, point, tx - 10, label.y, tx - 4, label.y)
+        c.stroke()
+        c.restore()
+      }
+      this.label(text, tx, label.y + 1.5, 21, 690, 'left', right - tx, color)
+    }
   }
   private row(title: string, plot: Plot, m: Moment, colors: string[], y: number) {
     this.label(title, left, y + 12, 20, 590)
-    const values = this.spark(plot, m, colors, left + 1, y + 33, width - 86, 61)
-    for (const [j, n] of values.entries()) {
-      const center = y + 63 + (j - (values.length - 1) / 2) * 24
-      this.label(n == null ? '—' : abbreviated(n), right, center, 21, 690, 'right', 73, colors[j])
-    }
+    this.spark(plot, m, colors, left + 1, y + 33, width - 1, 61)
   }
   private comparison({ title, sides }: Summary, m: Moment, trends: Trend[]) {
     const { primary, rows } = filmDisplay(this.repo, this.scene.front!)
@@ -207,7 +260,7 @@ export class Sidebar {
     for (const [i, trend] of trends.entries()) {
       const x = left + i * (w + 12)
       this.label(trends.length === 3 ? curveTitles[i] : chartLabel(trend.key), x, y + 36, 18, 600, 'left', w)
-      const values = this.spark(
+      this.spark(
         trend,
         m,
         colors,
@@ -217,8 +270,6 @@ export class Sidebar {
         69,
         sides.map((s) => s.values[trend.key]),
       )
-      for (const [j, n] of values.entries())
-        this.label(n == null ? '—' : abbreviated(n), x, y + 149 + j * 22, 19, 700, 'left', w, colors[j])
     }
   }
   draw(

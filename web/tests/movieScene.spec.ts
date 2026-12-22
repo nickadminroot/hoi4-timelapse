@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { chartScale } from '../src/chartWindow'
 import type { Occurrence, Replay } from '../src/data'
 import { mainCurves } from '../src/losses'
-import { alliancePlots } from '../movie/sidebar'
+import { alliancePlots, chartLabels } from '../movie/sidebar'
 import {
   column,
   europe,
@@ -170,6 +170,48 @@ test('the seven alliance curves use the player fields, keep gaps, and never sum 
   expect(plots.map((p) => p.rows[0].values[1])).toEqual([1, 101, 201, 301, 401, 501, 601])
   expect(plots[6].rows[1].values.slice(0, 4)).toEqual([650, 651, null, 653])
   expect(plots[0].scale.mode).toBe('relative')
+})
+
+test('movie values follow the current dots, preserving series identity through a crossing and rewind', () => {
+  const place = (a: number, b: number) => chartLabels([a, b], 0, 72).map(({ index, y }) => [index, y])
+  const before = place(66, 6)
+  expect(before).toEqual([
+    [1, 6],
+    [0, 66],
+  ])
+  expect(place(50.5, 18.25)).toEqual([
+    [1, 18.25],
+    [0, 50.5],
+  ])
+  expect(place(38, 34)).toEqual([
+    [1, 25],
+    [0, 47],
+  ])
+  expect(place(36, 36)).toEqual([
+    [0, 25],
+    [1, 47],
+  ])
+  expect(place(34, 38)).toEqual([
+    [0, 25],
+    [1, 47],
+  ])
+  expect(place(6, 66)).toEqual([
+    [0, 6],
+    [1, 66],
+  ])
+  expect(place(66, 6)).toEqual(before)
+})
+
+test('close chart labels share the available space without pushing the other labels out of the row', () => {
+  const ys = (...points: (number | null)[]) => chartLabels(points, 0, 72).map((label) => label.y)
+  expect(ys(51)).toEqual([51])
+  expect(ys(5, 3, 58)).toEqual([0, 22, 58])
+  expect(ys(70, 68, 69)).toEqual([28, 50, 72])
+  expect(ys(33, 42, 36)).toEqual([15, 37, 59])
+  expect(chartLabels([null, 10], 0, 72)).toEqual([
+    { point: 10, index: 1, y: 10 },
+    { point: null, index: 0, y: 72 },
+  ])
 })
 
 test('one anchor per inset, one occurrence per film, and readable intervals', () => {
