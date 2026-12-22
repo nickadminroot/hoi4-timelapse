@@ -15,7 +15,7 @@ export function frontDisplay(s: Series, saved?: Partial<FrontDisplay> | null): F
       : 'soldiers'
   const rows = Array.isArray(saved?.rows)
     ? saved.rows
-    : ['organisation', 'tanks', 'field_artillery', 'planes']
+    : ['field_artillery', 'tanks', 'planes', 'org_damage', 'air_org_damage']
   const chart =
     saved?.chart && fields.includes(saved.chart)
       ? saved.chart

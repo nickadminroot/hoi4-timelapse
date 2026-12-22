@@ -517,6 +517,9 @@ section.map-chart {
   overflow: auto;
   overscroll-behavior: contain;
 }
+.map-chart-values.pair {
+  grid-template-columns: minmax(0, 1fr);
+}
 .map-chart-values > .row {
   gap: 6px;
   color: #c7d6e5;

@@ -84,8 +84,10 @@ def _activity(wings):
     }
 
 
-def flights(db: sqlite3.Connection, frame: int, tags: list[str], start: int) -> dict:
-    """Use the selected tags throughout (start, frame]. Empty selection means world.
+def flights(
+    db: sqlite3.Connection, frame: int, tags: list[str], start: int, *, membership=False
+) -> dict:
+    """Use the selected tags or historical camp membership in (start, frame].
 
     own/enemy contain losses by cause, also broken down by class and region.
     enemy is the credit recorded for the selected tags. Only enemy.air_combat
@@ -126,7 +128,10 @@ def flights(db: sqlite3.Connection, frame: int, tags: list[str], start: int) -> 
         gaps=[],
     )
     if start < frame:
-        _interval(db, result, match, (start, frame, *tags))
+        if membership:
+            _interval(db, result, "in_camp(tag,frame)", (start, frame))
+        else:
+            _interval(db, result, match, (start, frame, *tags))
     wings = rows(
         db,
         f"""SELECT m.tag,m.unit,m.region,m.mission,m.executing,

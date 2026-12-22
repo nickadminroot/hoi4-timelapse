@@ -4,18 +4,18 @@ import { advantage, frontDisplay, frontNumber, maxRows } from '../src/frontDispl
 
 const archive = {
   groundKeys: ['organisation', 'line_battalions', 'mobile_battalions', 'hardness_sum', 'soft_attack'],
-  frontKeys: ['front_losses', 'reported_losses', 'estimated_losses', 'org_damage', 'planes_lost'],
+  frontKeys: ['front_losses', 'reported_losses', 'estimated_losses', 'org_damage', 'air_org_damage', 'planes_lost'],
 } as Series
 
 test('compact front defaults, saved order, explicit empty list, older archives', () => {
   expect(frontDisplay(archive)).toEqual({
     primary: 'soldiers',
-    rows: ['organisation', 'tanks', 'field_artillery', 'planes'],
+    rows: ['field_artillery', 'tanks', 'planes', 'org_damage', 'air_org_damage'],
     chart: 'front_losses',
   })
   expect(frontDisplay({} as Series)).toEqual({
     primary: 'soldiers',
-    rows: ['tanks', 'field_artillery', 'planes'],
+    rows: ['field_artillery', 'tanks', 'planes'],
     chart: 'soldiers',
   })
   expect(

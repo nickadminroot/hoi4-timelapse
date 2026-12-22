@@ -93,6 +93,8 @@ function uniqueColor(code: string, rgbCode?: number) {
   ][hash(code) % 11]
 }
 export function color(repo: Replay, code: string) {
+  if (code === 'F:A') return '#4af0cc'
+  if (code === 'F:B') return '#ff5274'
   const f = repo.meta.factions[code]
   if (f)
     return coalitions[f.name] || (f.name.includes('сопроцветания') ? '#ee8fe7' : uniqueColor(code, f.color))
@@ -101,6 +103,8 @@ export function color(repo: Replay, code: string) {
 export function mapColor(repo: Replay, s: Snapshot, tag: string, lens: Lens) {
   const n = s.data.nations[tag]
   if (!n) return neutral
+  if (repo.plan && (lens === 'fronts' || lens === 'alliances'))
+    return faction(n[0]) ? color(repo, n[0]) : neutral
   if (lens === 'fronts' && !n[1]) return neutral
   return color(repo, ['fronts', 'alliances'].includes(lens) ? n[0] : tag)
 }
@@ -127,6 +131,8 @@ const countries: Dict<number> = {
 }
 const ivory = 0xf2ebd5
 export function pigment(repo: Replay, code: string) {
+  if (code === 'F:A') return 0x539987
+  if (code === 'F:B') return 0xc36976
   const f = repo.meta.factions[code]
   if (f) {
     if (pigments[f.name]) return pigments[f.name]
@@ -236,11 +242,11 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
       a = s.data.nations[tag],
       side = a?.[0] || tag
     const mixed = ['fronts', 'alliances'].includes(lens)
-    const group = mixed && faction(side) && (a?.[1] || lens !== 'fronts') ? side : tag
+    const group = mixed && faction(side) && (repo.plan || a?.[1] || lens !== 'fronts') ? side : tag
     groups[i] = repo.index[group] || i
     const matches = include(o.filter, tag, side)
     if (paper) {
-      const inactive = !a || (lens === 'fronts' && !a[1])
+      const inactive = !a || (repo.plan && mixed ? !faction(side) : lens === 'fronts' && !a[1])
       let c = inactive ? tint(ivory, 0xcad9bb, (hash(tag) % 14) / 28) : pigment(repo, mixed ? side : tag)
       if (o.paperColors) c = o.paperColors[mixed ? side : tag] ?? o.paperColors['*'] ?? c
       if (lens === 'occupation') c = tint(c, ivory, 0.57)

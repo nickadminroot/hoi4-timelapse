@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 
+from .camps import CAMPS, at, month_end, side_at, snapshot_at
 from .core import rows
 from .flights import flights
 from .forces import _models, forces
@@ -94,7 +95,7 @@ def economy(db, frame, tags):
     return result
 
 
-def battles(db, frame, tags, province=None):
+def battles(db, frame, tags, province=None, member_at=None):
     # A shared report can list multiple participants on either side. Preserve
     # the report once, including the opposing side of the selected countries.
     select = "AND province=?" if province else ""
@@ -122,8 +123,15 @@ def battles(db, frame, tags, province=None):
         "SELECT battle,attacker,tag FROM battle_countries WHERE frame=?", (frame,)
     ):
         if idx in lookup:
-            lookup[idx]["attack" if attack else "defense"]["tags"].append(tag)
-            if tag in tags:
+            battle = lookup[idx]
+            side = battle["attack" if attack else "defense"]
+            side["tags"].append(tag)
+            member = member_at(tag, battle["hours"]) if member_at else tag in tags
+            if member_at:
+                side.setdefault("members", [])
+                if member:
+                    side["members"].append(tag)
+            if member:
                 relevant.add(idx)
     return [i for i in items if not tags or i["battle"] in relevant]
 
@@ -140,7 +148,7 @@ def battle(db, frame, number):
     return {"equipment": equipment, "models": _ids(db, frame, equipment)}
 
 
-def losses(db, frame, tags, start, code):
+def losses(db, frame, tags, start, code, membership=False):
     (run,) = db.execute("SELECT run FROM frames WHERE frame=?", (frame,)).fetchone()
     (first,) = db.execute(
         "SELECT min(frame) FROM frames WHERE run=?", (run,)
@@ -151,7 +159,9 @@ def losses(db, frame, tags, start, code):
     # Membership is evaluated at the time of each change, so an alliance does
     # not inherit the previous losses of a new member.
     match, codes = _where(tags, "l.tag")
-    if code and code.startswith("F:"):
+    if membership:
+        match, codes = "in_camp(l.tag,l.frame)", ()
+    elif code and code.startswith("F:"):
         match = "c.side=?"
         codes = (code,)
     items = rows(
@@ -171,6 +181,18 @@ def losses(db, frame, tags, start, code):
         ("supply_log", "supply", ("tag",)),
     ]:
         filt, cond = _where(tags, *keys)
+        if membership and name != "supply":
+            # Crew and killer can both have changed sides since the sinking.
+            when = "hours" if name == "ships" else "month"
+            func = "in_camp_at" if name == "ships" else "in_camp_month"
+            result[name] = rows(
+                db,
+                f"""SELECT *,{func}({keys[0]},{when}) AS own,
+                    {func}({keys[1]},{when}) AS hit FROM {table}
+                    WHERE frame=? AND (own OR hit)""",
+                (frame,),
+            )
+            continue
         result[name] = rows(
             db, f"SELECT * FROM {table} WHERE frame=? AND {filt}", (frame, *cond)
         )
@@ -218,6 +240,33 @@ def inventory(db, frame, tags):
     return {"available": True, "stock": entries, "models": _ids(db, frame, entries)}
 
 
+def _membership(db, plan, frame, code):
+    hours = [
+        row[0]
+        for row in db.execute(
+            """SELECT hours FROM frames WHERE frame<=? AND
+           run=(SELECT run FROM frames WHERE frame=?) ORDER BY frame""",
+            (frame, frame),
+        )
+    ]
+    first = frame - len(hours) + 1
+
+    def contains(tag, day):
+        return side_at(plan, tag, day) == code
+
+    def member_at(tag, hour):
+        day = snapshot_at(hours, 1, len(hours), hour)
+        return contains(tag, first + day - 1)
+
+    def member_month(tag, month):
+        return member_at(tag, month_end(month))
+
+    db.create_function("in_camp_month", 2, member_month, deterministic=True)
+    db.create_function("in_camp", 2, contains, deterministic=True)
+    db.create_function("in_camp_at", 2, member_at, deterministic=True)
+    return member_at
+
+
 def detail(
     db,
     what,
@@ -232,9 +281,11 @@ def detail(
     radius_px=None,
     district=None,
     zones=None,
+    plan=None,
 ):
     if what == "route":
         return route(db, frame, kind, number)
+    sides = at(plan, frame) if plan else None
     if what == "forces":
         alliance = district is not None or code and code.startswith("F:")
         return forces(
@@ -247,20 +298,30 @@ def detail(
             radius_px=radius_px,
             district=district,
             zones=zones,
+            sides=sides,
         )
     if what == "battle":
         return battle(db, frame, number)
     if what == "national":
         return national(db, frame, code)
-    tags = _tags(db, frame, code)
+    membership = plan is not None and code in CAMPS
+    member_at = None
+    if membership:
+        tags = [k for k, v in sides.items() if v == code and not k.startswith("F:")]
+        if not tags:
+            raise ValueError("Лагеря нет в текущем кадре")
+        if what in ("losses", "flights", "battles"):
+            member_at = _membership(db, plan, frame, code)
+    else:
+        tags = _tags(db, frame, code)
     if what == "flights":
-        return flights(db, frame, list(tags), start or 1)
+        return flights(db, frame, list(tags), start or 1, membership=membership)
     if what == "economy":
         return economy(db, frame, tags)
     if what == "battles":
-        return battles(db, frame, tags, province)
+        return battles(db, frame, tags, province, member_at)
     if what == "losses":
-        return losses(db, frame, tags, start, code)
+        return losses(db, frame, tags, start, code, membership)
     if what == "inventory":
         return inventory(db, frame, tags)
     raise ValueError("Неизвестный запрос")

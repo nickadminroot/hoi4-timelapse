@@ -25,7 +25,7 @@ import { episodeKey, present, site } from './episodes'
 import type { Occurrence } from './data'
 
 export type Page = 'map' | 'analysis' | 'events' | 'reports'
-export type Popup = '' | 'search' | 'settings' | 'library' | 'calendar' | 'bookmark' | 'help'
+export type Popup = '' | 'search' | 'settings' | 'camps' | 'library' | 'calendar' | 'bookmark' | 'help'
 export type Tab = 'units' | 'stock' | 'economy' | 'bureau' | 'losses' | 'battles' | 'sky'
 export type Board = 'detail' | 'fronts' | 'actors' | 'garrisons'
 export type Target = { cam: Camera } | Selection | { kind: 'home' | 'world' | 'in' | 'out' | 'route' }
@@ -114,6 +114,7 @@ export function initialChart(repo: Replay) {
         .sort((a, b) => b.peak - a.peak)
       if (ranked.length >= (alliances ? 2 : 1)) {
         const codes = ranked.slice(0, 4).map((row) => row.code)
+        if (repo.plan && alliances) return { metric, codes: codes.sort() }
         // Keep named coalitions' established colours before assigning contrast
         // colours to custom alliances with similar map colours.
         const colors = plotColors(repo, [...codes].reverse())
@@ -230,7 +231,7 @@ export class Player {
     this.compare = chart.codes
     this.metric = chart.metric
     this.scope = { kind: 'world', codes: this.compare }
-    if (q.get('theme') === 'paper') this.options.theme = 'paper'
+    if (q.get('theme') === 'neon') this.options.theme = 'neon'
     const flags = q.get('layers')
     if (flags && /^[01]{10,12}$/.test(flags)) {
       layerKeys.forEach((k, i) => {
@@ -357,9 +358,10 @@ export class Player {
     const cam = this.camera
     return {
       id: this.repo.c.id,
-      theme: this.options.theme === 'paper' ? 'paper' : '',
+      camps: this.repo.c.camps || (urlParams().has('camps') ? 'off' : ''),
+      theme: this.options.theme === 'neon' ? 'neon' : '',
       layers:
-        layerKeys.every((k) => this.options[k] === DEFAULT_OPTIONS[k]) && this.options.theme === 'neon'
+        layerKeys.every((k) => this.options[k] === DEFAULT_OPTIONS[k])
           ? ''
           : layerKeys.map((k) => +this.options[k]).join(''),
       frame: this.closest + 1,

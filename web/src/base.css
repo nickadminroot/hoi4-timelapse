@@ -575,6 +575,15 @@ kbd {
     margin-left: auto;
   }
 }
+@media (max-width: 1510px) {
+  .top .camp-mode span {
+    display: none;
+  }
+  .top .camp-mode {
+    padding: 0;
+    width: 32px;
+  }
+}
 @media (max-width: 1230px) {
   .top {
     gap: 11px;

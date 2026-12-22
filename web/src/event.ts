@@ -4,6 +4,7 @@ import type { Player } from './player'
 export const eventTypes: Record<string, string> = {
   pocket_siege: 'Котёл',
   naval_battle: 'Морское сражение',
+  camp_change: 'Смена лагеря',
   faction_join: 'Вступление в альянс',
   faction_leave: 'Выход из альянса',
   war_start: 'Начало боевых действий',
@@ -20,5 +21,5 @@ export const eventTypes: Record<string, string> = {
 }
 export function eventName(p: Player, e: Occurrence) {
   const name = (k: string) => short(p.repo.name(k))
-  return `${eventTypes[e.kind] || e.kind} · ${e.state ? p.repo.state(e.state) : [name(e.a), e.b && name(e.b)].filter(Boolean).join(e.kind.includes('faction') ? ' → ' : ' × ')}`
+  return `${eventTypes[e.kind] || e.kind} · ${e.state ? p.repo.state(e.state) : [name(e.a), e.b && name(e.b)].filter(Boolean).join(e.kind.includes('faction') || e.kind === 'camp_change' ? ' → ' : ' × ')}`
 }

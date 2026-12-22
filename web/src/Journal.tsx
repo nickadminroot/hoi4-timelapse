@@ -63,7 +63,7 @@ function stories(p: Player) {
     where = (n: number | null) => (n ? r.city(n) : '')
   function entry(e: Occurrence, i: number): Story {
     const type = e.kind,
-      group = type.split('_')[0] as Group,
+      group = type === 'camp_change' ? 'faction' : (type.split('_')[0] as Group),
       frame = e.frame,
       topic = eventTypes[type],
       v = fmt(e.value)

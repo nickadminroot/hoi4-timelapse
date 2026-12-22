@@ -246,6 +246,7 @@ def forces(
     district: int | None = None,
     zones: dict | None = None,
     radius_px: float | None = None,
+    sides: dict | None = None,
 ) -> dict:
     """Вернуть JSON-совместимый состав сил в кадре frame (ID из frames).
 
@@ -293,14 +294,36 @@ def forces(
     cur = db.cursor()
     cur.row_factory = None  # Сохраняем настройки соединения вызывающей стороны.
     try:
-        divisions = _units(
-            cur,
-            frame,
-            province,
-            front,
-            tag,
-            None if district is not None else side,
-            wings=False,
+        # With synthetic camps, use the combat side on a front (including
+        # volunteers), and the country of origin in the global roster.
+        local = front is not None or province is not None or district is not None
+        actual = None if sides is not None else side
+
+        def regroup(units):
+            if sides is None:
+                return units
+            result = []
+            for u in units:
+                if "combat_side" in u:
+                    u["origin_side"] = sides.get(u["tag"], u["tag"])
+                    u["combat_side"] = sides.get(u["combat_side"], u["combat_side"])
+                    u["side"] = u["combat_side" if local else "origin_side"]
+                else:
+                    u["side"] = sides.get(u["tag"], u["tag"])
+                if not side or side == u["side"]:
+                    result.append(u)
+            return result
+
+        divisions = regroup(
+            _units(
+                cur,
+                frame,
+                province,
+                front,
+                tag,
+                None if district is not None else actual,
+                wings=False,
+            )
         )
         if radius_px is not None:
             for d in divisions:
@@ -324,8 +347,14 @@ def forces(
                 d["side"] = d["combat_side"]
             wings, ships = [], []
         else:
-            wings = _units(cur, frame, province, front, tag, side, wings=True)
-            ships = _ships(cur, frame, province, tag, side) if front is None else []
+            wings = regroup(
+                _units(cur, frame, province, front, tag, actual, wings=True)
+            )
+            ships = (
+                regroup(_ships(cur, frame, province, tag, actual))
+                if front is None
+                else []
+            )
         totals = {
             "divisions": len(divisions),
             "wings": len(wings),

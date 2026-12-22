@@ -224,7 +224,16 @@ test('exact source, date lookup, bookmarks, next and previous through interpolat
 })
 
 test('change cutoff and preserve air strength, settings URL and movable map', async ({ page: p }) => {
-  await expect(p.locator('.b-ratios .b-hist span')).toHaveText(['Организация', 'Танки', 'Орудия', 'Самолёты'])
+  await expect(button(p, 'Хроника')).toHaveAttribute('aria-pressed', 'true')
+  await button(p, 'Неон').click()
+  await expect(p).toHaveURL(/theme=neon/)
+  await expect(p.locator('.b-ratios .b-hist span')).toHaveText([
+    'Орудия',
+    'Танки',
+    'Самолёты',
+    'Урон по орг. · 7 дн.',
+    'Авиация по орг. · 7 дн.',
+  ])
   const air = p.locator('.b-compare').filter({ hasText: 'Самолёты' }),
     airText = await air.innerText()
   await button(p, 'Настройки плеера').click()
@@ -303,6 +312,7 @@ test('local scope and country reports load, unit route returns to map', async ({
 test('changing the map statistic preserves totals and survives a reload in Chronicle', async ({
   page: p,
 }) => {
+  await button(p, 'Неон').click()
   await button(p, 'Настроить слои').click()
   const counter = p.getByLabel('Число на фронте')
   await counter.selectOption('medium_tanks')
@@ -323,11 +333,12 @@ test('click a pocket on the map at an intermediate date, rewind and inspect the 
   page: p,
 }) => {
   await expect(p.locator('.b-heading')).toContainText('Восточный фронт')
-  await p.mouse.move(672, 410)
+  // The pin stays at the battle site, even when the caption moves or folds.
+  await p.mouse.move(676, 459)
   await expect(p.locator('.map-hint .event-parties')).toContainText('СССР')
   await expect(p.locator('.map-hint .event-parties .flag')).toHaveCount(1)
   await expect(p.locator('.map-hint .event-detail')).toContainText('9 див.')
-  await p.mouse.click(672, 410)
+  await p.mouse.click(676, 459)
   const current = p.locator('.chronicle-entry.on')
   await expect(current).toContainText('Станиславов')
   await frame(p, 841)
@@ -430,6 +441,7 @@ test('province divisions are off by default and only appear at close zoom', asyn
 test('configure independent front labels in both styles and restore them from the URL', async ({
   page: p,
 }) => {
+  await button(p, 'Неон').click()
   const layers = button(p, 'Настроить слои'),
     check = (name: string) => p.getByRole('checkbox', { name, exact: true })
   await layers.click()
@@ -537,12 +549,13 @@ test('customize the headline, ordered rows and graph independently and persist t
   await expect(field).toHaveValue('air_str_damage')
   await expect(p.locator('.b-strength span')).toHaveText('Танки')
   await expect(p.locator('.b-ratios .b-hist span')).toHaveText([
-    'Организация',
     '↓ Потери самолётов · 7 дн.',
-    'Против пехоты',
     'Самолёты',
+    'Урон по орг. · 7 дн.',
+    'Против пехоты',
+    'Авиация по орг. · 7 дн.',
   ])
-  await p.locator('.b-compare').nth(2).click()
+  await p.locator('.b-compare').nth(3).click()
   await expect(field).toHaveValue('soft_attack')
   await p.locator('.b-chart .scale-summary').click()
   await button(p, 'Абсолютный').click()
@@ -559,4 +572,30 @@ test('customize the headline, ordered rows and graph independently and persist t
   await button(p, 'Вернуть исходные показатели').click()
   await expect(field).toHaveValue('front_losses')
   await expect(p.locator('.b-strength span')).toHaveText('Личный состав')
+})
+
+test('camp selection groups the opening and the current front without changing the recording', async ({
+  page: p,
+}) => {
+  await button(p, 'Альянсы и лагеря').click()
+  await button(p, 'Два лагеря').click()
+  const anchor = p.getByLabel('Опорная страна')
+  await anchor.selectOption('GER')
+  await expect(p.locator('.camp-roster h3').first()).toContainText('За Германию')
+  await expect(p.locator('.camp-roster h3').last()).toContainText('Против Германии')
+  // Avoid editing library preferences in a shared installation.
+  await p.route('**/api/camps', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ id: '1936-1941', anchor: 'GER' })
+    await route.fulfill({ json: { anchor: 'GER' } })
+  })
+  await button(p, 'Применить').click()
+  await expect(p).toHaveURL(/camps=GER/)
+  await expect(p.locator('.b-total')).toHaveText(['3 650 336', '2 236 681'])
+  await expect(p.locator('section.map-chart')).toContainText('За Германию')
+  await expect(p.locator('section.map-chart')).toContainText('Против Германии')
+  await expect(button(p, 'Хроника')).toHaveAttribute('aria-pressed', 'true')
+  await button(p, 'Альянсы и лагеря').click()
+  await expect(button(p, 'Два лагеря')).toHaveAttribute('aria-pressed', 'true')
+  await button(p, 'Игровые альянсы').click()
+  await expect(button(p, 'Применить')).toBeEnabled()
 })

@@ -341,7 +341,7 @@ function MapChart({
           <Button icon={ChevronDown} tip="Свернуть график на карте" size={16} onClick={() => fold(true)} />
         </div>
         <Graph {...plot} mini />
-        <div className="map-chart-values">
+        <div className={p.repo.plan && plot.rows.length === 2 ? 'map-chart-values pair' : 'map-chart-values'}>
           {plot.rows.map((row) => {
             const value = current(p, row)
             const name = multi ? label(row.key) : short(row.name)

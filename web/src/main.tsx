@@ -6,6 +6,7 @@ import {
   ChartNoAxesCombined,
   CircleHelp,
   LibraryBig,
+  FlagTriangleRight,
   ListTree,
   Map as MapIcon,
   Search,
@@ -96,6 +97,15 @@ function Top() {
           icon={CircleHelp}
           onClick={() => p.popup('help')}
         />
+        <Button
+          icon={FlagTriangleRight}
+          tip="Альянсы и лагеря"
+          className="camp-mode"
+          lit={!!p.repo.plan}
+          onClick={() => p.popup('camps')}
+        >
+          <span>{p.repo.plan ? 'Два лагеря' : 'Альянсы'}</span>
+        </Button>
         <Button tip="Настройки плеера" icon={Settings2} onClick={() => p.popup('settings')} />
       </div>
     </header>
@@ -256,7 +266,8 @@ function App() {
         const id = urlParams().get('id'),
           c = campaigns.find((c) => c.id === id) || campaigns[0]
         show(c.title + ' · загружаем карту и показатели')
-        const repo = await Replay.load(c, a.signal)
+        const mode = id === c.id ? urlParams().get('camps') : null
+        const repo = await Replay.load(mode ? { ...c, camps: mode === 'off' ? '' : mode } : c, a.signal)
         if (live) {
           p = new Player(repo)
           set(p)

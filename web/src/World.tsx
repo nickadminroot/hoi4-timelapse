@@ -645,7 +645,7 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
     .filter(
       (k) =>
         p.s.data.coalitions[k] &&
-        Object.values(p.s.data.nations).some((n) => n[0] === k && (n[1] || lens === 'alliances')),
+        Object.values(p.s.data.nations).some((n) => n[0] === k && (r.plan || n[1] || lens === 'alliances')),
     )
     .sort((a, b) => a.localeCompare(b))
     .slice(0, 3)
@@ -682,7 +682,7 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
             {lens === 'fronts' && (
               <span>
                 <i className="square" style={{ background: paper ? '#eeeece' : '#828f9f' }} />
-                Нейтральные
+                {r.plan ? 'Вне лагерей' : 'Нейтральные'}
               </span>
             )}
           </>

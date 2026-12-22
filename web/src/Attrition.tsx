@@ -37,7 +37,8 @@ type Equipment = Design & {
   first: number
   last: number
 }
-type Ship = {
+type HistoricalSides = { own?: number; hit?: number }
+type Ship = HistoricalSides & {
   tag: string
   model: number
   name: string
@@ -49,7 +50,7 @@ type Ship = {
   killer_name: string
   killer_definition: string
 }
-type Convoy = { owner: string; killer: string; month: number; convoys: number }
+type Convoy = HistoricalSides & { owner: string; killer: string; month: number; convoys: number }
 type Supply = {
   tag: string
   resource: string
@@ -59,7 +60,7 @@ type Supply = {
   last_train_province: number
 }
 type Losses = { start: number; equipment: Equipment[]; ships: Ship[]; convoys: Convoy[]; supply: Supply[] }
-type Side = { tags: string[]; leader?: number; lost?: number; air?: number }
+type Side = { members?: string[]; tags: string[]; leader?: number; lost?: number; air?: number }
 type Battle = {
   battle: number
   hours: number
@@ -530,8 +531,8 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
           count: 1,
           time: ship.hours,
           label,
-          own: belongs(p, owner),
-          hit: belongs(p, killer),
+          own: !!(ship.own ?? belongs(p, owner)),
+          hit: !!(ship.hit ?? belongs(p, killer)),
           index: norm(
             [
               label,
@@ -551,7 +552,7 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
           ),
         }
       }),
-      ...convoys.map(({ owner, killer, month, convoys: count }) => {
+      ...convoys.map(({ owner, killer, month, convoys: count, own, hit }) => {
         const label = month > 0 ? `${pad((month % 12) + 1)}.${Math.floor(month / 12)}` : '—'
         return {
           owner,
@@ -560,8 +561,8 @@ function Fleet({ p, ships, convoys }: { p: ReportProps; ships: Ship[]; convoys: 
           count,
           time: month,
           label,
-          own: belongs(p, owner),
-          hit: belongs(p, killer),
+          own: !!(own ?? belongs(p, owner)),
+          hit: !!(hit ?? belongs(p, killer)),
           index: norm([label, countryText(repo, owner), countryText(repo, killer)].join(' ')),
         }
       }),
@@ -941,7 +942,11 @@ export function Attrition(p: ReportProps) {
               </div>
               <p className="at-note">
                 Флот и снабжение показаны по журналам текущего сейва за весь доступный срок. Начало периода на
-                них не влияет.{faction(code) && ' Учтён нынешний состав альянса.'}
+                них не влияет.
+                {faction(code) &&
+                  (repo.plan
+                    ? ' Для кораблей взят состав лагеря на дату потопления, для конвоев — на конец указанного месяца или текущую дату, если месяц ещё идёт.'
+                    : ' Учтён нынешний состав альянса.')}
               </p>
               <Fleet p={p} ships={data.ships} convoys={data.convoys} />
             </section>
@@ -953,11 +958,15 @@ export function Attrition(p: ReportProps) {
   )
 }
 
+function participants(p: ReportProps, side: Side) {
+  return side.members ?? side.tags.filter((t) => belongs(p, t))
+}
+
 // A shared battle is counted once. Losses are reported for a whole side, without a split by participant.
 function describe(p: ReportProps, b: Battle) {
   const { repo } = p
-  const attack = b.attack.tags.some((t) => belongs(p, t)),
-    defense = b.defense.tags.some((t) => belongs(p, t))
+  const attack = participants(p, b.attack).length > 0,
+    defense = participants(p, b.defense).length > 0
   const defended = !!b.defensive_victory
   const won = attack === defense ? null : defended === defense
   const [, , , state, , , , , terrain] = repo.prov[b.province] || []
@@ -997,7 +1006,7 @@ type Report = ReturnType<typeof describe>
 
 function SideMark({ p, side, win }: { p: ReportProps; side: Side; win: boolean }) {
   const title = side.tags.map((t) => p.repo.name(t)).join(', ')
-  const tag = side.tags.find((t) => belongs(p, t)) || side.tags[0]
+  const tag = participants(p, side)[0] || side.tags[0]
   const others = side.tags.length - 1
   return (
     <span className="at-mark" title={title || undefined}>

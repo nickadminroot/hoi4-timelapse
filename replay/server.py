@@ -11,6 +11,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .camps import camps
 from .clashes import clashes
 from .core import packed, snapshot
 from .details import detail
@@ -148,6 +149,16 @@ class Player(BaseHTTPRequestHandler):
             if path == "/api/profile":
                 with self.server.slots:
                     return self.send_json(rules(*profile_paths(data)))
+            if path == "/api/camps":
+                campaign = library.get(str(data.get("id")))
+                if not campaign:
+                    return self.reject("Партия не найдена", 404)
+                anchor = str(data.get("anchor", ""))
+                if anchor:
+                    with self.server.slots:
+                        camps(campaign.database, anchor)
+                library.set_camps(campaign, anchor)
+                return self.send_json({"anchor": anchor})
             if path == "/api/import":
                 return self.send_json({"id": library.start(data)}, status=202)
             return self.reject("Нет такой команды", 404)
@@ -190,6 +201,9 @@ class Player(BaseHTTPRequestHandler):
         if len(parts) not in (2, 3) or not (c := self.server.library.get(parts[0])):
             return self.reject("Партия не найдена", 404)
         what = parts[1]
+        if len(parts) == 2 and what == "camps":
+            with self.server.slots:
+                return self.send_json(camps(c.database, param("anchor")))
         if len(parts) == 2 and what == "clashes":
             with self.server.slots:
                 data = clashes(c.database)
@@ -244,6 +258,9 @@ class Player(BaseHTTPRequestHandler):
                         what,
                         frame,
                         code=param("code"),
+                        plan=camps(c.database, param("camps"))
+                        if param("camps")
+                        else None,
                         province=param("province", True),
                         front=param("front", True),
                         kind=param("kind"),

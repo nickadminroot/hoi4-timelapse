@@ -17,6 +17,12 @@ if (!destination || !['render', 'preview', 'audit'].includes(mode))
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
 const c = await json(resolve(repo, 'campaign.json')),
   plan = await json(script)
+c.camps =
+  plan.camps ??
+  (await json(resolve(repo, 'camps.json')).catch((e) => {
+    if (e.code !== 'ENOENT') throw e
+    return ''
+  }))
 const { fps = 24, shots } = plan
 const [start, end] = range.includes(':') ? range.split(':').map(Number) : [Number(range), Number(range)]
 const fractions = samples.split(',').map(Number)
@@ -55,11 +61,12 @@ const server = createServer(async (req, res) => {
     if (req.headers.host !== new URL(origin).host) throw Error('Unknown host')
     if (path === `/${token}` && req.method === 'GET') return res.end('<!doctype html><body></body>')
     if (req.headers.referer !== `${origin}/${token}`) throw Error('Invalid source')
-    if (path === `/api/${c.id}/clashes`) {
+    const camps = path === `/api/${c.id}/camps` && c.camps
+    if (camps || path === `/api/${c.id}/clashes`) {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
       const { stdout } = await promisify(execFile)(
         process.env.PYTHON || 'python3',
-        ['-B', '-m', 'replay.clashes', db],
+        camps ? ['-B', '-m', 'replay.camps', db, c.camps] : ['-B', '-m', 'replay.clashes', db],
         { cwd: resolve(root, '..'), maxBuffer: 32 * 1024 * 1024 },
       )
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })

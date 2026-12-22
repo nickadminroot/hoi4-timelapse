@@ -1,11 +1,15 @@
+import { campAt, groupFrame, groupReplay, type CampPlan } from './camps'
+
 // Units and times always come from one published, immutable campaign.
 // IDs on the wire and in links start at 1, offsets in series start at 0.
 // Three overlapping transfers, each with two earlier and two later intervals.
 export const neighbourhood = [-3, -2, -1, 1, 2, 3, 4] as const
+
 export type Dict<T> = Record<string, T>
 export type Layer = { layer: number; name: string; version: string; replace_path: string[] }
 export type Profile = { game: string; mods: string[]; land: string }
 export type Campaign = Profile & {
+  camps?: string
   scale: number
   pocketArea?: number
   pocketDistance?: number
@@ -284,7 +288,7 @@ export type Options = {
   frontScope: 'all' | 'major' | 'selected'
 }
 export const DEFAULT_OPTIONS: Options = {
-  theme: 'neon',
+  theme: 'paper',
   lens: 'fronts',
   army: false,
   garrisons: false,
@@ -350,7 +354,13 @@ export async function request<T>(path: string, signal?: AbortSignal, body?: unkn
   return res.json()
 }
 export const getLibrary = (signal?: AbortSignal) => request<Library>('/api/library', signal)
-export const api = (c: Campaign, route: string) => `/api/${encodeURIComponent(c.id)}/${route}`
+export function api(c: Campaign, route: string) {
+  const extra =
+    c.camps && /^(forces|flights|economy|inventory|losses|battles)\//.test(route)
+      ? `${route.includes('?') ? '&' : '?'}camps=${encodeURIComponent(c.camps)}`
+      : ''
+  return `/api/${encodeURIComponent(c.id)}/${route}${extra}`
+}
 export const urlParams = () => new URLSearchParams(location.hash.slice(1))
 export function saveParams(params: Record<string, string | number | undefined>) {
   const p = urlParams()
@@ -549,6 +559,7 @@ export class Snapshot {
     readonly data: Frame,
     repo: Replay,
   ) {
+    if (repo.plan) groupFrame(data, repo.meta, repo.plan)
     this.i = data.frame - 1
     this.stamp = repo.meta.frames[this.i]
     this.tracks = new Map(data.fronts.map((f) => [f.track, f]))
@@ -624,17 +635,19 @@ export class Replay {
       const points = distance <= km && track ? this.#tracks.get(track) : null
       if (points) {
         for (let i = from; i < to; i++) {
-          const t = points.get(i)?.[2][side]
+          const totals = points.get(i)?.[2]
+          const t = totals?.[side] ?? (this.plan && totals?.[campAt(this.plan, side, i + 1) ?? side])
           if (t) tally(t, v, this.series.groundKeys || [])
         }
       } else {
-        const key = garrisonKey(side, district)
-        let g = this.#groups.get(key)
-        if (!g) {
-          g = new Map()
-          this.#groups.set(key, g)
-        }
         for (let i = from; i < to; i++) {
+          const code = this.plan ? campAt(this.plan, side, i + 1) ?? v[2] : side
+          const key = garrisonKey(code, district)
+          let g = this.#groups.get(key)
+          if (!g) {
+            g = new Map()
+            this.#groups.set(key, g)
+          }
           let n = g.get(i)
           if (!n) {
             n = { ...empty }
@@ -659,7 +672,9 @@ export class Replay {
     readonly flags: Flags,
     initial: Frame,
     clashes: ClashData = [],
+    readonly plan?: CampPlan,
   ) {
+    if (plan) groupReplay(meta, series, plan, this.name(plan.anchor))
     this.clock = runTime(meta.frames)
     this.duration = this.clock.at(-1)!
     for (const tag of meta.tags) this.index[tag] = this.codes.push(tag) - 1
@@ -707,6 +722,7 @@ export class Replay {
           signal.throwIfAborted()
           return []
         }),
+        c.camps ? get<CampPlan>(`camps?anchor=${encodeURIComponent(c.camps)}`) : undefined,
       ])),
     )
     await replay.fetchWindow(frameAt(c) - 1)
@@ -784,12 +800,15 @@ export class Replay {
     return this.labels.terms?.[k] || this.labels.equipment[k] || keyText(k)
   }
   flag(code: string, s: Snapshot) {
-    const n = s.data.nations[code],
-      flags = this.flags.flags
-    if (!n || !flags) return
-    for (const k of [n[4], code, n[5]])
+    const n = s.data.nations[code]
+    if (n) return this.nationalFlag(code, n[4], n[5], n[6])
+  }
+  nationalFlag(code: string, cosmetic: string, original: string, party?: string) {
+    const flags = this.flags.flags
+    if (!flags) return
+    for (const k of [cosmetic, code, original])
       if (k) {
-        const src = flags[`${k}_${n[6]}`] || flags[k]
+        const src = flags[`${k}_${party}`] || flags[k]
         if (src) return src
       }
   }

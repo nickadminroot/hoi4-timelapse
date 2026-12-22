@@ -277,6 +277,9 @@ class Campaign:
     def __init__(self, folder, item):
         self.folder, self.item = folder, item
         self.database = Path(item.get("external_database", folder / "campaign.sqlite"))
+        preference = folder / "camps.json"
+        if preference.is_file():
+            self.item["camps"] = json.loads(preference.read_text())
         self.saves = Saves(Path(item["source"]), self.database, folder)
         self.zones = None
 
@@ -309,6 +312,14 @@ class Library:
     def get(self, ident):
         with self.lock:
             return self.items.get(ident)
+
+    def set_camps(self, campaign, anchor):
+        with self.lock:
+            path = campaign.folder / "camps.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(anchor))
+            tmp.replace(path)
+            campaign.item = dict(campaign.item, camps=anchor)
 
     def listing(self):
         with self.lock:

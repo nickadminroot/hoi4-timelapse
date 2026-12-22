@@ -10,6 +10,7 @@ import {
   CircleHelp,
   CornerDownLeft,
   Crosshair,
+  FlagTriangleRight,
   Landmark,
   LibraryBig,
   MapPin,
@@ -28,6 +29,7 @@ import { Theme } from './World'
 import { Layers } from './MapLayers'
 import { DownloadLink } from './Timeline'
 import { metric } from './metrics'
+import { CampSettings } from './CampSettings'
 import './dialogs.css'
 
 export function Dialog({
@@ -667,6 +669,7 @@ export function Dialogs() {
     search: ['Быстрый поиск', Search, <Finder p={p} />],
     calendar: ['Сохранения', CalendarDays, <FramePicker p={p} close={close} />],
     bookmark: ['Закладки', Bookmark, <Notes p={p} />],
+    camps: ['Альянсы', FlagTriangleRight, <CampSettings p={p} />],
     settings: ['Параметры плеера', Settings2, <Settings p={p} />],
     help: ['Справка', CircleHelp, <Help p={p} />],
   }
