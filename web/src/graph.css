@@ -67,3 +67,96 @@
   font-size: 12px;
   pointer-events: none;
 }
+.chart-scale {
+  flex: none;
+  margin-left: auto;
+  gap: 6px;
+}
+.scale-summary,
+.scale-menu button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  font-weight: 730;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+.scale-summary {
+  padding: 0 9px;
+  height: 30px;
+  color: #bccee1;
+  border: 1px solid #33495c;
+  background: #162639;
+}
+.compact .scale-summary {
+  height: 23px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+.scale-summary:is(:hover, [aria-expanded='true']),
+.scale-menu button:hover,
+.scale-menu button[aria-pressed='true'] {
+  color: var(--mint);
+  background: #17343d;
+  border-color: #2b5e64;
+}
+.scale-menu.flyout {
+  position: fixed;
+  color: var(--ink);
+  inset: auto;
+  margin: 0;
+  width: min(308px, 100vw - 16px);
+  padding: 12px;
+  font: 600 12px/1.45 var(--font);
+}
+.scale-menu .switcher button {
+  flex: 1;
+  height: 28px;
+  font-size: 12px;
+  padding: 0;
+}
+.scale-description {
+  color: #abbfd3;
+  font-size: 11px;
+  text-align: center;
+  margin-bottom: 10px;
+}
+.scale-menu .switcher + .scale-description {
+  margin-top: 8px;
+}
+.scale-presets {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  font-size: 11px;
+}
+.scale-presets button,
+.scale-menu form button,
+.scale-menu input {
+  height: 29px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0c1725;
+}
+.scale-menu form {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 10px;
+  justify-content: space-between;
+}
+.scale-menu label.row {
+  gap: 8px;
+  color: #c0d0e3;
+}
+.scale-menu input {
+  width: 80px;
+  margin-left: 8px;
+  text-align: center;
+  color: var(--ink);
+}
+.scale-menu form button {
+  color: var(--mint);
+  background: #1b3840;
+  width: 34px;
+}

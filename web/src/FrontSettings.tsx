@@ -45,7 +45,9 @@ export function FrontSettings({ p, close }: { p: Player; close: () => void }) {
   }
   async function copy() {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(p.frontLayout, null, 2))
+      await navigator.clipboard.writeText(
+        JSON.stringify({ ...p.frontLayout, chartScale: p.scales.detail }, null, 2),
+      )
       p.message('Настройки для блока front скопированы')
     } catch {
       p.message('Браузер не разрешил копирование')

@@ -350,7 +350,11 @@
   min-width: 24px;
   height: 23px;
 }
+.b-choose svg {
+  flex: none;
+}
 .b-choose {
+  min-width: 0;
   position: relative;
   font-size: 12px;
   color: #d8e4f2;

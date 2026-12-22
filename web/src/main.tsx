@@ -185,7 +185,7 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
               <Journal />
             </div>
           )}
-          {/* Switching views keeps the plot and its time window. Only a new plot resets them. */}
+          {/* Keep the same series and comparison save when switching between map and analysis. */}
           <Analysis key={p.plotId} mapFoot={mapFoot} />
           {p.page === 'reports' && <Reports />}
         </Suspense>

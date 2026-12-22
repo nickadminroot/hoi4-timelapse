@@ -463,9 +463,22 @@ section.map-chart {
 .map-chart-head {
   gap: 5px;
   margin-right: -6px;
+  position: relative;
 }
-.map-chart-head > .row {
+.map-chart-head > button.row {
   flex: 1;
+}
+.map-chart-head .chart-scale {
+  position: absolute;
+  bottom: -2px;
+  right: 57px;
+}
+.map-chart-head .scale-summary {
+  height: 19px;
+  font-size: 10.5px;
+}
+.map-chart-head small.ellipsis {
+  padding-right: 84px;
 }
 .map-chart-head svg,
 .map-chart-values b {

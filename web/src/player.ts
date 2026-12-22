@@ -17,6 +17,7 @@ import {
 } from './data'
 import type { Camera, Dict, Front, Lens, Moment, Options, Selection } from './data'
 import type { Mark, Path } from './overlay'
+import { chartScale, type ChartScale } from './chartWindow'
 import { color, lenses, plotColors } from './style'
 import { counterOptions } from './frontStats'
 import { frontDisplay, type FrontDisplay } from './frontDisplay'
@@ -45,23 +46,6 @@ export const layerKeys = [
   'strength',
 ] as const
 export const speeds = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 90, 180]
-export type WindowSize = 'all' | 'year' | 'quarter' | 'month' | 'week' | 'life'
-export function windowFor(p: Player, span: WindowSize, track = 0, position = p.m.clock): [number, number] {
-  const { duration, clock, series } = p.repo
-  if (span === 'life' && track) {
-    const pts = series.fronts[track]?.points
-    if (pts?.length) {
-      const a = clock[pts[0][0] - 1],
-        b = clock[pts.at(-1)![0] - 1]
-      return [Math.min(a, position, Math.max(0, b - 24 * 7)), Math.max(position, b)]
-    }
-  }
-  const range = 24 * { all: Infinity, life: Infinity, year: 365, quarter: 90, month: 30, week: 7 }[span]
-  if (!duration) return [0, 1]
-  if (range >= duration) return [0, duration]
-  const start = clamp(position - range * 0.78, 0, duration - range)
-  return [start, start + range]
-}
 export function defaultSelection(m: Moment): Selection {
   const { left: s } = m
   let best: Front | undefined,
@@ -166,6 +150,15 @@ export class Player {
   compare: string[]
   scope: Subject
   plotId = 0
+  scales = {
+    analysis: chartScale(readLocal('analysis-scale', null)),
+    detail: chartScale(readLocal('detail-scale', null)),
+  }
+  setScale(slot: keyof Player['scales'], scale: ChartScale) {
+    this.scales[slot] = chartScale(scale)
+    writeLocal(`${slot}-scale`, this.scales[slot])
+    this.emit()
+  }
   metric: string
   frontLayout: FrontDisplay
   private quickChart = 'soldiers'

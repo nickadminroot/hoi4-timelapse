@@ -21,10 +21,12 @@ import {
   X,
 } from 'lucide-react'
 import { dateLabel, faction, fmt, matches, signed, type Replay } from './data'
-import { actors, usePlayer, type WindowSize, type Player, type Subject } from './player'
+import { actors, usePlayer, type Player, type Subject } from './player'
 import { Actor, ActorList, Button, Field, short, usePopup } from './common'
 import { current, label, metric, metrics, origin, places, series, unit, type Mode, type Row } from './metrics'
-import { Graph, ranges, useInterval, type GraphProps } from './Graph'
+import { Graph, type GraphProps } from './Graph'
+import { ChartScaleControl } from './ChartScaleControl'
+import { chartWindow } from './chartWindow'
 import { seriesColors } from './style'
 import './analysis.css'
 
@@ -190,14 +192,15 @@ function exportCsv(p: Player, rows: Row[], fields: string[], mode: Mode, denom: 
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(href), 3000)
 }
-const stat = (r: Replay, row: Row, a: number, b: number) => {
+const stat = (row: Row, first: number, last: number) => {
   let high = -1,
     low = -1
-  row.values.forEach((v, i) => {
-    if (v == null || r.clock[i] < a || r.clock[i] > b) return
+  for (let i = first; i <= last; i++) {
+    const v = row.values[i]
+    if (v == null) continue
     if (high === -1 || v > row.values[high]!) high = i
     if (low === -1 || v < row.values[low]!) low = i
-  })
+  }
   return { high, low }
 }
 function TableRow({
@@ -209,8 +212,8 @@ function TableRow({
   remove,
   multi,
   single,
-  a,
-  b,
+  first,
+  last,
 }: {
   row: Row
   prec: number
@@ -220,12 +223,12 @@ function TableRow({
   remove?: () => void
   multi: boolean
   single: () => void
-  a: number
-  b: number
+  first: number
+  last: number
 }) {
   const p = usePlayer(),
     r = p.repo,
-    { high, low } = useMemo(() => stat(r, row, a, b), [r, row, a, b]),
+    { high, low } = useMemo(() => stat(row, first, last), [row, first, last]),
     v = current(p, row),
     before = row.values[base]
   const diff = v == null || before == null || p.s.stamp.run !== r.meta.frames[base].run ? null : v - before
@@ -334,6 +337,7 @@ function MapChart({
             </span>
             <Maximize2 size={15} />
           </button>
+          <ChartScaleControl slot="analysis" compact />
           <Button icon={ChevronDown} tip="Свернуть график на карте" size={16} onClick={() => fold(true)} />
         </div>
         <Graph {...plot} mini />
@@ -368,9 +372,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     codes = p.chartCodes
   const fields = useMemo(() => allFields(r, s), [r, s.kind]),
     key = fields.includes(p.metric) ? p.metric : 'soldiers'
-  const [span, zoom] = useState<WindowSize>(track ? 'life' : 'all'),
-    [mode, setMode] = useState<Mode>('raw'),
-    [zero, setZero] = useState(false),
+  const [mode, setMode] = useState<Mode>('raw'),
     [denominator, divide] = useState('')
   const [base, mark] = useState(() =>
     track ? r.series.fronts[track].points[0][0] - 1 : Math.max(p.runFirst - 1, p.since - 1),
@@ -382,7 +384,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     menu = usePopup(),
     multi = extra.length > 0,
     side = codes.includes(actor) ? actor : codes[0]
-  const [a, b] = useInterval(p, span, track),
+  const scale = p.scales.analysis,
     denom = fields.includes(denominator) ? denominator : ''
   const keys = useMemo(
     () => [key, ...extra.filter((k) => k !== key && fields.includes(k))],
@@ -467,11 +469,11 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     else if (visible.length > 1) hideRows([...hide, k])
     else hideRows([])
   }
+  const range = chartWindow(r.clock, visible, scale, p.m.clock)
   const plot = {
     rows: visible,
-    a,
-    b,
-    zero,
+    range,
+    scale,
     places: precision,
     unit: measured,
     base,
@@ -483,7 +485,6 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     const subtitle = [
       global ? (multi ? 'Сравнение показателей' : metric(key).group) : scopeName,
       mode !== 'raw' && modes[mode][0],
-      span === 'all' ? 'Вся партия' : ranges.find((v) => v.key === span)?.label,
     ]
       .filter(Boolean)
       .join(' · ')
@@ -714,20 +715,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
               </Button>
               <span className="dim guide">Shift + клик</span>
             </div>
-            <div className="row">
-              <label>
-                <input type="checkbox" checked={zero} onChange={(e) => setZero(e.target.checked)} /> С нуля
-              </label>
-              <div className="switcher">
-                {ranges
-                  .filter((v) => v.key !== 'life' || track)
-                  .map((v) => (
-                    <button key={v.key} aria-pressed={v.key === span} onClick={() => zoom(v.key)}>
-                      {v.label}
-                    </button>
-                  ))}
-              </div>
-            </div>
+            <ChartScaleControl slot="analysis" />
           </div>
           <div className="plot-box">
             <Graph {...plot} />
@@ -756,8 +744,8 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
                   multi={multi}
                   single={() => select(keys[i])}
                   remove={rows.length > 1 && (global || multi) ? () => remove(i) : undefined}
-                  a={a}
-                  b={b}
+                  first={range.first}
+                  last={range.last}
                 />
               ))}
             </div>

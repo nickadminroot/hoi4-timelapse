@@ -7,6 +7,7 @@ import {
   type Replay,
   type Snapshot,
 } from '../src/data'
+import type { ChartScale } from '../src/chartWindow'
 import { frontDisplay } from '../src/frontDisplay'
 
 type SideSpec = {
@@ -27,6 +28,7 @@ export type FrontSpec = {
   primary?: string
   rows?: string[]
   chart?: string | false
+  chartScale?: Partial<ChartScale>
 }
 export type FilmSide = {
   label: string

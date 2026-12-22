@@ -1,156 +1,104 @@
-import { useId, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { clamp, dateLabel, fmt, nearest, type Replay } from './data'
-import { usePlayer, windowFor, type Player, type WindowSize } from './player'
-import { ticks, useSize } from './Timeline'
+import { useId, useMemo, useState, type PointerEvent } from 'react'
+import { clamp, dateLabel, fmt, type Replay } from './data'
+import { usePlayer } from './player'
+import { useSize } from './Timeline'
 import { current, type Row } from './metrics'
+import {
+  chartAxis,
+  chartIndex,
+  chartLines,
+  valueTicks,
+  type ChartScale,
+  type ChartWindow,
+} from './chartWindow'
 import { short } from './common'
 import './graph.css'
 
 const round = (x: number) => Math.round(x * 10) / 10
-function axis(v: number, prec = 1) {
-  const n = Math.abs(v)
-  if (n >= 1e9) return fmt(v / 1e9, 2) + ' млрд'
-  if (n >= 1e6) return fmt(v / 1e6, 2) + ' млн'
-  if (n >= 10000) return fmt(v / 1000, 1) + ' к'
-  return fmt(v, prec)
-}
-export const ranges: { key: WindowSize; label: string }[] = [
-  { key: 'week', label: '7 дн.' },
-  { key: 'month', label: '30 дн.' },
-  { key: 'quarter', label: '90 дн.' },
-  { key: 'year', label: 'Год' },
-  { key: 'life', label: 'Фронт' },
-  { key: 'all', label: 'Всё' },
-]
-export function useInterval(p: Player, span: WindowSize, track = 0): [number, number] {
-  const pos = p.requested ?? p.m.clock
-  const ref = useRef({ span, track, a: -1, b: -1 })
-  const v = ref.current
-  if (v.span !== span || v.track !== track || pos < v.a || pos > v.b || v.a < 0) {
-    const [a, b] = windowFor(p, span, track, pos)
-    ref.current = { span, track, a, b: Math.max(a + 1, b) }
+
+// Anchor interior ticks to game hours and fade them near the two date labels.
+function timeTicks(repo: Replay, { a, b }: ChartWindow, x: (t: number) => number, mini: boolean) {
+  const start = repo.date(a),
+    end = repo.date(b)
+  const hours = b - a <= 48
+  const label = (date: string) =>
+    dateLabel(date, mini && start.slice(0, 4) === end.slice(0, 4) ? 'mini' : 'short') +
+    (hours ? ' ' + date.slice(11) : '')
+  const labels: { x: number; text: string; anchor: 'start' | 'middle' | 'end'; opacity: number }[] = [
+    { x: x(a), text: label(start), anchor: 'start', opacity: 1 },
+  ]
+  const spacing = mini ? 64 : 99
+  const w = x(b) - x(a)
+  if (w < spacing * 2 || start === end) return labels
+  const ideal = ((b - a) * spacing) / w
+  const step =
+    [1, 3, 6, 12, 24, 48, 120, 240, 360, 720, 1440, 2160, 4380, 8760, 17520, 43800, 87600].find(
+      (k) => k >= ideal,
+    ) ?? 876000
+  const edge = spacing * (hours || start.slice(0, 4) !== end.slice(0, 4) ? 1.43 : 1.1)
+  for (let t = Math.ceil(a / step) * step; t < b; t += step) {
+    const margin = Math.min(x(t) - x(a), x(b) - x(t))
+    if (margin < edge) continue
+    const date = repo.date(t)
+    const text = hours ? date.slice(11) : dateLabel(date, b - a >= 8760 ? 'short' : 'mini')
+    labels.push({ x: x(t), text, anchor: 'middle', opacity: clamp((margin - edge) / 16, 0, 1) })
   }
-  return [ref.current.a, ref.current.b]
+  labels.push({ x: x(b), text: label(end), anchor: 'end', opacity: 1 })
+  return labels
 }
+
 function graphModel(
   repo: Replay,
   rows: Row[],
-  a: number,
-  b: number,
+  range: ChartWindow,
+  scale: ChartScale,
   width: number,
   height: number,
-  zero: boolean,
   mini: boolean,
 ) {
   const w = Math.max(mini ? 80 : 155, width),
     h = Math.max(72, height)
-  const l = mini ? 46 : w > 420 ? 76 : 52,
-    r = w - (mini ? 8 : 15),
+  const l = mini ? 57 : w > 420 ? 86 : 60,
+    r = w - (mini ? 6 : 15),
     top = mini ? 9 : 19,
     bottom = h - (mini ? 22 : 30)
-  const x = (c: number) => round(l + ((r - l) * (c - a)) / Math.max(1, b - a)),
-    clock = repo.clock
-  let min = Infinity,
-    max = -Infinity,
-    n = 0
-  const points: number[] = [],
-    marks: number[] = []
-  for (let i = 0; i < clock.length; i++) {
-    if (clock[i] < a || clock[i] > b) continue
-    points.push(i)
-    if (i && repo.meta.frames[i - 1].run !== repo.meta.frames[i].run) marks.push(x(clock[i]))
-    for (const row of rows) {
-      const y = row.values[i]
-      if (y != null) {
-        min = Math.min(min, y)
-        max = Math.max(max, y)
-        n++
-      }
-    }
-  }
-  const left = nearest(clock, a),
-    right = nearest(clock, b),
-    from = Math.max(0, left - 1),
-    until = Math.min(clock.length - 1, right + 1)
-  if (!n) {
-    for (const row of rows)
-      for (let i = from; i <= until; i++) {
-        const v = row.values[i]
-        if (v != null) {
-          min = Math.min(min, v)
-          max = Math.max(max, v)
-          n++
-        }
-      }
-  }
-  if (!n) {
-    min = 0
-    max = 1
-  }
-  if (zero) {
-    min = Math.min(min, 0)
-    max = Math.max(max, 0)
-  }
-  if (min === max) {
-    min -= Math.abs(min) * 0.08 || 0
-    max += Math.abs(max) * 0.08 || 1
-  }
-  const step = (max - min) / Math.max(2, Math.min(8, Math.floor((bottom - top) / (mini ? 32 : 55)))),
-    scale = Math.pow(10, Math.floor(Math.log10(step)))
-  const unit = ([1, 2, 2.5, 5, 10].find((k) => k * scale >= step) || 10) * scale
-  const lo = Math.floor(min / unit) * unit,
-    hi = Math.ceil(max / unit) * unit
+  const axis = chartAxis(range, l, r)
+  const x = (t: number) => round(axis.x(t))
+  const { lines, lo, hi, marks, none } = chartLines(repo, rows, scale, range)
   const y = (v: number) => round(bottom - ((v - lo) / (hi - lo)) * (bottom - top))
-  const horizontal = []
-  const precision = clamp(1 - Math.floor(Math.log10(unit)), 0, 5)
-  for (let k = 0; k <= Math.round((hi - lo) / unit); k++) {
-    const val = lo + k * unit
-    horizontal.push({ y: y(val), val: axis(Math.abs(val) < unit * 1e-7 ? 0 : val, precision) })
-  }
-  const vertical = ticks(repo, a, b, r - l, mini ? 78 : 114)
-  const paths = rows.map((row) => {
+  const count = clamp((bottom - top) / (mini ? 30 : 52), 2, 9)
+  const horizontal = valueTicks(lo, hi, count).map(({ value, label }) => ({ y: y(value), val: label }))
+  const vertical = timeTicks(repo, range, x, mini)
+  const showDots = range.last - range.first + 1 < Math.max(2, (r - l) / (mini ? 20 : 10))
+  const paths = lines.map(({ segments }, i) => {
     let path = '',
-      shade = '',
-      startX: number | undefined,
-      endX = 0
-    const dots = [] as [number, number][]
-    function close() {
-      if (startX !== undefined) {
-        shade += `L${endX} ${bottom}L${startX} ${bottom}Z`
-        startX = undefined
-      }
+      shade = ''
+    const dots: [number, number][] = []
+    for (const segment of segments) {
+      const d = segment
+        .map(([time, v], j) => {
+          const u = x(time),
+            t = y(v)
+          if (
+            segment.length === 1 ||
+            (showDots && time >= repo.clock[range.first] && time <= repo.clock[range.last])
+          )
+            dots.push([u, t])
+          return `${j ? 'L' : 'M'}${u} ${t}`
+        })
+        .join('')
+      path += d
+      if (lines.length <= 3) shade += `${d}L${x(segment.at(-1)![0])} ${bottom}L${x(segment[0][0])} ${bottom}Z`
     }
-    for (let i = from; i <= until; i++) {
-      const v = row.values[i]
-      if (v == null) {
-        close()
-        continue
-      }
-      if (i && repo.meta.frames[i - 1].run !== repo.meta.frames[i].run) close()
-      const u = x(clock[i]),
-        t = y(v),
-        cmd = `${startX === undefined ? 'M' : 'L'}${u} ${t}`
-      path += cmd
-      shade += cmd
-      if (
-        points.length < Math.max(2, (r - l) / (mini ? 20 : 10)) ||
-        (startX === undefined && row.values[i + 1] == null)
-      )
-        dots.push([u, t])
-      startX ??= u
-      endX = u
-    }
-    close()
-    return { d: path, area: shade, dots, key: row.key, color: row.color }
+    return { d: path, area: shade, dots, key: rows[i].key, color: rows[i].color }
   })
-  return { l, r, top, bottom, paths, horizontal, vertical, w, h, marks, x, y, none: !n }
+  return { l, r, top, bottom, paths, horizontal, vertical, marks: marks.map(x), x, y, time: axis.time, none }
 }
 export type GraphProps = {
   rows: Row[]
-  a: number
-  b: number
+  range: ChartWindow
+  scale: ChartScale
   mini?: boolean
-  zero?: boolean
   places?: number
   unit?: string
   label?: string
@@ -159,10 +107,9 @@ export type GraphProps = {
 }
 export function Graph({
   rows,
-  a,
-  b,
+  range,
+  scale,
   mini = false,
-  zero = false,
   places = 0,
   unit = '',
   label = 'Динамика',
@@ -173,26 +120,40 @@ export function Graph({
     r = p.repo,
     { ref, w, h } = useSize(),
     uid = 'plot' + useId().replace(/[^a-z0-9]/gi, '')
-  const model = useMemo(() => graphModel(r, rows, a, b, w, h, zero, mini), [r, rows, a, b, w, h, zero, mini])
-  const [cursor, mark] = useState<number | undefined>(),
-    drag = useRef(false)
+  // Freeze the time mapping for the duration of a drag. Otherwise each seek
+  // moves the window under the pointer and the next event seeks even further.
+  const [held, hold] = useState<ChartWindow>(),
+    [pointer, mark] = useState<number>(),
+    view = held ?? range
+  const model = useMemo(
+    () => graphModel(r, rows, view, scale, w, h, mini),
+    [r, rows, view, scale, w, h, mini],
+  )
   const { l, x, y, top, bottom, paths, horizontal, vertical, marks, none } = model
   function seek(e: PointerEvent<HTMLDivElement>, start = false) {
-    const clock =
-      a +
-      clamp((e.clientX - e.currentTarget.getBoundingClientRect().left - l) / (model.r - l), 0, 1) * (b - a)
-    const idx = nearest(r.clock, clock)
-    mark(idx)
-    if (e.shiftKey && onBase && start) {
-      onBase(idx)
+    const u = e.clientX - e.currentTarget.getBoundingClientRect().left
+    const time = model.time(u)
+    const idx = chartIndex(r.clock, view, time)
+    mark(u)
+    if (start && e.shiftKey && onBase) {
+      if (idx != null) onBase(idx)
       return
     }
-    if (start || drag.current) p.seek(clock, start)
+    if (start) {
+      hold(view)
+      e.currentTarget.setPointerCapture(e.pointerId)
+    }
+    if (start || held) p.seek(start && idx != null ? r.clock[idx] : time)
   }
+  function release() {
+    hold(undefined)
+    mark(undefined)
+  }
+  const cursor = pointer == null ? undefined : chartIndex(r.clock, view, model.time(pointer))
   const date = cursor != null ? r.meta.frames[cursor] : null,
     pos = x(p.m.clock),
     cx = cursor != null ? x(r.clock[cursor]) : 0
-  const baseX = base != null ? x(r.clock[base]) : -1
+  const baseX = base != null && r.clock[base] >= view.a && r.clock[base] <= view.b ? x(r.clock[base]) : -1
   return (
     <div
       ref={ref}
@@ -201,20 +162,12 @@ export function Graph({
       aria-label={label}
       onPointerMove={(e) => seek(e)}
       onPointerDown={(e) => {
-        if (e.button) return
-        e.currentTarget.setPointerCapture(e.pointerId)
-        drag.current = !(e.shiftKey && onBase)
-        seek(e, true)
+        if (!e.button) seek(e, true)
       }}
-      onPointerUp={(e) => {
-        drag.current = false
-        if (e.pointerType === 'touch') mark(undefined)
-      }}
-      onLostPointerCapture={() => {
-        drag.current = false
-      }}
+      onPointerUp={release}
+      onLostPointerCapture={release}
       onPointerLeave={() => {
-        if (!drag.current) mark(undefined)
+        if (!held) mark(undefined)
       }}
     >
       <svg width="100%" height="100%" aria-hidden="true">
@@ -239,19 +192,23 @@ export function Graph({
               stroke="#2a394a"
               strokeDasharray={g.y === bottom ? '' : '3 3'}
             />
-            <text textAnchor="end" x={l - 7} y={g.y + 3.3}>
+            <text
+              textAnchor="end"
+              x={l - 7}
+              y={g.y + 3.3}
+              textLength={g.val.length * (mini ? 5.6 : 6.7) > l - 6 ? l - 6 : undefined}
+              lengthAdjust="spacingAndGlyphs"
+            >
               {g.val}
             </text>
           </g>
         ))}
         {vertical.map((g, i) => (
-          <g key={i}>
-            <text textAnchor={i ? 'middle' : 'start'} y={bottom + (mini ? 17 : 22)} x={l + g.x}>
-              {mini && b - a < 365 * 24 ? dateLabel(r.date(g.time), 'mini') : g.label}
+          <g key={i} opacity={g.opacity}>
+            <text textAnchor={g.anchor} y={bottom + (mini ? 17 : 22)} x={g.x}>
+              {g.text}
             </text>
-            {!mini && (
-              <line x1={l + g.x} x2={l + g.x} y1={top} y2={bottom} stroke="#213142" strokeDasharray="3 4" />
-            )}
+            {!mini && <line x1={g.x} x2={g.x} y1={top} y2={bottom} stroke="#213142" strokeDasharray="3 4" />}
           </g>
         ))}
         <g clipPath={`url(#${uid})`}>

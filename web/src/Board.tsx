@@ -20,7 +20,9 @@ import {
 import { Actor, Button, Field, Flag, short, Unit, vars } from './common'
 import { abbreviated, dateLabel, faction, fmt, matches, mixTotals, type Front, type Selection } from './data'
 import { actors, usePlayer, type Player, type Board as BoardType, type Tab } from './player'
-import { Graph, useInterval } from './Graph'
+import { Graph } from './Graph'
+import { ChartScaleControl } from './ChartScaleControl'
+import { chartWindow } from './chartWindow'
 import { color, landscapes, frontColors } from './style'
 import { atProvince, regionName } from './overlay'
 import { byLand, metrics, display, label, origin, places, series } from './metrics'
@@ -166,14 +168,18 @@ function MiniChart({ p }: { p: Player }) {
     scope = p.subject()
   const pair = track ? p.codes().join('/') : ''
   const rows = useMemo(() => series(p, scope, field), [p, p.stateID, field, p.repo.radius, pair])
-  const [a, b] = useInterval(p, track ? 'life' : sel.kind === 'garrison' ? 'month' : 'all', track)
-  const expand = () => p.plot(field, scope)
+  const scale = p.scales.detail
+  const range = chartWindow(p.repo.clock, rows, scale, p.m.clock)
+  const expand = () => {
+    p.setScale('analysis', scale)
+    p.plot(field, scope)
+  }
   return (
     <section className={'b-chart' + (track && field !== 'front_losses' ? ' b-tall-graph' : '')}>
       <div className="row between">
         <div className="row b-choose" title={origin(field, scope)}>
           <ChartNoAxesCombined className="mint" size={16} />
-          <b>{chartLabel(field)}</b>
+          <b className="ellipsis">{chartLabel(field)}</b>
           <ChevronDown size={13} />
           <select
             value={field}
@@ -194,10 +200,11 @@ function MiniChart({ p }: { p: Player }) {
             )}
           </select>
         </div>
+        <ChartScaleControl slot="detail" compact />
         <Button icon={Maximize2} size={14} tip="Развернуть график" onClick={expand} />
       </div>
       <div className="b-chart-box">
-        <Graph rows={rows} a={a} b={b} mini label={chartLabel(field)} places={places(field)} />
+        <Graph rows={rows} range={range} scale={scale} mini label={chartLabel(field)} places={places(field)} />
       </div>
       {!!track && p.front && <FrontReadout p={p} f={p.front} field={field} />}
     </section>

@@ -1,5 +1,13 @@
 import '../src/fonts'
 import {
+  chartAxis,
+  chartLines,
+  chartScale,
+  chartWindow,
+  valueTicks,
+  type ChartScale,
+} from '../src/chartWindow'
+import {
   Replay,
   DEFAULT_OPTIONS,
   clamp,
@@ -40,6 +48,7 @@ type Shot = {
   notes?: [number, string, string][]
   plot?: string[]
   plotArea?: string
+  plotScale?: Partial<ChartScale>
   front?: FrontSpec
   events?: Feature[]
   camera?: [number, View][]
@@ -209,10 +218,15 @@ function measure(s: Shot, snap: Snapshot) {
   }
   return totals.map((v) => v / 1000)
 }
-let points: number[][] = [],
-  peak = 0,
-  first = -1
-let trend: { key: string; values: (number | null)[][]; peak: number; until: number } | undefined
+type Plot = { scale: ChartScale; rows: { values: (number | null)[] }[]; first: number }
+function history(s: Shot, count: number, options?: Partial<ChartScale>): Plot {
+  const scale = chartScale(options)
+  // Include the save immediately before the visible edge for interpolation.
+  const first = scale.mode === 'absolute' ? 0 : locate(repo.clock, repo.clock[s.from - 1] - 24 * scale.days)
+  return { scale, first, rows: Array.from({ length: count }, () => ({ values: Array(s.to).fill(null) })) }
+}
+let regional: Plot | undefined
+let trend: (Plot & { key: string }) | undefined
 async function prepare(s: Shot) {
   options.paperColors = { '*': 0xe3d9bb }
   for (const k of Object.keys(s.legend)) options.paperColors[k] = tint(k)
@@ -220,32 +234,35 @@ async function prepare(s: Shot) {
   anchors.clear()
   taken.clear()
   captions = (s.notes ?? []).map(([start, , text]) => ({ start, lines: wrap(text, captionWidth) }))
-  points = []
-  peak = 10
-  first = s.from - 1
+  regional = s.plot?.length ? history(s, s.plot.length, s.plotScale) : undefined
   trend =
     s.front && s.front.chart !== false && (!s.plot?.length || s.front.chart)
-      ? { key: filmDisplay(repo, s.front).chart, values: [], peak: 1, until: repo.clock[s.to - 1] }
+      ? { ...history(s, 2, s.front.chartScale), key: filmDisplay(repo, s.front).chart }
       : undefined
-  if (s.cities?.length || trend || s.plot?.length) {
+  if (trend && s.front) {
+    const formation = Math.min(
+      ...s.front.tracks.map((track) => repo.series.fronts[track]?.points[0]?.[0] ?? s.from),
+    )
+    trend.first = Math.max(trend.first, formation - 1)
+  }
+  if (s.cities?.length || trend || regional) {
     const ids = (s.cities ?? []).map(([id]) => id)
     let prior: Snapshot | undefined
+    const first = Math.min(s.from - 1, regional?.first ?? Infinity, trend?.first ?? Infinity)
     for (let n = first; n < s.to; n++) {
       await repo.fetch(n)
       const moment = repo.at(repo.clock[n])!,
         snap = moment.left
-      if (trend && s.front) {
-        const sample = frontSummary(repo, moment, s.front),
-          key = trend.key
-        const values = sample ? sample.sides.map((side) => side.values[key]) : [null, null]
-        trend.values.push(values)
-        for (const v of values) if (v != null) trend.peak = Math.max(trend.peak, v)
+      if (trend && s.front && n >= trend.first) {
+        const sample = frontSummary(repo, moment, s.front)
+        for (const [i, row] of trend.rows.entries())
+          row.values[n] = sample?.sides[i].values[trend.key] ?? null
       }
-      if (s.plot?.length) {
+      if (regional && n >= regional.first) {
         const totals = measure(s, snap)
-        points.push(totals)
-        peak = Math.max(peak, ...totals)
+        for (const [i, row] of regional.rows.entries()) row.values[n] = totals[i]
       }
+      if (n < s.from - 1) continue
       if (prior && ids.length)
         for (const id of captures(repo, prior, snap, ids)) {
           if (!taken.has(id)) taken.set(id, [])
@@ -258,9 +275,6 @@ async function prepare(s: Shot) {
       prior = snap
     }
   }
-  if (!s.plot?.length) return
-  const step = 10 ** Math.max(0, Math.floor(Math.log10(peak)) - 1)
-  peak = Math.ceil(peak / (step * 2)) * step * 2
 }
 type Rect = { x: number; y: number; w: number; h: number }
 const margin = 40,
@@ -281,17 +295,56 @@ function diagram(used: Rect[], x: number, y: number, h: number, title: string) {
   box(x, y, panelWidth, h, '#fff7e8ee')
   label(title, x + panelWidth / 2, y + 30, 30, 700, 'center', panelWidth - 36, 0, serif)
 }
-function chart(s: Shot, i: number, m: Moment, used: Rect[]) {
+function drawPlot(
+  series: Plot,
+  m: Moment,
+  colors: string[],
+  l: number,
+  r: number,
+  top: number,
+  bottom: number,
+  current?: (number | null)[],
+) {
+  const { rows, scale } = series,
+    range = chartWindow(repo.clock, rows, scale, m.clock),
+    { lines, lo, hi, none, marks } = chartLines(repo, rows, scale, range, current)
+  const start = l + 68
+  const { x } = chartAxis(range, start, r)
+  const y = (v: number) => bottom - ((v - lo) / (hi - lo)) * (bottom - top)
+  if (!none) {
+    for (const tick of valueTicks(lo, hi, 2.5)) {
+      box(start, y(tick.value), r - start, 1.2, '#54483644')
+      label(tick.label, start - 8, y(tick.value), 17, 500, 'right', 60, 0, sans, muted)
+    }
+    for (const t of marks) box(x(t), top, 1.5, bottom - top, '#99401f77')
+    for (const [j, { segments, end }] of lines.entries()) {
+      const shade = colors[j]
+      ctx.beginPath()
+      for (const segment of segments) {
+        for (const [i, [t, v]] of segment.entries()) {
+          if (i) ctx.lineTo(x(t), y(v))
+          else ctx.moveTo(x(t), y(v))
+        }
+      }
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 4
+      ctx.strokeStyle = shade
+      ctx.stroke()
+      for (const s of segments) if (s.length === 1) circle(x(s[0][0]), y(s[0][1]), 3, shade)
+      if (end != null) circle(x(range.b), y(end), 5, shade)
+    }
+  }
+  label(dateLabel(repo.date(range.a), 'short'), start, bottom + 18, 17, 500, 'left', 143, 0, sans, muted)
+  if (range.b > range.a)
+    label(dateLabel(repo.date(range.b), 'short'), r, bottom + 18, 17, 500, 'right', 143, 0, sans, muted)
+  return lines
+}
+function chart(s: Shot, m: Moment, used: Rect[]) {
   const series = s.plot!,
-    h = 185 + series.length * 30,
+    h = 205 + series.length * 30,
     x = margin,
     y = H - margin - h,
-    a = repo.clock[first],
-    dt = repo.clock[s.to - 1] - a,
-    origin = y + 161,
-    start = x + Math.max(52, width(fmt(peak), 19, 500) + 32),
-    px = (c: number) => start + ((x + panelWidth - 20 - start) * (c - a)) / dt,
-    py = (v: number) => origin - (v * 78) / peak
+    bottom = y + 161
   diagram(used, x, y, h, s.plotArea || 'Район начального кадра')
   label(
     'Личный состав, тыс. чел.',
@@ -305,67 +358,37 @@ function chart(s: Shot, i: number, m: Moment, used: Rect[]) {
     sans,
     muted,
   )
-  for (let j = 0; j <= 2; j++) {
-    const v = (j * peak) / 2
-    box(start, py(v), x + panelWidth - 20 - start, 1.5, '#54483655')
-    label(fmt(v), start - 11, py(v), 19, 500, 'right', 72, 0, sans, muted)
-  }
+  const lines = drawPlot(regional!, m, series.map(color), x + 20, x + panelWidth - 20, y + 83, bottom)
   for (const [j, k] of series.entries()) {
-    const v = lerp(points[i - first][j], points[i - first + 1]?.[j] ?? points[i - first][j], m.t)
-    ctx.beginPath()
-    for (let n = first; n <= i; n++) ctx.lineTo(px(repo.clock[n]), py(points[n - first][j]))
-    ctx.lineTo(px(m.clock), py(v))
-    ctx.lineJoin = 'round'
-    ctx.strokeStyle = color(k)
-    ctx.lineWidth = 5
-    ctx.stroke()
-    circle(px(m.clock), py(v), 6, color(k))
-    const yy = origin + 27 + j * 30
+    const v = lines[j].end
+    const yy = bottom + 47 + j * 30
     box(x + 20, yy - 4, 26, 8, color(k))
     label(s.legend[k], x + 56, yy, 24, 550, 'left', 282)
-    label(fmt(v, v < 10 ? 1 : 0), x + panelWidth - 20, yy, 26, 700, 'right', 78)
+    label(fmt(v, v != null && v < 10 ? 1 : 0), x + panelWidth - 20, yy, 26, 700, 'right', 78)
   }
 }
 type Summary = NonNullable<ReturnType<typeof frontSummary>>
 const amount = (side: FilmSide, key: string) =>
   frontNumber(key, side.values[key], (side.values.estimated_losses ?? 0) > 0)
-// Use the shot's time axis even with a variable camera speed. A missing
-// observation breaks the line. Only reveal the part already played.
 function frontChart(sides: Summary['sides'], m: Moment, l: number, r: number, y: number) {
   if (!trend) return
-  const { key, values, peak, until } = trend,
-    start = repo.clock[first]
-  const px = (hour: number) => l + ((r - l) * (hour - start)) / (until - start)
-  const py = (v: number) => y + 98 - (v / peak) * 72
+  const { key } = trend
   box(l, y - 21, r - l, 1, '#54483644')
   label(chartLabel(key), (l + r) / 2, y, 21, 550, 'center', r - l - 201, 0, sans, muted)
-  for (const v of [0, peak / 2, peak]) box(l, py(v), r - l, 1.2, '#54483644')
   for (const [j, side] of sides.entries()) {
-    const shade = color(side.tag)
     label(amount(side, key), j ? r : l, y, 23, 700, j ? 'right' : 'left', 96)
-    box(j ? r - 23 : l, y + 15, 23, 4, shade)
-    ctx.beginPath()
-    let gap = true
-    function point(hour: number, v: number | null) {
-      if (v == null) {
-        gap = true
-        return
-      }
-      if (gap) ctx.moveTo(px(hour), py(v))
-      else ctx.lineTo(px(hour), py(v))
-      gap = false
-    }
-    for (let n = first; n <= m.left.i; n++) point(repo.clock[n], values[n - first][j])
-    const current = side.values[key]
-    point(m.clock, current)
-    ctx.lineJoin = 'round'
-    ctx.lineWidth = 4
-    ctx.strokeStyle = shade
-    ctx.stroke()
-    if (current != null) circle(px(m.clock), py(current), 5, shade)
+    box(j ? r - 23 : l, y + 15, 23, 4, color(side.tag))
   }
-  label(dateLabel(repo.date(start), 'mini'), l, y + 116, 17, 500, 'left', 130, 0, sans, muted)
-  label(dateLabel(repo.date(until), 'mini'), r, y + 116, 17, 500, 'right', 130, 0, sans, muted)
+  drawPlot(
+    trend,
+    m,
+    sides.map((side) => color(side.tag)),
+    l,
+    r,
+    y + 26,
+    y + 98,
+    sides.map((side) => side.values[key]),
+  )
 }
 function comparison({ title, sides }: Summary, spec: FrontSpec, m: Moment, used: Rect[]) {
   const [a, b] = sides,
@@ -676,11 +699,11 @@ function drawEvents(s: Shot, cam: View, m: Moment, sec: number, used: Rect[], fi
   }
   return visible
 }
-function labels(s: Shot, cam: View, i: number, moment: Moment, t: number) {
+function labels(s: Shot, cam: View, moment: Moment, t: number) {
   const used: Rect[] = [],
     summary = s.front && frontSummary(repo, moment, s.front)
   dateAndLegend(s, moment.clock, used)
-  if (s.plot?.length) chart(s, i, moment, used)
+  if (s.plot?.length) chart(s, moment, used)
   if (summary) comparison(summary, s.front!, moment, used)
   caption(s, t, used)
   const protectedAreas = used.slice()
@@ -703,7 +726,7 @@ export async function audit(index: number, count: number) {
     const clock = clockAt(s, t),
       i = locate(repo.clock, clock)
     await Promise.all([repo.fetch(i), repo.fetchWindow(i)])
-    const { visible } = labels(s, cameraAt(s, t), i, repo.at(clock)!, t)
+    const { visible } = labels(s, cameraAt(s, t), repo.at(clock)!, t)
     for (const key of visible) {
       const spans = ranges.get(key)!,
         last = spans.at(-1)
@@ -733,7 +756,7 @@ async function draw(index: number, t: number) {
   shade.addColorStop(1, '#37251043')
   ctx.fillStyle = shade
   ctx.fillRect(0, 0, W, H)
-  const { used } = labels(s, cam, i, moment, t)
+  const { used } = labels(s, cam, moment, t)
   drawCities(s, cam, i, moment, used, t * s.seconds)
 }
 export async function preview(index: number, t: number) {
