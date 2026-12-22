@@ -1,49 +1,75 @@
 import { camps } from '../src/camps'
-import { type Dict, type Replay } from '../src/data'
+import { dateLabel, parts, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
-import type { Scene } from './scene'
+import type { AnnualMetric, Scene } from './scene'
 
 export type Side = (typeof camps)[number]
 export type Matrix = Dict<Dict<number>>
 export type National = 'output' | 'inflicted' | 'lost'
+type Report = Record<National | 'equipment', Matrix> & { flags: Dict<[string, string, string]> }
 export type Totals = {
   years: number[]
   partial: number[]
-  sides: Record<Side, Record<National | 'equipment', Matrix> & { flags: Dict<[string, string, string]> }>
+  ends: (number | null)[]
+  sides: Record<
+    Side,
+    Report & {
+      production: Matrix
+      casualties: Matrix
+      aircraft: Matrix | null
+      airGaps: number[]
+    }
+  >
 }
 export type Slice = { key: string; value: number; parts: Dict<number> }
 const text = msg.finale
+// A partial column identifies its own bounds. Keep full years as single ticks.
+export function outputYears(
+  { years, partial }: Pick<Totals, 'years' | 'partial'>,
+  start: string,
+  end: string,
+) {
+  const first = parts(start),
+    last = parts(end)
+  return years.map((year) => {
+    if (!partial.includes(year)) return String(year)
+    const from = first.y === year && (first.m !== 1 || first.d !== 1 || first.h > 0)
+    if (!from) return text.untilDate(dateLabel(end, 'short'))
+    if (last.y !== year) return text.fromDate(dateLabel(start, 'short'))
+    return `${dateLabel(start, 'mini')} – ${dateLabel(end, 'short')}`
+  })
+}
 export const groups: Dict<string> = { general: text.general, air: msg.aircraft, tanks: msg.tanks }
 export const equipmentName: Dict<string> = {
-  infantry: msg.infantryEquipment,
-  support: text.support,
+  infantry: msg.infantry,
+  support: msg.supportEquipment,
   artillery: msg.artillery,
   anti_air: msg.antiAirGuns,
-  anti_tank: msg.antiTankGuns,
+  anti_tank: msg.atGuns,
   motorized: msg.trucks,
-  mechanized: msg.mechanizedEquipment,
+  mechanized: msg.mechanized,
   helicopter: text.helicopter,
   train: msg.trains,
   armored: text.armored,
-  heavy: msg.heavyTanks,
-  light: msg.lightTanks,
-  medium: msg.mediumTanks,
-  super_heavy: text.superHeavy,
-  amphibious: text.amphibious,
-  modern: text.modern,
-  flame: msg.flameTanks,
+  heavy: msg.heavy,
+  light: msg.light,
+  medium: msg.medium,
+  super_heavy: msg.superHeavy,
+  amphibious: msg.amphibious,
+  modern: msg.modern,
+  flame: text.flame,
   destroyer: msg.tankDestroyers,
   spg: text.spg,
   aa: msg.bureauSpAntiAir,
   fighter: msg.lossesFighters,
-  nav_bomber: text.naval,
+  nav_bomber: msg.metricsNavalBombers,
   cas: msg.closeAirSupport,
   tac_bomber: msg.tacticalBombers,
   heavy_fighter: msg.heavyFighters,
   strat_bomber: msg.strategicBombers,
   transport_plane: msg.transportPlanes,
   small: text.small,
-  medium_air: text.medium,
+  medium_air: msg.medium,
   large: text.large,
   other: msg.other,
 }
@@ -60,7 +86,7 @@ export function rank(matrix: Matrix, limit = 9): Slice[] {
   return [...rows, { key: 'rest', parts, value: total(tail) }]
 }
 // Keep small countries in the register, even if their sector would be subpixel.
-export function register(data: Totals['sides'][Side]) {
+export function register(data: Report) {
   const ids = new Set([data.output, data.inflicted, data.lost].flatMap(Object.keys))
   const sum = (v: Dict<number> = {}) => Object.values(v).reduce((a, b) => a + b, 0)
   return Array.from(ids, (id) => ({
@@ -104,14 +130,83 @@ export function fronts(repo: Replay, scene: Scene, selected: [number, string][])
     }
   })
 }
-export function forces(repo: Replay, scene: Scene): Pair[] {
-  return [
-    ['soldiers', msg.manpower],
-    ['divisions', msg.divisions],
-    ['field_artillery', msg.companiesGuns],
-    ['tanks', msg.tanks],
-    ['owned_aircraft', msg.aircraft],
-    ['ships', msg.ships],
-    ['military', text.factories],
-  ].map(([key, name]) => ({ name, values: camps.map((k) => repo.atIndex(k, key, scene.to - 1)) }))
+
+// A stack is a partition of one camp's annual value. Separate the cost
+// ledger's equipment families from its overlapping causes and recoveries.
+export type Band = { key: string; amount: number }
+export type Column = { value: number | null; bands: Band[]; lower: boolean }
+export type Comparison = {
+  metric: AnnualMetric
+  columns: Column[][]
+  totals: { value: number | null; lower: boolean }[]
+}
+const ground = ['infantry', 'guns', 'support', 'armor', 'transport', 'other']
+const ordered = {
+  production: ['general', 'air', 'tanks'],
+  aircraft: ['fighter', 'cas', 'bomber', 'misc_air'],
+  equipment: ground,
+}
+export const families = (metric: AnnualMetric) => (metric === 'casualties' ? ['rest'] : ordered[metric])
+const missing: Column = { value: null, bands: [], lower: false }
+function equipmentLost(repo: Replay, side: Side, before: number, end: number): Column {
+  const delta = (group: string) => {
+    const key = `loss_${group}_ic`,
+      a = repo.atIndex(side, key, before - 1),
+      b = repo.atIndex(side, key, end - 1)
+    return a == null || b == null ? null : Math.max(0, b - a)
+  }
+  const value = delta('ground'),
+    lower = (delta('unpriced_ground') ?? 0) > 0
+  if (value == null || (!value && lower)) return missing
+  const bands: Band[] = []
+  for (const key of ground) {
+    const amount = delta(key)
+    if (amount == null) return missing
+    if (amount) bands.push({ key, amount })
+  }
+  // The ledger rounds each field independently. Use the same overall
+  // debit as the map, and scale the bands to that column in the renderer.
+  return { value, bands, lower }
+}
+function countryBands(matrix: Matrix, year: number): Band[] {
+  const rows = Object.entries(matrix)
+    .map(([key, counts]) => ({ key, amount: counts[year] ?? 0 }))
+    .filter((row) => row.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+  // Rank afresh each year. A country that left the war early may account
+  // for most of a small year's losses. Keep enough room for each flag.
+  const threshold = rows.reduce((n, row) => n + row.amount, 0) * 0.06
+  const tail = rows.splice(Math.min(5, rows.filter((row) => row.amount >= threshold).length))
+  if (tail.length) rows.push({ key: 'rest', amount: tail.reduce((n, row) => n + row.amount, 0) })
+  return rows
+}
+export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: AnnualMetric): Comparison {
+  let before = scene.from
+  const columns = stats.years.map((year, i) => {
+    const end = stats.ends[i]
+    const pair = camps.map((side): Column => {
+      if (metric === 'equipment') return end == null ? missing : equipmentLost(repo, side, before, end)
+      const data = stats.sides[side],
+        matrix = data[metric]
+      if (!matrix || (metric !== 'production' && end == null)) return missing
+      const bands =
+        metric === 'casualties'
+          ? countryBands(matrix, year)
+          : ordered[metric]
+              .map((key) => ({ key, amount: matrix[key]?.[year] ?? 0 }))
+              .filter((row) => row.amount > 0)
+      const value = bands.reduce((n, row) => n + row.amount, 0)
+      const lower = metric === 'aircraft' && data.airGaps.includes(year)
+      return lower && !value ? missing : { value, bands, lower }
+    })
+    if (end != null) before = end
+    return pair
+  })
+  const totals = camps.map((_, j) => {
+    const rows = columns.map((pair) => pair[j])
+    const lower = rows.some((row) => row.lower || row.value == null)
+    const value = rows.reduce((n, row) => n + (row.value ?? 0), 0)
+    return { value: lower && !value ? null : value, lower }
+  })
+  return { metric, columns, totals }
 }

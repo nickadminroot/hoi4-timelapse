@@ -2,7 +2,16 @@ import { expect, test } from '@playwright/test'
 import { chartScale } from '../src/chartWindow'
 import type { Occurrence, Replay } from '../src/data'
 import { mainCurves } from '../src/losses'
-import { forces, fronts, rank, register, subtypes, total } from '../movie/finaleData'
+import {
+  comparison,
+  fronts,
+  outputYears,
+  rank,
+  register,
+  subtypes,
+  total,
+  type Totals,
+} from '../movie/finaleData'
 import { alliancePlots, chartLabels } from '../movie/sidebar'
 import {
   column,
@@ -280,14 +289,108 @@ test('front comparisons include closed tracks, subtract prior losses and mark es
   expect(() => fronts(film, scene, [[41, 'Unknown']])).toThrow('outside scene')
 })
 
-test('the last strength comparison uses aircraft counts at the exact last save', () => {
+function sampleYears(): Totals {
+  const side = () => ({
+    output: {},
+    equipment: {},
+    inflicted: {},
+    lost: {},
+    flags: {},
+    production: {},
+    casualties: {},
+    aircraft: {},
+    airGaps: [],
+  })
+  return { years: [1939, 1940], ends: [4, 9], partial: [1939], sides: { 'F:A': side(), 'F:B': side() } }
+}
+
+test('year ticks carry their own bounds without footnotes', () => {
+  expect(outputYears(sampleYears(), '1939-02-01 00:00', '1941-01-01 00:00')).toEqual(['с 1 фев 1939', '1940'])
+  expect(
+    outputYears({ years: [1940, 1941], partial: [1941] }, '1940-01-01 00:00', '1941-04-02 00:00'),
+  ).toEqual(['1940', 'до 2 апр 1941'])
+  expect(outputYears({ years: [1940], partial: [1940] }, '1940-02-01 00:00', '1940-04-02 00:00')).toEqual([
+    '1 фев – 2 апр 1940',
+  ])
+})
+
+test('annual production and aircraft have fixed class order and distinguish a gap from zero', () => {
+  const stats = sampleYears(),
+    side = stats.sides['F:A']
+  side.production = { tanks: { 1939: 0.03 }, general: { 1939: 11 }, air: { 1940: 7 } }
+  const output = comparison(repo, scene, stats, 'production')
+  expect(output.columns[0][0].bands).toEqual([
+    { key: 'general', amount: 11 },
+    { key: 'tanks', amount: 0.03 },
+  ])
+  expect(output.totals[0].value).toBeCloseTo(18.03)
+  side.aircraft = { bomber: { 1940: 20 }, cas: { 1940: 5 } }
+  side.airGaps = [1940]
+  stats.sides['F:B'].aircraft = null
+  const air = comparison(repo, scene, stats, 'aircraft')
+  expect(air.columns[0][0]).toEqual({ value: 0, lower: false, bands: [] })
+  expect(air.columns[1][0]).toEqual({
+    value: 25,
+    lower: true,
+    bands: [
+      { key: 'cas', amount: 5 },
+      { key: 'bomber', amount: 20 },
+    ],
+  })
+  expect(air.totals).toEqual([
+    { value: 25, lower: true },
+    { value: null, lower: true },
+  ])
+})
+
+test('personnel bands rank countries in each year without dropping small contributors', () => {
+  const stats = sampleYears()
+  stats.sides['F:B'].casualties = { AA: { 1939: 94, 1940: 2 }, BB: { 1939: 4, 1940: 3000 }, CC: { 1939: 2 } }
+  const data = comparison(repo, scene, stats, 'casualties')
+  expect(data.columns.map((pair) => pair[1].bands)).toEqual([
+    [
+      { key: 'AA', amount: 94 },
+      { key: 'rest', amount: 6 },
+    ],
+    [
+      { key: 'BB', amount: 3000 },
+      { key: 'rest', amount: 2 },
+    ],
+  ])
+  expect(data.totals[1]).toEqual({ value: 3102, lower: false })
+})
+
+test('ground loss bands subtract the cut baseline once, excluding causes and pre-cut losses', () => {
+  const ledger: Record<string, number[]> = {
+    ground: [52, 72, 82],
+    infantry: [50, 54, 63],
+    guns: [2, 18, 19],
+    unpriced_ground: [7, 7, 8],
+    battle: [30, 44, 54],
+  }
   const film = {
     atIndex: (camp: string, key: string, i: number) => {
-      expect(i).toBe(scene.to - 1)
-      if (key === 'owned_aircraft') return camp === 'F:A' ? 23 : 11
-      return null
+      const col = [0, 3, 8].indexOf(i)
+      expect(col).toBeGreaterThanOrEqual(0)
+      return camp === 'F:A' ? (ledger[key.slice(5, -3)]?.[col] ?? 0) : null
     },
   } as unknown as Replay
-  const rows = forces(film, scene)
-  expect(rows.filter((r) => r.values.some((n) => n != null)).map((r) => r.values)).toEqual([[23, 11]])
+  const stats = sampleYears()
+  const cost = comparison(film, scene, stats, 'equipment')
+  expect(cost.columns[0][0]).toEqual({
+    value: 20,
+    bands: [
+      { key: 'infantry', amount: 4 },
+      { key: 'guns', amount: 16 },
+    ],
+    lower: false,
+  })
+  expect(cost.columns[1][0].value).toBe(10)
+  expect(cost.totals).toEqual([
+    { value: 30, lower: true },
+    { value: null, lower: true },
+  ])
+  stats.ends[0] = null
+  const sparse = comparison(film, scene, stats, 'equipment')
+  expect(sparse.columns.map((pair) => pair[0].value)).toEqual([null, 30])
 })

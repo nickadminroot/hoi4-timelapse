@@ -25,8 +25,10 @@ export type Scene = Cut & {
   insets?: Inset[]
   pace?: [number, number][]
 }
+export const comparisons = ['production', 'casualties', 'equipment', 'aircraft'] as const
+export type AnnualMetric = (typeof comparisons)[number]
 export type FinalePart = { title: string; seconds: number } & (
-  { side: 'F:A' | 'F:B' } | { side?: never; fronts?: [number, string][] }
+  { side: 'F:A' | 'F:B' } | { side?: never; compare?: AnnualMetric | 'fronts'; fronts?: [number, string][] }
 )
 export type Plan = {
   finale?: FinalePart[]

@@ -67,6 +67,49 @@ class Finale(unittest.TestCase):
         self.assertEqual(cut[A]["inflicted"], {"A": {"B": 12, "C": 9}})
         self.assertEqual(cut[A]["lost"], {"A": {"C": 4}})
 
+    def test_annual_bands_and_midnight_observations(self):
+        self.db.execute("UPDATE frames SET hours=hours-12")
+        self.db.executescript("""
+          CREATE TABLE air_losses(frame,tag,side,aircraft,total);
+          CREATE TABLE air_gaps(frame,tag,region);
+          INSERT INTO air_losses VALUES
+            (1,'B','own','cas',150),(2,'A','enemy','fighter',9),
+            (2,'C','own','cv_fighter',9),(2,'B','own','heavy_fighter',3),
+            (3,'A','own','cas',5),(4,'A','own','tac_bomber',6),
+            (4,'B','own','custom',7),(4,'X','own','fighter',91);
+          INSERT INTO air_gaps VALUES (1,'B',10),(3,'A',1),(3,'A',2),(4,'A',1);
+        """)
+        summary = breakdown(self.db, self.plan, 1, 4)
+        a, b = (summary["sides"][side] for side in CAMPS)
+        self.assertEqual(summary["ends"], [2, 4])
+        self.assertEqual(a["production"], {"air": {1939: 8}})
+        self.assertEqual(b["production"], {"tanks": {1940: 10}, "general": {1940: 2}})
+        self.assertEqual(a["casualties"], {"A": {1939: 1}})
+        self.assertEqual(b["casualties"], {"B": {1939: 10, 1940: 12}})
+        self.assertEqual(a["aircraft"], {"cas": {1940: 5}, "bomber": {1940: 6}})
+        self.assertEqual(b["aircraft"], {"fighter": {1939: 12}, "misc_air": {1940: 7}})
+        self.assertEqual(a["airGaps"], [1940])
+        self.assertEqual(b["airGaps"], [])
+        cut = breakdown(self.db, self.plan, 2, 4)
+        self.assertEqual(cut["years"], [1940])
+        self.assertEqual(cut["sides"][B]["aircraft"], {"misc_air": {1940: 7}})
+
+    def test_untagged_gap_applies_to_both_sides(self):
+        self.db.executescript("""
+          CREATE TABLE air_losses(frame,tag,side,aircraft,total);
+          CREATE TABLE air_gaps(frame, tag);
+          INSERT INTO air_gaps VALUES (2, 'X'), (3, '');
+        """)
+        summary = breakdown(self.db, self.plan, 1, 4)
+        for side in CAMPS:
+            self.assertEqual(summary["sides"][side]["airGaps"], [1940])
+
+    def test_missing_observation_is_not_zero_or_a_lost_production_interval(self):
+        summary = breakdown(self.db, self.plan, 1, 4)
+        self.assertEqual(summary["ends"], [None, 4])
+        self.assertIsNone(summary["sides"][A]["aircraft"])
+        self.assertEqual(summary["sides"][A]["production"], {"air": {1939: 4, 1940: 4}})
+
     def test_no_cut_across_runs(self):
         self.db.execute("UPDATE frames SET run=2 WHERE frame=4")
         with self.assertRaisesRegex(ValueError, "branch"):

@@ -8,6 +8,7 @@ from pathlib import Path
 from .camps import CAMPS, camps, side_at
 from .core import packed, snapshot
 from .forces import is_artillery
+from .prices import air_class
 
 YEAR = 365 * 24  # HOI4 dates use a fixed calendar starting in year -5000.
 
@@ -110,12 +111,28 @@ def breakdown(db, plan, first, last):
     years = dict(split_years(dates[first], dates[last]))
     if not years:
         raise ValueError("No elapsed game time")
+    # Observations close the interval since the previous save. A snapshot
+    # at midnight on 1 January closes December, including repeated saves.
+    observed = {
+        i: max(dates[first], hour - 1) // YEAR - 5000
+        for i, hour in dates.items()
+        if i > first
+    }
+    ends = {year: i for i, year in observed.items()}
+    air = all(
+        db.execute(f"PRAGMA table_info({table})").fetchone()
+        for table in ("air_losses", "air_gaps")
+    )
     result = {
         key: {
             "output": defaultdict(Counter),
             "equipment": defaultdict(Counter),
             "inflicted": defaultdict(Counter),
             "lost": defaultdict(Counter),
+            "production": defaultdict(Counter),
+            "casualties": defaultdict(Counter),
+            "aircraft": defaultdict(Counter) if air else None,
+            "airGaps": [],
             "flags": {},
         }
         for key in CAMPS
@@ -156,6 +173,7 @@ def breakdown(db, plan, first, last):
                 value = days * rate
                 result[side]["output"][tag][year] += value
                 result[side]["equipment"][main][sub] += value
+                result[side]["production"][main][year] += value
 
     # Match Timeline::step's directed war counter. Never attribute the
     # initial balance, a missed pre-existing war, or a correction twice.
@@ -182,9 +200,34 @@ def breakdown(db, plan, first, last):
                     side = side_at(plan, tag, i) or side_at(plan, tag, i - 1)
                     if side:
                         result[side][metric][tag][other] += total - old
+                        if metric == "lost":
+                            result[side]["casualties"][tag][observed[i]] += total - old
             peaks[key] = max(old, total)
+
+    # The IC ledger values aircraft by role, but these bars count airframes,
+    # including those with no price. Only the owner's record is a debit.
+    if air:
+        for i, tag, role, lost in db.execute(
+            """SELECT frame,tag,aircraft,total FROM air_losses
+            WHERE frame>? AND frame<=? AND side='own' AND total>0""",
+            (first, last),
+        ):
+            if side := side_at(plan, tag, i):
+                result[side]["aircraft"][air_class(role)][observed[i]] += lost
+        for i, tag in db.execute(
+            "SELECT DISTINCT frame,tag FROM air_gaps WHERE frame>? AND frame<=?",
+            (first, last),
+        ):
+            # As in flights(), an empty tag means the entire log is incomplete.
+            for side in CAMPS:
+                if tag and side_at(plan, tag, i) != side:
+                    continue
+                gaps = result[side]["airGaps"]
+                if observed[i] not in gaps:
+                    gaps.append(observed[i])
     return {
         "years": list(years),
+        "ends": [ends.get(y) for y in years],
         "partial": [y for y, days in years.items() if days < 365],
         "sides": result,
     }

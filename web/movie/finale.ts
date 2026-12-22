@@ -1,15 +1,19 @@
 // All motion is a function of chapter time. Seeking a proof frame and encoding
 // the same frame in sequence must produce the same page, including the grain.
 import { camps } from '../src/camps'
-import { clamp, dateLabel, fmt, lerp, type Dict, type Replay } from '../src/data'
+import { clamp, fmt, lerp, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
-import { H, smooth, W, type Plan } from './scene'
+import { comparisons, H, smooth, W, type Plan } from './scene'
 import { face, sans } from './sidebar'
 import {
   equipmentName,
-  forces,
+  comparison,
+  families,
+  type Column,
+  type Comparison,
   fronts,
   groups,
+  outputYears,
   rank,
   register,
   subtypes,
@@ -28,7 +32,7 @@ const text = msg.finale,
   mono = '"IBM Plex Mono",monospace'
 const tau = 2 * Math.PI,
   cx = 467,
-  cy = 582,
+  cy = 603,
   margin = 108,
   right = W - margin,
   list = 891
@@ -45,8 +49,8 @@ const mix = (a: string, b: string, t: number) =>
         .padStart(2, '0'),
     )
     .join('')
-const contrast = (color: string) =>
-  [1, 3, 5].reduce((v, i, j) => v + parseInt(color.slice(i, i + 2), 16) * [0.26, 0.64, 0.1][j], 0) > 158
+const contrast = (color: string, threshold = 158) =>
+  [1, 3, 5].reduce((v, i, j) => v + parseInt(color.slice(i, i + 2), 16) * [0.26, 0.64, 0.1][j], 0) > threshold
     ? ink
     : '#fffef9'
 const pigments = [
@@ -70,7 +74,6 @@ const pigments = [
 type Item = Slice & { color: string; name: string; image?: HTMLImageElement }
 type Spread = {
   title: string
-  caption: string
   rows: Item[]
   kind: 'countries' | 'years' | 'groups' | 'detail' | 'inflicted' | 'lost'
   unit: string
@@ -81,17 +84,69 @@ const subtypeColor = (base: string, i: number) =>
 type Page = { time: number; spread: Spread }
 const repoName = (repo: Replay, code: string, original?: string) =>
   repo.labels.countries[code] || (original ? repo.name(original) : code)
+const titles = {
+  production: msg.movieProduction,
+  casualties: msg.dashboardCasualties,
+  equipment: msg.movieGroundLoss,
+  aircraft: msg.aircraftLost,
+}
+// Every family has a fixed tint, even when an earlier band has zero mass.
+// Never replace a camp's hue with a category colour during the transition.
+const tint: Dict<number> = {
+  general: 0,
+  air: 0.36,
+  tanks: 0.68,
+  infantry: 0,
+  guns: 0.19,
+  support: 0.36,
+  armor: 0.52,
+  transport: 0.66,
+  other: 0.8,
+  fighter: 0,
+  cas: 0.36,
+  bomber: 0.66,
+  misc_air: 0.8,
+  rest: 0.79,
+}
+const keyNames: Dict<string> = {
+  ...groups,
+  infantry: msg.lossesInfantryWeapons,
+  guns: msg.companiesGuns,
+  support: msg.supportEquipment,
+  armor: msg.lossesArmour,
+  transport: msg.transport,
+  other: msg.other,
+  fighter: msg.lossesFighters,
+  cas: msg.closeAirSupport,
+  bomber: msg.bombers,
+  misc_air: msg.other,
+  rest: text.otherCountries,
+}
+const reading = ({ value, lower }: { value: number | null; lower: boolean }, progress: number) =>
+  value == null ? '—' : (lower ? '≥ ' : '') + fmt(value * progress)
 const symbol: Dict<Path2D> = {}
-// Small silhouettes for the three equipment groups, on a 100 x 60 grid.
+// Centred inks on a 100 × 60 grid, reused in the chart and its key.
+const shapes: Dict<string> = {
+  general:
+    'M4 38 L20 29 L51 24 L55 26 L63 22 L85 19 L85 15 L88 15 L89 18 L99 17 L99 21 L58 29 L55 32 L59 40 L49 42 L44 34 L30 36 L22 38 L9 49 L5 49 Z M27 34 Q34 50 40 33 L37 34 Q33 42 30 34 Z',
+  air: 'M49 1 Q52 -2 55 8 L56 19 L93 32 L93 36 L55 32 L53 49 L64 54 L64 57 L50 55 L36 57 L36 54 L47 49 L45 32 L7 36 L7 32 L44 19 L45 8 Q46 3 49 1Z',
+  tanks:
+    'M6 33 L11 26 L25 26 L30 16 L39 16 L39 12 L50 12 L51 16 L57 16 L62 21 L94 21 L94 24 L62 25 L62 28 L70 28 L81 35 L81 38 L5 38Z M10 40 H78 L72 50 L65 52 H20 L13 49Z',
+  guns: 'M8 48 L36 35 L39 22 L48 22 L83 4 L89 11 L53 31 L53 36 L37 42 L13 55Z M65 33 A15 15 0 1 1 35 42 A15 15 0 0 1 65 33Z M57 37 A7 7 0 1 0 43 37 A7 7 0 1 0 57 37Z',
+  support: 'M16 16H37V6H63V16H84V28H16Z M43 12V16H57V12Z M16 32H30V53H16Z M35 32H65V53H35Z M70 32H84V53H70Z',
+  transport:
+    'M5 9H57V38H5Z M61 16H78L92 33V46H84A10 10 0 0 0 64 46H37A10 10 0 0 0 17 46H5V41H61Z M67 22V32H84L76 22Z M35 47A8 8 0 1 1 19 47A8 8 0 1 1 35 47Z M82 47A8 8 0 1 1 66 47A8 8 0 1 1 82 47Z',
+  fighter:
+    'M50 1Q56 3 56 15L87 31V37L55 30L53 47L64 54V58L50 56L36 58V54L47 47L45 30L13 37V31L44 15Q44 4 50 1Z',
+  cas: 'M45 6Q50 0 55 6L57 19L71 17L73 10H78L79 16L92 14L93 22L78 27L76 35H72L71 28L55 31L54 46L69 49V55L50 54L31 55V49L46 46L45 31L29 28L28 35H24L22 27L7 22L8 14L21 16L22 10H27L29 17L43 19Z',
+  bomber:
+    'M43 17L46 5Q50 -1 54 5L57 17L62 17L64 9H70L71 18L78 19L80 12H85L87 20L98 23V29L86 29L84 36H80L78 29H70L68 36H64L62 29H56L54 47L72 48V55H54L50 59L46 55H28V48L46 47L44 29H38L36 36H32L30 29H22L20 36H16L14 29L2 29V23L13 20L15 12H20L22 19L29 18L30 9H36L38 17Z',
+  other: 'M18 23H32V37H18Z M43 23H57V37H43Z M68 23H82V37H68Z',
+}
+const aliases: Dict<string> = { infantry: 'general', armor: 'tanks', misc_air: 'other' }
 function icon(key: string) {
-  const shapes: Dict<string> = {
-    general:
-      'M4 38 L20 29 L51 24 L55 26 L63 22 L85 19 L85 15 L88 15 L89 18 L99 17 L99 21 L58 29 L55 32 L59 40 L49 42 L44 34 L30 36 L22 38 L9 49 L5 49 Z M27 34 Q34 50 40 33 L37 34 Q33 42 30 34 Z',
-    air: 'M49 1 Q52 -2 55 8 L56 19 L93 32 L93 36 L55 32 L53 49 L64 54 L64 57 L50 55 L36 57 L36 54 L47 49 L45 32 L7 36 L7 32 L44 19 L45 8 Q46 3 49 1Z',
-    tanks:
-      'M6 33 L11 26 L25 26 L30 16 L39 16 L39 12 L50 12 L51 16 L57 16 L62 21 L94 21 L94 24 L62 25 L62 28 L70 28 L81 35 L81 38 L5 38Z M10 40 H78 L72 50 L65 52 H20 L13 49Z',
-  }
-  return (symbol[key] ??= new Path2D(shapes[key]))
+  const id = aliases[key] ?? key
+  return (symbol[id] ??= new Path2D(shapes[id]))
 }
 function background() {
   const canvas = document.createElement('canvas')
@@ -118,17 +173,19 @@ export class Finale {
   private pages: Page[] = []
   private members: ReturnType<typeof register> = []
   private get duration() {
-    return this.focus ? 56 + Math.ceil(this.members.length / 22) * 7 : 28
+    return this.focus
+      ? 56 + Math.ceil(this.members.length / 22) * 7
+      : this.annualCharts.length * 14 + (this.frontRows.length ? 9 : 0)
   }
   private readonly countries = new Map<string, string>()
   private index = 0
   private focus?: Side
   private readonly accent: Record<Side, string>
   private readonly names: Record<Side, string>
-  private readonly dates: string
+  private readonly ticks: string[]
   private readonly columns: number[][]
   private frontRows: Pair[] = []
-  private readonly lastRows: Pair[]
+  private annualCharts: Comparison[] = []
   constructor(
     private c: CanvasRenderingContext2D,
     private repo: Replay,
@@ -144,13 +201,11 @@ export class Finale {
       'F:A': scene.legend['F:A'] || repo.name('F:A'),
       'F:B': scene.legend['F:B'] || repo.name('F:B'),
     }
-    this.dates = [scene.from, scene.to]
-      .map((i) => dateLabel(repo.meta.frames[i - 1].date, 'short'))
-      .join('   —   ')
+    const { frames } = repo.meta
+    this.ticks = outputYears(stats, frames[scene.from - 1].date, frames[scene.to - 1].date)
     this.columns = stats.years.map((y) =>
       camps.map((k) => Object.values(stats.sides[k].output).reduce((n, a) => n + (a[y] ?? 0), 0)),
     )
-    this.lastRows = forces(repo, scene)
   }
   private flag(code: string, k: Side) {
     const info = this.stats.sides[k].flags[code] ??
@@ -165,7 +220,12 @@ export class Finale {
     this.pages = []
     this.frontRows = []
     if (!side) {
-      this.frontRows = fronts(this.repo, this.plan.scene, part.fronts ?? [])
+      const metric = part.compare
+      if (metric == null || metric === 'fronts')
+        this.frontRows = fronts(this.repo, this.plan.scene, part.fronts ?? [])
+      const requested = metric == null ? comparisons : comparisons.filter((k) => metric === k)
+      this.annualCharts = requested.map((key) => comparison(this.repo, this.plan.scene, this.stats, key))
+      if (!this.duration) throw Error('Missing or invalid comparison: ' + metric)
       return
     }
     const data = this.stats.sides[side],
@@ -186,15 +246,15 @@ export class Finale {
     const add = (time: number, spread: Spread) => this.pages.push({ time, spread })
     const output = rank(data.output).map(country),
       unit = 'IC'
-    add(0, { rows: output, unit, kind: 'countries', title: text.byCountry, caption: text.productionNote })
-    add(7.6, { rows: output, unit, kind: 'years', title: text.byYear, caption: text.yearNote })
+    add(0, { rows: output, unit, kind: 'countries', title: text.byCountry })
+    add(7.6, { rows: output, unit, kind: 'years', title: text.byYear })
     const groupColor: Dict<string> = { general: this.accent[side], air: '#327e80', tanks: '#b26c43' }
     const equipment = rank(data.equipment).map((row) => ({
       ...row,
       name: groups[row.key],
       color: groupColor[row.key],
     }))
-    add(15, { rows: equipment, unit, kind: 'groups', title: text.byType, caption: text.nested })
+    add(15, { rows: equipment, unit, kind: 'groups', title: text.byType })
     let at = 20
     const weight = (item: Item) => 3.25 + 0.42 * subtypes(item).length
     const duration = equipment.reduce((s, item) => s + weight(item), 0)
@@ -204,22 +264,20 @@ export class Finale {
         color: subtypeColor(group.color, i),
         name: equipmentName[row.key] ?? msg.other,
       }))
-      add(at, { group, rows, unit, kind: 'detail', title: group.name, caption: text.shareNote })
+      add(at, { group, rows, unit, kind: 'detail', title: group.name })
       at += (17 * weight(group)) / duration
     }
     add(37, {
       rows: rank(data.inflicted).map(country),
-      unit: text.people,
+      unit: msg.metricsTroops,
       kind: 'inflicted',
       title: text.inflicted,
-      caption: text.sourceLoss,
     })
     add(46.5, {
       rows: rank(data.lost).map(country),
-      unit: text.people,
+      unit: msg.metricsTroops,
       kind: 'lost',
       title: text.lost,
-      caption: text.sourceLoss,
     })
   }
   private layer(alpha: number, dx: number, dy: number, draw: () => void) {
@@ -303,39 +361,29 @@ export class Finale {
       c.restore()
     }
   }
-  private heading(t: number) {
-    const k = this.focus,
-      main = k ? this.accent[k] : ink,
+  private heading(t: number, side: Side) {
+    const main = this.accent[side],
       w = ease(t / 1.35)
     this.layer(enter(t, 0, 0.55), 0, 14 * (1 - w), () => {
-      this.bar(margin, 71, 65 * w, 9, main)
+      this.bar(margin, 78, 65 * w, 9, main)
       this.label(
-        (k ? this.names[k] : text.campaign).toUpperCase(),
+        this.names[side].toUpperCase(),
         margin + 86,
-        76,
+        83,
         30,
         800,
         'left',
         main,
-        900,
+        W - 2 * margin - 86,
         face,
         3.2,
       )
-      this.label(this.dates.toUpperCase(), right, 77, 25, 620, 'right', muted, 630, sans, 2)
     })
   }
   private title(title: string, p: number) {
     this.layer(p, 0, 29 * (1 - p), () =>
-      this.label(title, margin, 168, 60, 800, 'left', ink, W - 2 * margin, face, -1.55),
+      this.label(title, margin, this.focus ? 170 : 144, 60, 800, 'left', ink, W - 2 * margin, face, -1.55),
     )
-  }
-  private caption(caption: string, p: number, partial = false) {
-    this.layer(p, 0, 9 * (1 - p), () => {
-      this.line(margin, 966, right, 966, hair, 1.4)
-      this.label(caption, margin, 1009, 26, 510, 'left', muted, partial ? 1290 : W - 2 * margin)
-      if (partial && this.stats.partial.length)
-        this.label('*  ' + text.partial, right, 1009, 26, 570, 'right', muted)
-    })
   }
   private segment(from: number, to: number, inner: number, outer: number, color: string, gap = 2.5) {
     if (to - from < 0.00001 || outer <= inner) return
@@ -442,66 +490,49 @@ export class Finale {
         this.segment(start, end, outer + 5, outer + 5 + 37 * detail, color + '28')
         this.segment(start, start + angle * detail, outer + 5, outer + 5 + 37 * detail, color)
       }
+      start = end
+      if (ratio < 0.032 || (!annual && !row.image && kind !== 'groups')) continue
       const r = (inner + outer) / 2,
         x = cx + r * Math.cos(angle),
         y = cy + r * Math.sin(angle)
-      const visible =
-        enter(ratio * extent, row.image ? 0.028 : 0.055, 0.004) *
-        settle *
-        exit *
-        (group ? enter(zoom, 0.48, 0.38) : 1)
+      // The ranking already gives each percentage. Only the yearly bars
+      // replace that column, so the shares move onto the ring for this view.
+      const showShare = annual && ratio >= (row.image ? 0.09 : 0.055)
+      const visible = enter(ratio * extent, 0.024, 0.008) * settle * exit
       this.layer(visible, 0, 0, () => {
-        if (row.image && ratio < 0.09) this.flagMark(row.image, x - 18, y, 36)
-        else {
-          if (row.image) this.flagMark(row.image, x - 22, y - 18, 44)
-          if (kind === 'groups') this.glyph(row.key, x, y - 19, 51, contrast(color))
-          this.label(
-            share(ratio),
-            x,
-            y + (row.image || kind === 'groups' ? 18 : 0),
-            ratio < 0.1 ? 23 : 27,
-            760,
-            'center',
-            contrast(color),
-            88,
-          )
+        if (row.image) {
+          const width = Math.min(58 - 12 * detail, ratio * 1080)
+          this.flagMark(row.image, x - width / 2, y - (showShare ? 18 * detail : 0), width)
         }
+        if (kind === 'groups') this.glyph(row.key, x, y, Math.min(66, ratio * extent * 1180), contrast(color))
+        if (showShare)
+          this.layer(detail, 0, 0, () =>
+            this.label(share(ratio), x, y + (row.image ? 18 : 0), 27, 760, 'center', contrast(color), 88),
+          )
       })
-      start = end
     }
-    const final = group ? ease(t / 1.35) : settle,
-      center = group?.name ?? (kind === 'inflicted' || kind === 'lost' ? text.people : text.volume)
+    const final = group ? ease(t / 1.35) : settle
     this.layer(enter(t, 0, 0.65) * exit, 0, 7 * (1 - final), () => {
-      this.small(group ? `${center} · IC` : center, cx, cy - 57, 'center', muted, 254)
-      this.label(sum ? fixed(sum * final) : '—', cx, cy - 1, 54, 800, 'center', ink, 301, face, -1.1)
-      if (group)
-        this.label(
-          share(sum / grand) + '  ·  ' + text.weight.toLowerCase(),
-          cx,
-          cy + 57,
-          24,
-          630,
-          'center',
-          muted,
-          273,
-        )
-      else if (page.unit === 'IC')
-        this.label(page.unit, cx, cy + 55, 25, 700, 'center', muted, 210, face, 1.8)
-      else this.line(cx - 26, cy + 51, cx + 26, cy + 51, this.accent[this.focus!], 4)
+      this.label(sum ? fixed(sum * final) : '—', cx, cy - 16, 60, 800, 'center', ink, 302, face, -1.1)
+      this.label(page.unit, cx, cy + 41, 28, 700, 'center', muted, 230, face, 1)
     })
   }
+  private yearTick(i: number, x: number, y: number, space: number) {
+    const tick = this.ticks[i],
+      partial = this.stats.partial.includes(this.stats.years[i])
+    this.label(tick, x, y, partial ? 26 : 29, 500, 'center', muted, space - 8, partial ? sans : mono)
+  }
   private annual(page: Spread, t: number) {
-    const { years, partial } = this.stats,
+    const { years } = this.stats,
       side = camps.indexOf(this.focus!),
       series = this.columns.map((y) => y[side])
     const n = years.length,
       space = (right - list) / n,
       max = Math.max(...series, 1),
-      base = 844,
+      base = 858,
       width = 0.68 * space
-    this.small(text.output + '   ·   IC', list, 282)
     for (let j = 0; j <= 4; j++)
-      this.line(list, base - 113 * j, right, base - 113 * j, hair, j === 0 ? 1.7 : 1)
+      this.line(list, base - 128 * j, right, base - 128 * j, hair, j === 0 ? 1.7 : 1)
     for (const [i, y] of years.entries()) {
       const x = list + (i + 0.5) * space,
         amount = series[i],
@@ -509,7 +540,7 @@ export class Finale {
       let top = base
       for (const row of page.rows) {
         const v = row.parts[y] ?? 0,
-          h = (v / max) * 452 * q
+          h = (v / max) * 512 * q
         top -= h
         this.bar(x - width / 2, top, width, Math.max(h - 1, 0), row.color)
         if (row.image && width > 39)
@@ -519,40 +550,28 @@ export class Finale {
         this.label(fmt(amount * q), x, top - 26, 28, 720, 'center', ink, space - 9),
       )
       this.bar(x - width / 2, base + 16, width, 9, this.yearColor(i))
-      this.label(
-        y + (partial.includes(y) ? '*' : ''),
-        x,
-        base + 56,
-        28,
-        500,
-        'center',
-        muted,
-        space - 6,
-        mono,
-      )
+      this.yearTick(i, x, base + 56, space)
     }
   }
   private ranking(page: Spread, t: number, opponents: number) {
-    const { rows, kind, unit } = page,
+    const { rows, kind } = page,
       n = rows.length,
       sum = total(rows),
       countries = kind === 'countries' || kind === 'inflicted' || kind === 'lost'
     const max = Math.max(...rows.map((r) => r.value), 1),
       xVal = 1643,
-      head = 278,
-      rowH = Math.min(161, 608 / n),
-      y0 = 603 - (n - 1) * 0.5 * rowH
-    const barStart = countries ? 1227 : 1240,
+      rowH = Math.min(161, 646 / n),
+      y0 = cy - (n - 1) * 0.5 * rowH
+    const barStart = countries ? 1227 : 1302,
       width = 1459 - barStart
-    this.small(countries ? msg.country : text.item, list, head)
-    this.small(unit, xVal, head, 'right')
-    this.small(msg.share, right, head, 'right')
-    this.layer(opponents, 0, 0, () => this.small(text.mainOpponent, barStart, head, 'left', muted, width + 8))
-    this.line(list, 309, right, 309)
     if (!n) {
-      this.label(text.noData, list, 589, 33)
+      this.label(text.noData, list, cy, 33)
       return
     }
+    this.layer(opponents, 0, 0, () => {
+      this.small(text.mainOpponent, barStart, y0 - 59, 'left', muted, width + 8)
+      this.small(text.total, xVal, y0 - 59, 'right')
+    })
     for (const [i, row] of rows.entries()) {
       const elapsed = t - 0.072 * i,
         y = y0 + i * rowH,
@@ -565,7 +584,16 @@ export class Finale {
         if (row.image) this.flagMark(row.image, list + 25, y, 52)
         if (isMain) this.glyph(row.key, list + 58, y, 71, row.color)
         const nameStart = list + (isMain ? 110 : row.image ? 94 : 22)
-        this.label(row.name, nameStart, y, isMain ? 35 : size, 640, 'left', ink, barStart - nameStart - 24)
+        this.label(
+          row.name,
+          nameStart,
+          y,
+          kind === 'detail' ? Math.min(size, 32) : isMain ? 35 : size,
+          640,
+          'left',
+          ink,
+          barStart - nameStart - 24,
+        )
         const chosen =
           opponents > 0 && row.key !== 'rest'
             ? Object.entries(row.parts).sort((a, b) => b[1] - a[1])[0]
@@ -612,9 +640,6 @@ export class Finale {
       const pairs = spread.kind === 'inflicted' || spread.kind === 'lost',
         phase = pairs ? enter(elapsed, 4.45, 0.86) : 0
       this.title(spread.title, show)
-      const note = spread.kind === 'inflicted' ? text.pairInflicted : text.pairLost
-      if (pairs) this.caption(note, show * enter(phase, 0.53, 0.47))
-      this.caption(spread.caption, show * (pairs ? 1 - enter(phase, 0, 0.45) : 1), years)
       // Keep the chart on screen across connected pages. Country sectors
       // stay locked when their outer band opens to reveal the annual mix.
       const split = years
@@ -651,34 +676,21 @@ export class Finale {
       last = from + 22 >= this.members.length,
       alpha = enter(elapsed, 0, 0.53) * (last ? 1 : enter(7 - elapsed, 0, 0.46)),
       rows = this.members.slice(from, from + 22),
-      height = 611 / 11,
+      height = 59,
       color = this.accent[this.focus!]
     this.title(text.allCountries, alpha)
-    this.caption(text.registerNote, alpha)
     this.layer(alpha, 0, 0, () => {
-      this.label(
-        `${from + 1} – ${from + rows.length}    /    ${this.members.length}`,
-        right,
-        171,
-        32,
-        500,
-        'right',
-        muted,
-        420,
-        mono,
-      )
-      this.line(W / 2, 254, W / 2, 927)
+      this.line(W / 2, 255, W / 2, 962)
       for (let j = 0; j < 2; j++) {
         const x = margin + j * 886
-        this.small(msg.country, x, 269)
         this.small('IC', x + 466, 269, 'right')
-        this.small(text.columns, x + 649, 269, 'right')
-        this.small(text.own, x + 818, 269, 'right')
+        this.small(text.columns, x + 649, 269, 'right', muted, 155)
+        this.small(text.own, x + 818, 269, 'right', muted, 146)
         this.line(x, 302, x + 818, 302)
       }
       for (const [i, row] of rows.entries()) {
         const x = margin + (i < 11 ? 0 : 886),
-          y = 341 + (i % 11) * height,
+          y = 348 + (i % 11) * height,
           show = enter(elapsed, 0.057 * (i % 11) + (i < 11 ? 0 : 0.23), 0.52)
         this.layer(show, 0, 12 * (1 - show), () => {
           const image = this.flag(row.id, this.focus!)
@@ -705,7 +717,7 @@ export class Finale {
       }
     })
   }
-  private comparisonTitle(k: Side, x: number, y: number, align: 'left' | 'right', value?: number) {
+  private comparisonTitle(k: Side, x: number, y: number, align: 'left' | 'right', value?: string) {
     const swatch = this.accent[k],
       d = align === 'left' ? 1 : -1
     this.bar(x, y - 11, d * 53, 21, swatch)
@@ -713,65 +725,176 @@ export class Finale {
     this.label(this.names[k], x + 70 * d, y, 35, 800, align, swatch, nameWidth, face)
     if (value != null) {
       const width = Math.min(nameWidth, this.c.measureText(this.names[k]).width)
-      this.label(`${fmt(value)}  IC`, x + Math.max(299, 94 + width) * d, y, 34, 680, align, ink, 345)
+      this.label(value, x + (107 + width) * d, y, 36, 680, align, ink, 345)
     }
   }
-  private compareYears(t: number) {
-    const { years, partial } = this.stats,
-      n = years.length,
-      space = (right - margin) / n,
-      barW = 0.42 * space,
-      max = Math.max(1, ...this.columns.flat()),
-      base = 821
-    for (const [i, k] of camps.entries()) {
-      const sum = this.columns.reduce((s, row) => s + row[i], 0)
-      this.comparisonTitle(k, i === 0 ? margin : right, 284, i === 0 ? 'left' : 'right', sum * ease(t / 1.25))
-    }
-    for (let j = 0; j <= 4; j++)
-      this.line(margin, base - 109 * j, right, base - 109 * j, hair, j === 0 ? 1.7 : 1)
-    for (const [i, year] of years.entries()) {
-      const x = margin + space * (i + 0.5)
-      for (const [j, k] of camps.entries()) {
-        const value = this.columns[i][j],
-          q = enter(t, 0.2 + (4.1 * i) / n + 0.052 * j, 1.1),
-          h = ((436 * value) / max) * q
-        const center = x + (j - 0.5) * (barW + 4)
-        this.bar(center - barW / 2, base - h, barW, h, this.accent[k])
-        this.layer(enter(q, 0.16, 0.77), 0, 0, () =>
-          this.label(fmt(value * q), center, base - h - 24, 27, 680, 'center', ink, barW - 2),
-        )
+  private shade(side: Side, amount: number) {
+    return mix(this.accent[side], '#f3f5ef', amount)
+  }
+  private colorKey(chart: Comparison, t: number) {
+    const keys = families(chart.metric).filter((k) =>
+      chart.columns.some((pair) => pair.some((row) => row.bands.some((b) => b.key === k))),
+    )
+    const c = this.c,
+      size = keys.length > 4 ? 25 : 28,
+      chip = chart.metric === 'casualties' ? 30 : keys.length > 4 ? 48 : 61
+    c.font = `610 ${size}px ${sans}`
+    c.letterSpacing = '0px'
+    const widths = keys.map((key) => c.measureText(keyNames[key]).width + chip + 35)
+    const span = widths.reduce((a, b) => a + b, 0) - 24
+    const scale = Math.min(1, 1050 / Math.max(1, span))
+    this.layer(enter(t, 3.23, 0.65), right - span * scale, 144, () => {
+      c.scale(scale, 1)
+      let x = 0
+      for (const [i, key] of keys.entries()) {
+        const h = key === 'rest' ? 24 : chip * 0.69
+        for (const [j, side] of camps.entries()) {
+          this.bar(x + (j * chip) / 2, -h / 2, chip / 2, h, this.shade(side, tint[key]))
+        }
+        if (key !== 'rest') {
+          const middle = mix(this.shade('F:A', tint[key]), this.shade('F:B', tint[key]), 0.5)
+          this.glyph(key, x + chip / 2, 0, chip * 0.87, contrast(middle, 135))
+        }
+        this.label(keyNames[key], x + chip + 11, 0, size, 610)
+        x += widths[i]
       }
-      this.label(
-        year + (partial.includes(year) ? '*' : ''),
-        x,
-        861,
-        30,
-        500,
-        'center',
-        muted,
-        space - 4,
-        mono,
-      )
-      // Once the paired bars have settled, show the lead in the winner's ink.
-      const diff = Math.round(this.columns[i][0]) - Math.round(this.columns[i][1])
-      const lead = this.accent[diff > 0 ? 'F:A' : 'F:B']
-      const reveal = enter(t, 4.55 + (1.6 * i) / n, 0.55)
-      if (diff)
-        this.layer(reveal, 0, 9 * (1 - reveal), () => {
-          this.bar(x - 26 * reveal, 891, 52 * reveal, 4, lead)
-          this.label(`+${fmt(Math.abs(diff))} IC`, x, 923, 26, 750, 'center', lead, space - 5)
-        })
+    })
+  }
+  private stack(
+    row: Column,
+    side: Side,
+    x: number,
+    w: number,
+    base: number,
+    height: number,
+    absolute: number,
+    split: number,
+    labels: number,
+    countries: boolean,
+  ) {
+    // Use one rectangle until the stack opens, avoiding seams on the way up.
+    if (!split || !row.bands.length) {
+      this.bar(x - w / 2, base - height, w, height, this.accent[side])
+      return
+    }
+    const sum = row.bands.reduce((n, b) => n + b.amount, 0)
+    let y = base
+    for (const [i, band] of row.bands.entries()) {
+      const key = band.key,
+        country = countries && key !== 'rest',
+        fraction = band.amount / sum,
+        h = height * fraction,
+        gap = i ? Math.min(1.8 * split, h * 0.12) : 0,
+        center = y - (h + gap) / 2,
+        tone = country ? 0.155 * i : tint[key],
+        color = this.shade(side, tone * split)
+      this.bar(x - w / 2, y - h, w, h - gap, color)
+      y -= h
+      // A small band can gain room during expansion. Fade in only once,
+      // and keep its true height even if it cannot hold a symbol.
+      if (h < 19) continue
+      const visible = fraction * absolute >= 23 ? enter(split, 0.22, 0.78) : labels
+      this.layer(visible, 0, 0, () => {
+        const hasMark = key !== 'rest',
+          both = hasMark && w >= 86 && h >= 21,
+          fx = x - (both ? 0.207 * w * labels : 0),
+          size = Math.min(65, w * (both ? 0.55 - 0.15 * labels : 0.72), (h - gap) * 1.34),
+          foreground = contrast(this.shade(side, tone), 135)
+        if (country) {
+          const image = this.flag(key, side),
+            width = Math.min(45, size)
+          if (image) this.flagMark(image, fx - width / 2, center, width)
+          else this.label(key, fx, center, 20, 730, 'center', foreground, width)
+        } else if (hasMark) this.glyph(key, fx, center, size, foreground)
+        if (labels && (!hasMark || both) && h >= 21) {
+          const pct = fraction < 1 && fraction >= 0.995 ? '>99%' : Math.round(fraction * 100) + '%'
+          this.layer(labels, 0, 0, () =>
+            this.label(
+              pct,
+              x + (both ? w * 0.205 : 0),
+              center,
+              Math.min(25, (h - gap) * 0.87),
+              720,
+              'center',
+              foreground,
+              w * (both ? 0.47 : 0.9),
+            ),
+          )
+        }
+      })
     }
   }
-  private compareRows(t: number, rows: Pair[], sameScale: boolean) {
+  private compareYears(t: number, chart: Comparison) {
+    const { columns, totals, metric } = chart,
+      n = columns.length,
+      space = (right - margin) / n,
+      barW = Math.min(172, 0.417 * space),
+      max = Math.max(1, ...columns.flat().map((row) => row.value ?? 0)),
+      base = 818,
+      plotHeight = 444,
+      relative = enter(t, 7, 1.45),
+      labels = enter(t, 8, 0.72)
+    this.colorKey(chart, t)
+    for (const [j, k] of camps.entries()) {
+      this.comparisonTitle(
+        k,
+        j ? right : margin,
+        255,
+        j ? 'right' : 'left',
+        reading(totals[j], ease(t / 1.6)),
+      )
+    }
+    for (let j = 0; j <= 4; j++) {
+      const y = base - (plotHeight * j) / 4
+      this.line(margin, y, right, y, hair, j ? 1 : 1.7)
+      this.layer(labels, 0, 0, () => this.label(j * 25 + '%', margin - 12, y, 22, 600, 'right', muted, 80))
+    }
+    for (const [i, pair] of columns.entries()) {
+      const x = margin + space * (i + 0.5),
+        start = i / n
+      for (const [j, k] of camps.entries()) {
+        const row = pair[j],
+          value = row.value ?? 0,
+          q = enter(t, 0.26 + 2.38 * start + j * 0.069, 1.15),
+          split = enter(t, 3.4 + start * 1.06, 0.98),
+          absolute = (plotHeight * value) / max,
+          height = q * lerp(absolute, value ? plotHeight : 0, relative),
+          center = x + (j - 0.5) * (barW + 6)
+        this.stack(row, k, center, barW, base, height, absolute, split, labels, metric === 'casualties')
+        this.layer(enter(q, 0.12, 0.79), 0, 0, () => {
+          this.label(
+            reading(row, q),
+            center,
+            base - height - 26,
+            28,
+            740,
+            'center',
+            mix(this.accent[k], ink, 0.13),
+            barW - 1,
+          )
+        })
+      }
+      this.yearTick(i, x, 866, space)
+      const [left, rightBar] = pair
+      if (left.value == null || rightBar.value == null || left.lower || rightBar.lower) continue
+      const diff = Math.round(left.value) - Math.round(rightBar.value)
+      if (!diff) continue
+      const lead = this.accent[diff > 0 ? 'F:A' : 'F:B'],
+        reveal = enter(t, 3.4 + 1.06 * start, 0.64) * (1 - enter(t, 6.7, 0.65))
+      this.layer(reveal, 0, 9 * (1 - reveal), () => {
+        this.bar(x - 26 * reveal, 901, 52 * reveal, 4, lead)
+        this.label(`+${fmt(Math.abs(diff))}`, x, 937, 26, 750, 'center', lead, space - 5)
+      })
+    }
+  }
+  private compareRows(t: number, rows: Pair[]) {
     this.comparisonTitle('F:A', margin, 284, 'left')
     this.comparisonTitle('F:B', right, 284, 'right')
     this.line(margin, 326, right, 326)
     const max = Math.max(1, ...rows.flatMap((r) => r.values.map((v) => v ?? 0))),
       step = Math.min(129, 594 / rows.length)
     for (const [i, row] of rows.entries()) {
-      const highest = sameScale ? max : Math.max(1, ...row.values.map((v) => v ?? 0)),
-        y = 632 + step * (i - (rows.length - 1) * 0.5)
+      const y = 632 + step * (i - (rows.length - 1) * 0.5)
       const show = enter(t, i * 0.17, 0.58),
         grow = ease((t - i * 0.17) / 1.88)
       this.layer(show, 0, 15 * (1 - show), () => {
@@ -781,7 +904,7 @@ export class Finale {
             sign = j === 0 ? -1 : 1,
             x = W / 2 + sign * 194
           this.bar(x, y - 13, sign * 463, 26, '#20314111')
-          this.bar(x, y - 13, (sign * 463 * grow * (v ?? 0)) / highest, 26, this.accent[k])
+          this.bar(x, y - 13, (sign * 463 * grow * (v ?? 0)) / max, 26, this.accent[k])
           this.label(
             (row.estimated?.[j] ? '≈ ' : '') + fmt(v == null ? null : v * grow),
             j === 0 ? margin : right,
@@ -797,25 +920,16 @@ export class Finale {
     }
   }
   private compare(t: number) {
-    const cuts = [
-      { at: 0, title: text.byYear, note: text.cost, rows: null },
-      ...(this.frontRows.length
-        ? [{ at: 9.5, title: text.byFront, note: text.frontNote, rows: this.frontRows }]
-        : []),
-      { at: this.frontRows.length ? 18.7 : 14, title: text.end, note: text.endNote, rows: this.lastRows },
-    ]
-    for (const [i, cut] of cuts.entries()) {
-      const elapsed = t - cut.at,
-        remaining = (cuts[i + 1]?.at ?? 30) - t
-      if (elapsed < 0 || remaining <= 0) continue
-      const q = enter(elapsed, 0, 0.72) * enter(remaining, 0, 0.57)
-      this.title(cut.title, q)
-      this.caption(cut.note, q, !cut.rows)
-      this.layer(q, 0, 17 * (1 - q), () => {
-        if (cut.rows) this.compareRows(elapsed, cut.rows, cut.rows === this.frontRows)
-        else this.compareYears(elapsed)
-      })
-    }
+    const index = Math.floor(t / 14),
+      chart = this.annualCharts[index],
+      elapsed = t - index * 14
+    const last = (index + 1) * 14 >= this.duration
+    const q = enter(elapsed, 0, 0.72) * (last ? 1 : enter(14 - elapsed, 0, 0.57))
+    this.title(chart ? titles[chart.metric] : text.byFront, q)
+    this.layer(q, 0, 17 * (1 - q), () => {
+      if (chart) this.compareYears(elapsed, chart)
+      else this.compareRows(elapsed, this.frontRows)
+    })
   }
   draw(fraction: number) {
     const t = Math.min(this.duration - 1e-6, fraction * this.duration),
@@ -826,9 +940,10 @@ export class Finale {
     const hue = this.focus ? this.accent[this.focus] : paper
     this.page(t, mix(paper, hue, enter(t, 0, 1.2) * enter(this.duration - t, 0, 1.2)))
     this.layer(fade, 0, 0, () => {
-      this.heading(t)
-      if (this.focus) this.report(first ? Math.max(0, t - 0.78 * (1 - enter(t, 4, 3.5))) : t)
-      else this.compare(t)
+      if (this.focus) {
+        this.heading(t, this.focus)
+        this.report(first ? Math.max(0, t - 0.78 * (1 - enter(t, 4, 3.5))) : t)
+      } else this.compare(t)
     })
     if (first && t < 1.1) this.layer(1 - enter(t, 0, 1.1), 0, 0, () => this.c.drawImage(this.map, 0, 0))
     if (last) this.layer(enter(t, this.duration - 1.05, 1), 0, 0, () => this.bar(0, 0, W, H, ink))
