@@ -751,3 +751,151 @@
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
+
+.b-curves {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 9px;
+  gap: 16px;
+}
+.b-curve {
+  min-width: 0;
+  position: relative;
+}
+.b-curve + .b-curve::before {
+  content: '';
+  position: absolute;
+  inset: 1px auto 2px -8px;
+  border-left: 1px solid var(--line);
+}
+.b-curve button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 750;
+  width: 100%;
+  white-space: nowrap;
+  color: #cad9e8;
+}
+.b-curve svg.lucide {
+  color: var(--muted);
+}
+.b-curve button:hover,
+.b-curve button:hover svg {
+  color: var(--mint);
+}
+.b-curve .num {
+  font-family: var(--num);
+  font-size: clamp(13px, 0.93vw, 16px);
+  justify-content: space-evenly;
+  font-weight: 670;
+}
+.b-curve .num span {
+  font-variant-numeric: tabular-nums;
+}
+.b-spark {
+  height: clamp(85px, 10vh, 125px);
+}
+.b-curve:last-child .graph-hint {
+  left: auto !important;
+  right: 0;
+}
+.b-dates {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 630;
+  margin-top: 6px;
+}
+@media (max-width: 365px) {
+  .b-curves {
+    gap: 10px;
+  }
+  .b-curve + .b-curve::before {
+    left: -5px;
+  }
+  .b-curve button {
+    font-size: 10px;
+  }
+  .b-curve svg.lucide {
+    display: none;
+  }
+  .b-curve .num {
+    font-size: 12px;
+  }
+  .b-dates span:nth-child(2) {
+    display: none;
+  }
+}
+/* The total height stays fixed when one click selects a detail chart and
+   the second click opens the same equipment row in the large comparison. */
+.b-front-chart {
+  --curves-height: clamp(173px, 16.7vh, 211px);
+  height: calc(23px + var(--curves-height));
+  --graph: calc(var(--curves-height) - var(--breakdown) - 35px);
+}
+.b-front-chart .b-spark {
+  height: calc(var(--curves-height) - 69px);
+}
+.b-front-chart .graph {
+  min-height: 0;
+}
+.b-front-chart .b-chart-box {
+  margin-top: 4px;
+}
+@media (max-height: 939px) {
+  .board:has(.b-front-chart) {
+    --bh: 38px;
+    --space: 13px;
+  }
+  .b-front-chart {
+    --curves-height: 153px;
+  }
+  .b-curves {
+    margin-top: 6px;
+  }
+  .b-spark {
+    height: 79px;
+  }
+  .b-spark .graph {
+    min-height: 0;
+  }
+}
+@media (max-height: 810px) {
+  .board:has(.b-front-chart) {
+    --bh: 32px;
+    --space: 10px;
+  }
+  .b-front-chart {
+    --curves-height: 131px;
+    --breakdown: 34px;
+  }
+  .b-dates {
+    margin-top: 3px;
+  }
+}
+@media (max-height: 770px) {
+  .board:has(.b-front-chart) {
+    --bh: 30px;
+    --space: 8px;
+  }
+  .b-front-chart {
+    --curves-height: 123px;
+  }
+  .b-front-chart .b-spark {
+    height: 58px;
+  }
+  .b-curves {
+    margin-top: 4px;
+  }
+  .board:has(.b-front-chart) .b-strength {
+    margin-top: 6px;
+  }
+}
+@media (max-width: 1310px) {
+  .b-ratios .b-hist span {
+    font-size: 11px;
+    gap: 4px;
+  }
+}

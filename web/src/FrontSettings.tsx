@@ -3,6 +3,7 @@ import { Button } from './common'
 import { frontDisplay, frontGroups, maxRows, chartLabel, type FrontDisplay } from './frontDisplay'
 import { frontFields, label, origin } from './metrics'
 import type { Player } from './player'
+import { chartOptions } from './losses'
 
 export function FieldOptions({ keys }: { keys: string[] }) {
   return frontGroups(keys).map(([name, group]) => (
@@ -39,7 +40,7 @@ export function FrontSettings({ p, close }: { p: Player; close: () => void }) {
         title={origin(key, p.subject())}
         onChange={(e) => (index < 0 ? update({ chart: e.target.value }) : choose(index, e.target.value))}
       >
-        <FieldOptions keys={index < 0 ? fields : available} />
+        <FieldOptions keys={index < 0 ? chartOptions(fields) : available} />
       </select>
     )
   }

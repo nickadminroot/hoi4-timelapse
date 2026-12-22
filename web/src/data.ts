@@ -1,4 +1,5 @@
 import { campAt, groupFrame, groupReplay, type CampPlan } from './camps'
+import { addFrontLosses, CountryLosses, costKey, weekPeople, type LossData } from './losses'
 
 // Units and times always come from one published, immutable campaign.
 // IDs on the wire and in links start at 1, offsets in series start at 0.
@@ -566,6 +567,16 @@ export class Snapshot {
     this.i = data.frame - 1
     this.stamp = repo.meta.frames[this.i]
     this.tracks = new Map(data.fronts.map((f) => [f.track, f]))
+    for (const f of data.fronts) {
+      for (const code of [f.a, f.b]) {
+        for (const k of repo.series.frontKeys || []) {
+          if (costKey(k) || k===weekPeople) {
+            const value = repo.atIndex(code,k,this.i,f.track)
+            if (value!=null) f.totals[code][k] = value
+          }
+        }
+      }
+    }
     const ctrl = new Uint32Array(repo.prov.length),
       own = new Uint32Array(ctrl.length)
     for (const area of data.areas) this.areas[area[0]] = area
@@ -594,6 +605,7 @@ type ClashData = [frame: number, province: number, elapsed: number][]
 const noClashes: readonly [number, number][] = []
 
 export class Replay {
+  readonly losses: CountryLosses
   prov: Province[] = []
   stateCities: number[][] = []
   cities: number[] = []
@@ -676,8 +688,11 @@ export class Replay {
     initial: Frame,
     clashes: ClashData = [],
     readonly plan?: CampPlan,
+    costs?: LossData,
   ) {
+    addFrontLosses(meta, series, costs)
     if (plan) groupReplay(meta, series, plan, this.name(plan.anchor))
+    this.losses = new CountryLosses(meta, series, costs, plan)
     this.clock = runTime(meta.frames)
     this.duration = this.clock.at(-1)!
     for (const tag of meta.tags) this.index[tag] = this.codes.push(tag) - 1
@@ -726,6 +741,10 @@ export class Replay {
           return []
         }),
         c.camps ? get<CampPlan>(`camps?anchor=${encodeURIComponent(c.camps)}`) : undefined,
+        get<LossData>('replacement?v=2').catch(() => {
+          signal.throwIfAborted()
+          return undefined
+        }),
       ])),
     )
     await replay.fetchWindow(frameAt(c) - 1)
@@ -839,6 +858,7 @@ export class Replay {
     return Array.from(new Set(points.flatMap((point) => Object.keys(point[2]))))
   }
   atIndex(code: string, k: string, i: number, track?: number): number | null {
+    if (!track && (k === weekPeople || costKey(k))) return this.losses.value(code, k, i)
     if (!track) return this.series.values[code]?.[i]?.[this.fields[k]] ?? null
     const p = this.#tracks.get(track)?.get(i)
     if (!p) return null

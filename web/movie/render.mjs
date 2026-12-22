@@ -62,13 +62,17 @@ const server = createServer(async (req, res) => {
     if (path === `/${token}` && req.method === 'GET') return res.end('<!doctype html><body></body>')
     if (req.headers.referer !== `${origin}/${token}`) throw Error('Invalid source')
     const camps = path === `/api/${c.id}/camps` && c.camps
-    if (camps || path === `/api/${c.id}/clashes`) {
+    const costs = path === `/api/${c.id}/replacement`
+    if (camps || costs || path === `/api/${c.id}/clashes`) {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
       const { stdout } = await promisify(execFile)(
         process.env.PYTHON || 'python3',
-        camps ? ['-B', '-m', 'replay.camps', db, c.camps] : ['-B', '-m', 'replay.clashes', db],
-        { cwd: resolve(root, '..'), maxBuffer: 32 * 1024 * 1024 },
+        costs
+          ? ['-B', '-m', 'replay.loss_cost', resolve(repo), db]
+          : camps ? ['-B', '-m', 'replay.camps', db, c.camps] : ['-B', '-m', 'replay.clashes', db],
+        { cwd: resolve(root, '..'), encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 },
       )
+      if (costs) res.setHeader('Content-Encoding', 'gzip')
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
       return res.end(stdout)
     }

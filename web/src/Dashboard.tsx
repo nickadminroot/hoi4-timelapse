@@ -1,0 +1,305 @@
+import { useMemo, useState, type ReactNode } from 'react'
+import { ChartLine, Check, ChevronDown, Expand, LayoutGrid, Maximize2, RotateCcw, X } from 'lucide-react'
+import { abbreviated, dateLabel, fmt, matches, type Dict } from './data'
+import { readLocal, usePlayer, writeLocal, type Subject } from './player'
+import { Button, Field, short, usePopup, vars } from './common'
+import { chartWindow } from './chartWindow'
+import { ChartScaleControl } from './ChartScaleControl'
+import { Graph } from './Graph'
+import { current, label, metrics, origin, places, series, unit } from './metrics'
+import { useSize } from './Timeline'
+import { paletteKey } from './style'
+import './dashboard.css'
+
+const main = [
+  'est_mil_ic',
+  'soldiers',
+  'field_ground_ic',
+  'field_air_ic',
+  'observed_casualties',
+  'loss_ground_ic',
+  'loss_air_ic',
+]
+const warehouse = ['store_total_ic', 'store_ground_ic', 'store_air_ic']
+const presets: [string, string[]][] = [
+  ['Основные', main],
+  ['Склады', warehouse],
+  ['Потери', main.slice(4)],
+  ['За неделю', ['week_casualties', 'week_ground_ic', 'week_air_ic']],
+]
+const compactNames: Dict<string> = {
+  est_mil_ic: 'Военная выработка за всё время · IC',
+  soldiers: 'Личный состав',
+  field_ground_ic: 'Армия · IC',
+  field_air_ic: 'Авиация · IC',
+  observed_casualties: 'Потери людей',
+  loss_ground_ic: 'Потери армии · IC',
+  loss_air_ic: 'Потери ВВС · IC',
+  store_total_ic: 'Все склады · IC',
+  store_ground_ic: 'Запас армии · IC',
+  store_air_ic: 'Запас ВВС · IC',
+  week_casualties: 'Люди · 7 дн.',
+  week_ground_ic: 'Армия · IC · 7 дн.',
+  week_air_ic: 'ВВС · IC · 7 дн.',
+}
+const titles: Dict<string> = {
+  est_mil_ic: compactNames.est_mil_ic,
+  soldiers: 'Личный состав дивизий',
+  field_ground_ic: 'Снаряжение дивизий · IC',
+  field_air_ic: 'Авиация в строю · IC',
+  observed_casualties: 'Потери людей за всё время',
+  loss_ground_ic: 'Потери техники за всё время · IC',
+  loss_air_ic: 'Потери авиации за всё время · IC',
+}
+const title = (key: string) => titles[key] || label(key)
+function choose(keys: string[], available: string[]) {
+  return [...new Set(keys.filter((k) => available.includes(k)))]
+}
+function Choices({
+  keys,
+  available,
+  change,
+}: {
+  keys: string[]
+  available: string[]
+  change: (keys: string[]) => void
+}) {
+  const { ref, panel, toggle, close } = usePopup(),
+    [q, search] = useState('')
+  const all = [...new Set([...keys, ...main, ...warehouse, ...available])].filter(
+    (k) => available.includes(k) && matches(title(k) + ' ' + label(k), q),
+  )
+  return (
+    <div className="dash-picker" ref={ref}>
+      <button
+        className="row"
+        aria-label="Выбрать графики"
+        aria-expanded={!!panel}
+        onClick={() => {
+          toggle('fields')
+          search('')
+        }}
+      >
+        <LayoutGrid size={15} className="mint" />
+        Графики · {keys.length}
+        <ChevronDown size={13} />
+      </button>
+      {panel && (
+        <div className="dash-menu flyout">
+          <div className="row">
+            <Field q={q} set={search} hint="Добавить показатель" />
+            <Button tip="Закрыть выбор" icon={X} onClick={close} />
+          </div>
+          <div className="dash-presets">
+            {presets.map(([name, items]) => {
+              const active = choose(items, available)
+              return (
+                !!active.length && (
+                  <button
+                    key={name}
+                    aria-pressed={active.join() === keys.join()}
+                    onClick={() => {
+                      change(active)
+                      close()
+                    }}
+                  >
+                    {name}
+                  </button>
+                )
+              )
+            })}
+          </div>
+          <div className="dash-options">
+            {all.map((k) => {
+              const active = keys.includes(k)
+              return (
+                <div className="row" key={k}>
+                  <button
+                    aria-pressed={active}
+                    disabled={active && keys.length === 1}
+                    onClick={() => change(active ? keys.filter((key) => key !== k) : [...keys, k])}
+                  >
+                    <i>{active && <Check size={12} />}</i>
+                    <span>{title(k)}</span>
+                  </button>
+                  <Button
+                    tip={'Только этот график · ' + title(k)}
+                    icon={Expand}
+                    size={13}
+                    onClick={() => {
+                      change([k])
+                      close()
+                    }}
+                  />
+                </div>
+              )
+            })}
+            {!all.length && <span className="muted">Нет совпадений</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+type Props = { codes: string[]; place: 'map' | 'board' | 'report'; children?: ReactNode }
+export function Dashboard({ codes, place, children }: Props) {
+  const p = usePlayer(),
+    map = place === 'map',
+    slot = map ? 'analysis' : 'detail',
+    scale = p.scales[slot]
+  const storage = map ? 'map-graphs' : 'country-graphs'
+  const [saved, set] = useState<string[]>(() => readLocal(storage, main))
+  const scope: Subject = { kind: 'world', codes }
+  const available = metrics(p.repo, scope),
+    selected = choose(Array.isArray(saved) ? saved : [], available),
+    defaults = choose(main, available)
+  const keys = selected.length ? selected : defaults
+  function change(next: string[]) {
+    set(next)
+    writeLocal(storage, next)
+  }
+  // Selection and order, not the clock, determine the time series. Fit all
+  // charts to one shared interval even if some countries enter the war later.
+  const palette = paletteKey(p.repo, p.s, codes)
+  const plots = useMemo(
+    () => keys.map((k) => ({ k, rows: series(p, scope, k) })),
+    [p, palette, keys.join()],
+  )
+  const range = chartWindow(
+    p.repo.clock,
+    plots.flatMap((plot) => plot.rows),
+    scale,
+    p.m.clock,
+  )
+  const { ref, w, h } = useSize()
+  const count = plots.length,
+    across = w >= 335 && count >= 3 && count !== 4 && count !== 5 ? 3 : 2
+  const columns = count <= 1 || w < 228 ? 1 : across
+  const lines = Math.ceil(count / columns),
+    lead = columns * lines - count + 1
+  const compact = place !== 'report' && (w < 720 || h / lines < 149)
+  const start = dateLabel(p.repo.date(range.a), 'short'),
+    end = dateLabel(p.date, 'short')
+  return (
+    <div className={'dashboard dash-' + place + (compact ? ' dash-small' : '')}>
+      <div className="dash-tools row">
+        <Choices keys={keys} available={available} change={change} />
+        {keys.join() !== defaults.join() && (
+          <Button
+            tip="Вернуть основные графики"
+            icon={RotateCcw}
+            size={14}
+            onClick={() => change(defaults)}
+          />
+        )}
+        <ChartScaleControl slot={slot} compact={place !== 'report' || w < 620} />
+        {children}
+      </div>
+      {map && (
+        <div className="dash-legend">
+          {plots[0]?.rows.map((row) => (
+            <span className="row" key={row.key} title={row.name}>
+              <i className="square" style={{ color: row.color }} />
+              <span className="ellipsis">{short(row.name)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      <div
+        ref={ref}
+        className="dash-matrix"
+        style={vars({
+          '--columns': columns,
+          '--lines': lines,
+          '--lead': lead,
+          '--series': Math.min(2, codes.length),
+        })}
+      >
+        {plots.map(({ k, rows }, i) => {
+          const wide = i === 0 ? lead : 1,
+            width = (w * wide) / columns
+          const axes = width >= 240 && h / lines >= 132
+          const full = width > 290 || !compact
+          const text = full ? title(k) : compactNames[k] || title(k)
+          const hint = title(k) + ' · ' + origin(k, scope)
+          return (
+            <div key={k} className="dash-cell" data-field={k}>
+              <div className="row dash-caption">
+                <button
+                  aria-label={'Развернуть · ' + title(k)}
+                  title={hint}
+                  onClick={() => {
+                    if (!map) p.setScale('analysis', scale)
+                    p.plot(k, scope)
+                  }}
+                >
+                  <span className="ellipsis">{text}</span>
+                  <Maximize2 size={11} />
+                </button>
+                {count > 1 && (
+                  <Button
+                    tip={'Оставить один график · ' + title(k)}
+                    size={12}
+                    icon={Expand}
+                    onClick={() => change([k])}
+                  />
+                )}
+              </div>
+              <Graph
+                mini
+                spark={!axes}
+                label={title(k)}
+                range={range}
+                rows={rows}
+                scale={scale}
+                places={places(k)}
+                unit={unit(k)}
+              />
+              <div
+                className="dash-values"
+                style={vars({
+                  '--items': width >= 280 ? Math.min(rows.length, 4) : Math.min(rows.length, 2),
+                })}
+              >
+                {rows.map((row) => {
+                  const value = current(p, row),
+                    number = fmt(value, places(k))
+                  return (
+                    <b
+                      className="num"
+                      key={row.key}
+                      title={`${row.name} · ${number} ${unit(k)}`}
+                      style={{ color: row.color }}
+                    >
+                      {value == null ? '—' : width / rows.length >= 113 ? number : abbreviated(value)}
+                    </b>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="dash-dates row between">
+        <span>{start}</span>
+        <span title="Стоимость зависит от цен доступных моделей и полноты журналов потерь">IC · оценка</span>
+        <span>{end}</span>
+      </div>
+    </div>
+  )
+}
+export function MapMode() {
+  const p = usePlayer()
+  return (
+    <Button
+      tip={p.overview ? 'Показать график из анализа' : 'Показать обзор графиков'}
+      icon={p.overview ? ChartLine : LayoutGrid}
+      size={15}
+      onClick={() => {
+        p.overview = !p.overview
+        p.emit()
+      }}
+    />
+  )
+}

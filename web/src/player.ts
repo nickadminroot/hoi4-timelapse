@@ -20,13 +20,14 @@ import type { Mark, Path } from './overlay'
 import { chartScale, type ChartScale } from './chartWindow'
 import { lenses } from './style'
 import { counterOptions } from './frontStats'
-import { frontDisplay, type FrontDisplay } from './frontDisplay'
+import { frontDisplay, restoreDisplay, type FrontDisplay } from './frontDisplay'
+import { triple } from './losses'
 import { episodeKey, present, site } from './episodes'
 import type { Occurrence } from './data'
 
 export type Page = 'map' | 'analysis' | 'events' | 'reports'
 export type Popup = '' | 'search' | 'settings' | 'camps' | 'library' | 'calendar' | 'bookmark' | 'help'
-export type Tab = 'units' | 'stock' | 'economy' | 'bureau' | 'losses' | 'battles' | 'sky'
+export type Tab = 'overview' | 'units' | 'stock' | 'economy' | 'bureau' | 'losses' | 'battles' | 'sky'
 export type Board = 'detail' | 'fronts' | 'actors' | 'garrisons'
 export type Target = { cam: Camera } | Selection | { kind: 'home' | 'world' | 'in' | 'out' | 'route' }
 export type Subject = Extract<Selection, { kind: 'front' | 'garrison' }> | { kind: 'world'; codes: string[] }
@@ -147,6 +148,7 @@ export class Player {
   compare: string[]
   scope: Subject
   plotId = 0
+  overview = true
   scales = {
     analysis: chartScale(readLocal('analysis-scale', null)),
     detail: chartScale(readLocal('detail-scale', null)),
@@ -158,7 +160,7 @@ export class Player {
   }
   metric: string
   frontLayout: FrontDisplay
-  private quickChart = 'soldiers'
+  private quickChart = triple
   get mini() {
     return this.sel.kind === 'front' ? this.frontLayout.chart : this.quickChart
   }
@@ -168,7 +170,7 @@ export class Player {
   }
   setFrontLayout(layout: FrontDisplay) {
     this.frontLayout = frontDisplay(this.repo.series, layout)
-    writeLocal('front-layout', this.frontLayout)
+    writeLocal('front-layout', { ...this.frontLayout, version: 2 })
   }
   options: Options = { ...DEFAULT_OPTIONS }
   playing = false
@@ -208,7 +210,7 @@ export class Player {
     this.m = repo.at(repo.clock[frameAt(repo.c) - 1])!
     const q = urlParams()
     this.sel = readSelection(repo) || defaultSelection(this.m)
-    this.frontLayout = frontDisplay(repo.series, readLocal('front-layout', null))
+    this.frontLayout = restoreDisplay(repo.series, readLocal('front-layout', null))
     const key = q.get('episode')
     if (key) {
       const n = repo.meta.events.findIndex(
@@ -533,6 +535,7 @@ export class Player {
     this.emit()
   }
   open(page: Page) {
+    if (page === 'analysis') this.overview = false
     this.modal = ''
     this.immersive = false
     this.page = page

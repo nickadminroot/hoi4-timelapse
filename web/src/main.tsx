@@ -42,7 +42,7 @@ function switchPage(p: Player, k: Page) {
     if (k === 'map') p.boardTo('detail')
     return
   }
-  if (k === 'reports') p.report(p.sel.kind === 'country' ? p.tab : 'units')
+  if (k === 'reports') p.report(p.sel.kind === 'country' ? 'overview' : 'units')
   else p.open(k)
 }
 function Top() {
@@ -265,7 +265,7 @@ function App() {
         }
         const id = urlParams().get('id'),
           c = campaigns.find((c) => c.id === id) || campaigns[0]
-        show(c.title + ' · загружаем карту и показатели')
+        show(c.title + ' · загружаем карту и считаем потери. Первый расчёт может занять минуту.')
         const mode = id === c.id ? urlParams().get('camps') : null
         const repo = await Replay.load(mode ? { ...c, camps: mode === 'off' ? '' : mode } : c, a.signal)
         if (live) {

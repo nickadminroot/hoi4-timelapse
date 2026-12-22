@@ -55,20 +55,21 @@ function graphModel(
   width: number,
   height: number,
   mini: boolean,
+  spark: boolean,
 ) {
   const w = Math.max(mini ? 80 : 155, width),
-    h = Math.max(72, height)
-  const l = mini ? 57 : w > 420 ? 86 : 60,
+    h = Math.max(spark ? 45 : 72, height)
+  const l = spark ? 4 : mini ? 57 : w > 420 ? 86 : 60,
     r = w - (mini ? 6 : 15),
     top = mini ? 9 : 19,
-    bottom = h - (mini ? 22 : 30)
+    bottom = h - (spark ? 7 : mini ? 22 : 30)
   const axis = chartAxis(range, l, r)
   const x = (t: number) => round(axis.x(t))
   const { lines, lo, hi, marks, none } = chartLines(repo, rows, scale, range)
   const y = (v: number) => round(bottom - ((v - lo) / (hi - lo)) * (bottom - top))
   const count = clamp((bottom - top) / (mini ? 30 : 52), 2, 9)
   const horizontal = valueTicks(lo, hi, count).map(({ value, label }) => ({ y: y(value), val: label }))
-  const vertical = timeTicks(repo, range, x, mini)
+  const vertical = spark ? [] : timeTicks(repo, range, x, mini)
   const showDots = range.last - range.first + 1 < Math.max(2, (r - l) / (mini ? 20 : 10))
   const paths = lines.map(({ segments }, i) => {
     let path = '',
@@ -99,6 +100,7 @@ export type GraphProps = {
   range: ChartWindow
   scale: ChartScale
   mini?: boolean
+  spark?: boolean
   places?: number
   unit?: string
   label?: string
@@ -110,6 +112,7 @@ export function Graph({
   range,
   scale,
   mini = false,
+  spark = false,
   places = 0,
   unit = '',
   label = 'Динамика',
@@ -126,8 +129,8 @@ export function Graph({
     [pointer, mark] = useState<number>(),
     view = held ?? range
   const model = useMemo(
-    () => graphModel(r, rows, view, scale, w, h, mini),
-    [r, rows, view, scale, w, h, mini],
+    () => graphModel(r, rows, view, scale, w, h, mini, spark),
+    [r, rows, view, scale, w, h, mini, spark],
   )
   const { l, x, y, top, bottom, paths, horizontal, vertical, marks, none } = model
   function seek(e: PointerEvent<HTMLDivElement>, start = false) {
@@ -192,15 +195,17 @@ export function Graph({
               stroke="#2a394a"
               strokeDasharray={g.y === bottom ? '' : '3 3'}
             />
-            <text
-              textAnchor="end"
-              x={l - 7}
-              y={g.y + 3.3}
-              textLength={g.val.length * (mini ? 5.6 : 6.7) > l - 6 ? l - 6 : undefined}
-              lengthAdjust="spacingAndGlyphs"
-            >
-              {g.val}
-            </text>
+            {!spark && (
+              <text
+                textAnchor="end"
+                x={l - 7}
+                y={g.y + 3.3}
+                textLength={g.val.length * (mini ? 5.6 : 6.7) > l - 6 ? l - 6 : undefined}
+                lengthAdjust="spacingAndGlyphs"
+              >
+                {g.val}
+              </text>
+            )}
           </g>
         ))}
         {vertical.map((g, i) => (

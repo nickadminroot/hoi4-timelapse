@@ -23,7 +23,7 @@ DAMAGE = ["org_damage", "str_damage", "air_org_damage", "air_str_damage"]
 AIR = ["air_power", "planes_lost"]
 
 
-def _reports(db):
+def _reports(db, gear=None):
     reports = defaultdict(list)
     for frames, hours in _branches(db):
         # Local IDs and army/theatre references are not stable. Different
@@ -69,6 +69,10 @@ def _reports(db):
                 stop = bisect_right(hours, h)
                 frame = min(i, frames[stop]) if stop < len(frames) else i
                 reports[frame].append((h, p, tags, (d, a)))
+                if gear is not None and equipment:
+                    # Model IDs must be resolved in the first save containing
+                    # the report. Its date can precede that observation.
+                    gear[i].append((p, tags, equipment))
     return reports
 
 

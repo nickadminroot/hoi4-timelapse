@@ -332,7 +332,7 @@ function candidates(p: Player) {
       words: '',
     })
   }
-  for (const k of r.series.fields) {
+  for (const k of [...r.series.fields, ...r.losses.keys]) {
     const m = metric(k)
     items.push({
       title: m.name,

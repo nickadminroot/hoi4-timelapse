@@ -16,6 +16,7 @@ from .clashes import clashes
 from .core import packed, snapshot
 from .details import detail
 from .library import DIST, Library, profile_paths
+from .loss_cost import replacement
 from .postings import DEFAULT_RADIUS
 from .rules import rules, workshop
 
@@ -201,6 +202,10 @@ class Player(BaseHTTPRequestHandler):
         if len(parts) not in (2, 3) or not (c := self.server.library.get(parts[0])):
             return self.reject("Партия не найдена", 404)
         what = parts[1]
+        if len(parts) == 2 and what == "replacement":
+            with c.replacement_lock, self.server.slots:
+                data = replacement(c.folder, c.database)
+            return self.send_data(data, compressed=True, cache=CACHE)
         if len(parts) == 2 and what == "camps":
             with self.server.slots:
                 return self.send_json(camps(c.database, param("anchor")))

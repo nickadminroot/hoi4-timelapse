@@ -142,7 +142,7 @@ test('map chart follows playback independently of the inspector and folds away',
   await p.keyboard.press('f')
   await button(p, 'Показать график на карте').click()
   await expect(chart).toContainText('Военная выработка')
-  await button(p, 'Развернуть график').click()
+  await button(p, 'Развернуть · Люди').click()
   await p.keyboard.press('1')
   await expect(chart).toContainText('Великобритания')
   await expect(chart.locator('.map-chart-values .num')).toHaveCount(1)
@@ -176,7 +176,7 @@ test('charts remember separate scales and a custom period after reload', async (
   await p.keyboard.press('Escape')
   await expect(detailScale).toBeVisible()
   await expect(days).toHaveCount(0)
-  await button(p, 'Развернуть график').click()
+  await button(p, 'Развернуть · Люди').click()
   await expect(p.locator('.plot-caption .scale-summary')).toHaveText('43 дн.')
   await button(p, 'Абсолютный').click()
   await expect(p.locator('.plot-box .graph')).toContainText('1936')
@@ -231,8 +231,9 @@ test('change cutoff and preserve air strength, settings URL and movable map', as
     'Орудия',
     'Танки',
     'Самолёты',
-    'Урон по орг. · 7 дн.',
-    'Авиация по орг. · 7 дн.',
+    '↓ Потери людей · 7 дн.',
+    '↓ Потери техники · IC · 7 дн.',
+    '↓ Потери авиации · IC · 7 дн.',
   ])
   const air = p.locator('.b-compare').filter({ hasText: 'Самолёты' }),
     airText = await air.innerText()
@@ -534,7 +535,10 @@ test('customize the headline, ordered rows and graph independently and persist t
 }) => {
   const field = p.locator('.b-choose select')
   const settings = () => button(p, 'Настроить показатели фронта').click()
-  await expect(field).toHaveValue('front_losses')
+  await expect(field).toHaveValue('loss_charts')
+  await expect(p.locator('.b-curve')).toHaveCount(3)
+  await expect(p.locator('.b-curve .num span')).toHaveCount(6)
+  await field.selectOption('front_losses')
   await expect(p.locator('.b-loss-sources button')).toHaveCount(2)
   await settings()
   await p.getByLabel('Главный показатель', { exact: true }).selectOption('tanks')
@@ -551,11 +555,12 @@ test('customize the headline, ordered rows and graph independently and persist t
   await expect(p.locator('.b-ratios .b-hist span')).toHaveText([
     '↓ Потери самолётов · 7 дн.',
     'Самолёты',
-    'Урон по орг. · 7 дн.',
+    '↓ Потери людей · 7 дн.',
+    '↓ Потери техники · IC · 7 дн.',
     'Против пехоты',
-    'Авиация по орг. · 7 дн.',
+    '↓ Потери авиации · IC · 7 дн.',
   ])
-  await p.locator('.b-compare').nth(3).click()
+  await p.locator('.b-compare').filter({ hasText: 'Против пехоты' }).click()
   await expect(field).toHaveValue('soft_attack')
   await p.locator('.b-chart .scale-summary').click()
   await button(p, 'Абсолютный').click()
@@ -570,7 +575,7 @@ test('customize the headline, ordered rows and graph independently and persist t
   const plan = await p.locator('body').getAttribute('data-plan')
   expect(JSON.parse(plan!)).toMatchObject({ chart: 'soft_attack', chartScale: { mode: 'absolute' } })
   await button(p, 'Вернуть исходные показатели').click()
-  await expect(field).toHaveValue('front_losses')
+  await expect(field).toHaveValue('loss_charts')
   await expect(p.locator('.b-strength span')).toHaveText('Личный состав')
 })
 

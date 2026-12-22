@@ -1,6 +1,7 @@
 import { blend, fmt, keyText, type Dict, type Replay, type Series } from './data'
 import type { Subject, Player } from './player'
 import { frontColors, plotColors } from './style'
+import { costKey, costMetric, costSource, costUnit, weekPeople, triple } from './losses'
 
 // Human-readable labels are separate from stable field IDs used by exports.
 const groups: Dict<Dict<string>> = {
@@ -75,6 +76,7 @@ const groups: Dict<Dict<string>> = {
   },
   Потери: {
     front_losses: 'Накопленные потери людей',
+    week_casualties: 'Потери людей · 7 дн.',
     loss_per_battle: 'Потери за бой · последние 10',
     reported_losses: 'Потери по отчётам',
     estimated_losses: 'Оценка потерь без отчёта',
@@ -227,6 +229,8 @@ const book = new Map<string, { group: string; name: string }>()
 for (const [group, items] of Object.entries(groups))
   for (const [k, name] of Object.entries(items)) book.set(k, { group, name })
 export function metric(k: string) {
+  if (k === triple) return { group: 'Сводка', name: 'Накопленные потери' }
+  if (costKey(k)) return costMetric(k)
   let result = book.get(k)
   if (result) return result
   const prefix = Object.keys(families).find((x) => k.startsWith(x)) || '',
@@ -264,27 +268,33 @@ export const frontFields = (s: Series) => [
 ]
 export const metrics = (r: Replay, scope: Subject) =>
   scope.kind === 'world'
-    ? r.series.fields
+    ? [...r.series.fields, ...(r.losses?.keys || [])]
     : scope.kind === 'front'
       ? frontFields(r.series)
       : [...byLand, ...groundFields(r.series)]
-const percent = (k: string) => ['stability', 'war_support', 'fill', 'hardness', 'mobile_share'].includes(k)
+const percent = (k: string) =>
+  costKey(k)
+    ? costUnit(k) === '%'
+    : ['stability', 'war_support', 'fill', 'hardness', 'mobile_share'].includes(k)
 export const places = (k: string) =>
-  k.endsWith('_rate')
-    ? 3
-    : k === 'length'
-      ? 0
-      : k.endsWith('_ic') || k === 'cic_bank'
-        ? 2
-        : percent(k) ||
-            /^(political_power|command_power|mission_superiority|fuel_|supply_demand)|_experience|_damage$/.test(
-              k,
-            )
-          ? 1
-          : 0
+  costKey(k)
+    ? Number(percent(k))
+    : k.endsWith('_rate')
+      ? 3
+      : k === 'length'
+        ? 0
+        : k.endsWith('_ic') || k === 'cic_bank'
+          ? 2
+          : percent(k) ||
+              /^(political_power|command_power|mission_superiority|fuel_|supply_demand)|_experience|_damage$/.test(
+                k,
+              )
+            ? 1
+            : 0
 export function unit(k: string) {
   if (percent(k)) return '%'
   if (k === 'loss_per_battle') return 'чел./бой'
+  if (costKey(k)) return costUnit(k)
   if (k.endsWith('_losses')) return 'чел.'
   if (k === 'fuel_demand') return 'ед./сутки'
   if (k.startsWith('market') || k === 'cic_bank') return 'CIC'
@@ -321,6 +331,16 @@ const definitions: Dict<string> = {
     'Свои потери по всем причинам за последние 7 суток по воздушным регионам фронта. Пропуск в журнале даёт прочерк.',
 }
 export function origin(k: string, scope: Subject) {
+  if (k === triple)
+    return 'Люди, наземная техника и авиация. IC — оценка стоимости восполнения по доступным журналам. У каждого графика своя шкала.'
+  if (costKey(k)) return costSource(k, scope.kind === 'front')
+  if (k === weekPeople)
+    return (
+      'Прирост за последние 7 игровых суток. ' +
+      (scope.kind === 'front'
+        ? definitions.front_losses
+        : 'Наблюдаемые потери людей по войнам с начала ветки.')
+    )
   if (definitions[k]) return definitions[k]
   if (k.endsWith('_damage'))
     return `Урон, нанесённый ${k.startsWith('air_') ? 'авиацией' : 'наземными частями'} противнику за 7 суток. Сумма приростов урона в активных боях. Урон между последним наблюдением и концом боя может отсутствовать.`

@@ -285,6 +285,7 @@ class Campaign:
             self.item["campColors"] = json.loads(colors.read_text())
         self.saves = Saves(Path(item["source"]), self.database, folder)
         self.zones = None
+        self.replacement_lock = threading.Lock()
 
     def districts(self, db):
         if self.zones is None:

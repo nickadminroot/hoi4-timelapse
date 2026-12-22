@@ -10,7 +10,7 @@ const archive = {
 test('compact front defaults, saved order, explicit empty list, older archives', () => {
   expect(frontDisplay(archive)).toEqual({
     primary: 'soldiers',
-    rows: ['field_artillery', 'tanks', 'planes', 'org_damage', 'air_org_damage'],
+    rows: ['field_artillery', 'tanks', 'planes'],
     chart: 'front_losses',
   })
   expect(frontDisplay({} as Series)).toEqual({

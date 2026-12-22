@@ -9,6 +9,7 @@ import {
 } from '../src/data'
 import type { ChartScale } from '../src/chartWindow'
 import { frontDisplay } from '../src/frontDisplay'
+import { costKey,defaultCurves,triple } from '../src/losses'
 
 type SideSpec = {
   label: string
@@ -119,7 +120,7 @@ function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
   const positions: [Position[], Position[]] = [[], []]
   const contributions: Contribution[][] = [[], []]
   const { primary, rows, chart } = filmDisplay(repo, spec)
-  const keys = new Set([primary, ...rows, chart, 'estimated_losses'])
+  const keys = new Set([primary, ...rows, ...(chart===triple?defaultCurves:[chart]), 'estimated_losses'])
   const sides: Pair = [initial(spec.sides[0]), initial(spec.sides[1])]
   const locate = (side: number, id: number, men = 0) => {
     const p = repo.prov[id]
@@ -176,7 +177,8 @@ function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
     if (!positions[i].length) return null
     const [x, y] = anchor(positions[i], repo.atlas.width, spec.sides[i].near)
     const values = totals(repo, contributions[i], keys)
-    for (const k of ['reported_losses', 'estimated_losses', 'front_losses', 'front_battles']) {
+    for (const k of keys) {
+      if (!['reported_losses', 'estimated_losses', 'front_losses', 'front_battles'].includes(k) && !(costKey(k)&&k.startsWith('loss_'))) continue
       if (values[k] != null) for (const sector of closed[i]) values[k] += sector[k] ?? 0
     }
     // An author can identify a whole camp by one member's tag. Use the

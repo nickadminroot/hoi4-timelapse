@@ -21,13 +21,15 @@ import { Actor, Button, Field, Flag, short, Unit, vars } from './common'
 import { abbreviated, dateLabel, faction, fmt, matches, mixTotals, type Front, type Selection } from './data'
 import { actors, usePlayer, type Player, type Board as BoardType, type Tab } from './player'
 import { Graph } from './Graph'
+import { Dashboard } from './Dashboard'
 import { ChartScaleControl } from './ChartScaleControl'
 import { chartWindow } from './chartWindow'
 import { color, landscapes, frontColors, paletteKey } from './style'
 import { atProvince, regionName } from './overlay'
-import { byLand, metrics, display, label, origin, places, series } from './metrics'
+import { byLand, metrics, display, label, origin, places, series, current } from './metrics'
 import { advantage, chartLabel, frontNumber, inverse, rowLabel, rowSign } from './frontDisplay'
 import { FieldOptions, FrontSettings } from './FrontSettings'
+import { chartOptions, curvesFor, curveTitles, triple } from './losses'
 import type { Sign } from './symbols'
 import './board.css'
 
@@ -160,14 +162,73 @@ function FrontReadout({ p, f, field }: { p: Player; f: Front; field: string }) {
     </div>
   )
 }
+function LossCurves({ p, track }: { p: Player; track: number }) {
+  const keys = curvesFor(!!track),
+    scope = p.subject(),
+    palette = paletteKey(p.repo,p.s,p.codes())
+  const charts = useMemo(() => keys.map((key) => series(p, scope, key)), [p, p.stateID, palette, track])
+  const scale = p.scales.detail
+  const range = chartWindow(p.repo.clock, charts[0], scale, p.m.clock)
+  return (
+    <>
+      <div className="b-curves">
+        {charts.map((rows, i) => {
+          const key = keys[i],
+            hint = origin(key, scope)
+          const open = () => {
+            p.setScale('analysis', scale)
+            p.plot(key, scope)
+          }
+          return (
+            <div className="b-curve" key={key}>
+              <button onClick={open} aria-label={'Развернуть · ' + curveTitles[i]} title={hint}>
+                {curveTitles[i]}
+                <Maximize2 size={11} />
+              </button>
+              <div className="b-spark">
+                <Graph rows={rows} range={range} scale={scale} mini spark label={label(key)} places={0} />
+              </div>
+              <button className="num" onClick={open} title={hint}>
+                {rows.map((row) => {
+                  const code = row.code,
+                    v = current(p,row)
+                  return (
+                    <span
+                      key={row.key}
+                      style={{ color: row.color }}
+                      title={`${p.repo.name(code, p.s)} · ${fmt(v)}`}
+                    >
+                      {v == null ? '—' : abbreviated(v)}
+                    </span>
+                  )
+                })}
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <div className="b-dates row between">
+        <span>{dateLabel(p.repo.date(range.a), 'short')}</span>
+        <span>IC · оценка потерь</span>
+        <span>{dateLabel(p.repo.date(p.m.clock), 'short')}</span>
+      </div>
+    </>
+  )
+}
 function MiniChart({ p }: { p: Player }) {
   const sel = p.sel,
     track = sel.kind === 'front' ? sel.track : 0,
-    keys = track || sel.kind === 'garrison' ? metrics(p.repo, p.subject()) : quick
+    available =
+      track || sel.kind === 'garrison' ? metrics(p.repo, p.subject()) : [...quick, ...p.repo.losses.keys],
+    keys = chartOptions(available, !!track)
   const field = keys.includes(p.mini) ? p.mini : keys[0],
     scope = p.subject()
   const palette = paletteKey(p.repo, p.s, p.codes())
-  const rows = useMemo(() => series(p, scope, field), [p, p.stateID, field, p.repo.radius, palette])
+  const multi = field === triple
+  const rows = useMemo(
+    () => (multi ? [] : series(p, scope, field)),
+    [p, p.stateID, field, p.repo.radius, palette],
+  )
   const scale = p.scales.detail
   const range = chartWindow(p.repo.clock, rows, scale, p.m.clock)
   const expand = () => {
@@ -175,7 +236,13 @@ function MiniChart({ p }: { p: Player }) {
     p.plot(field, scope)
   }
   return (
-    <section className={'b-chart' + (track && field !== 'front_losses' ? ' b-tall-graph' : '')}>
+    <section
+      className={
+        'b-chart' +
+        (track ? ' b-front-chart' : '') +
+        (track && field !== 'front_losses' ? ' b-tall-graph' : '')
+      }
+    >
       <div className="row between">
         <div className="row b-choose" title={origin(field, scope)}>
           <ChartNoAxesCombined className="mint" size={16} />
@@ -189,7 +256,7 @@ function MiniChart({ p }: { p: Player }) {
               p.emit()
             }}
           >
-            {track ? (
+            {track || sel.kind === 'country' ? (
               <FieldOptions keys={keys} />
             ) : (
               keys.map((k) => (
@@ -201,12 +268,23 @@ function MiniChart({ p }: { p: Player }) {
           </select>
         </div>
         <ChartScaleControl slot="detail" compact />
-        <Button icon={Maximize2} size={14} tip="Развернуть график" onClick={expand} />
+        {!multi && <Button icon={Maximize2} size={14} tip="Развернуть график" onClick={expand} />}
       </div>
-      <div className="b-chart-box">
-        <Graph rows={rows} range={range} scale={scale} mini label={chartLabel(field)} places={places(field)} />
-      </div>
-      {!!track && p.front && <FrontReadout p={p} f={p.front} field={field} />}
+      {multi ? (
+        <LossCurves p={p} track={track} />
+      ) : (
+        <div className="b-chart-box">
+          <Graph
+            rows={rows}
+            range={range}
+            scale={scale}
+            mini
+            label={chartLabel(field)}
+            places={places(field)}
+          />
+        </div>
+      )}
+      {!multi && !!track && p.front && <FrontReadout p={p} f={p.front} field={field} />}
     </section>
   )
 }
@@ -616,7 +694,7 @@ function Nation({ p, code }: { p: Player; code: string }) {
         </button>
       )}
       <div className="row b-reports">
-        <button className="action" onClick={() => p.report('units')}>
+        <button className="action" onClick={() => p.report('overview')}>
           <BookOpen size={15} />
           Досье
         </button>
@@ -635,8 +713,8 @@ function Nation({ p, code }: { p: Player; code: string }) {
           Сравнить
         </button>
       </div>
+      <Dashboard place="board" codes={[code]} />
       <Boxes p={p} list={quick.slice(0, 6)} />
-      <MiniChart p={p} />
       {all && (
         <div className="b-contingent">
           <div className="eyebrow">Участники · бойцы</div>

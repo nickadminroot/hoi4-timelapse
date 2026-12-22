@@ -19,6 +19,7 @@ import { actors, type Player, type Tab, usePlayer } from './player'
 import type { ReportProps } from './report'
 import { Actor, Button, Field, SelectActor } from './common'
 import { First } from './Board'
+import { Dashboard } from './Dashboard'
 import { Companies } from './Companies'
 import { Stock, Bureau } from './Bureau'
 import { Attrition, Battles } from './Attrition'
@@ -27,6 +28,7 @@ import { Sky } from './Sky'
 import './reports.css'
 
 const tabs: Record<Tab, [string, typeof Warehouse, ComponentType<ReportProps>]> = {
+  overview: ['Обзор', ChartNoAxesCombined, ({code}) => <Dashboard place="report" codes={[code]} />],
   units: ['Состав', Users, Companies],
   sky: ['Авиация', Plane, Sky],
   economy: ['Экономика', Factory, Economy],

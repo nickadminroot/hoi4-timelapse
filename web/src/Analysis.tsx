@@ -25,9 +25,12 @@ import { actors, usePlayer, type Player, type Subject } from './player'
 import { Actor, ActorList, Button, Field, short, usePopup } from './common'
 import { current, label, metric, metrics, origin, places, series, unit, type Mode, type Row } from './metrics'
 import { Graph, type GraphProps } from './Graph'
+import { Dashboard, MapMode } from './Dashboard'
+import { ChartResize, chartSize } from './ChartResize'
 import { ChartScaleControl } from './ChartScaleControl'
 import { chartWindow } from './chartWindow'
 import { paletteKey, seriesColors } from './style'
+import { costGroups } from './losses'
 import './analysis.css'
 
 const modes: Record<Mode, [string, string]> = {
@@ -48,6 +51,7 @@ const groups = [
   'Авиация',
   'Флот',
   'Потери',
+  ...costGroups,
   'Промышленность',
   'Выработка',
   'Произведено',
@@ -295,11 +299,13 @@ function MapChart({
   const p = usePlayer()
   const [folded, fold] = useState(false)
   const panel = useRef<HTMLElement>(null)
+  const size = useMemo(chartSize, [folded, p.overview, target])
   // Reserve the panel's actual footprint for map labels, including when the legend wraps.
   useLayoutEffect(() => {
     const el = panel.current
     if (!el || !target) return
     const update = () => {
+      el.style.maxHeight = Math.max(120, target.offsetTop - (p.path ? 116 : 60)) + 'px'
       const w = el.offsetWidth,
         h = el.offsetHeight
       p.reserveChart?.({ x: el.offsetLeft + w / 2, y: target.offsetTop + el.offsetTop + h / 2, w, h })
@@ -307,11 +313,12 @@ function MapChart({
     const observer = new ResizeObserver(update)
     observer.observe(el)
     observer.observe(target)
+    if (target.parentElement) observer.observe(target.parentElement)
     return () => {
       observer.disconnect()
       p.reserveChart?.()
     }
-  }, [p, target, folded, !!p.path])
+  }, [p, target, folded, !!p.path, p.overview])
   if (!target) return null
   return createPortal(
     folded ? (
@@ -321,8 +328,28 @@ function MapChart({
         tip="Показать график на карте"
         onClick={() => fold(false)}
       />
+    ) : p.overview ? (
+      <section
+        key="dashboard"
+        ref={panel}
+        className="map-chart chart-wall"
+        style={size}
+        aria-label="График на карте"
+      >
+        <Dashboard codes={p.compare} place="map">
+          <MapMode />
+          <Button icon={ChevronDown} tip="Свернуть график на карте" size={16} onClick={() => fold(true)} />
+        </Dashboard>
+        <ChartResize panel={panel} />
+      </section>
     ) : (
-      <section ref={panel} className="map-chart" aria-label="График на карте">
+      <section
+        key="analysis"
+        ref={panel}
+        className="map-chart chart-single"
+        style={size}
+        aria-label="График на карте"
+      >
         <div className="map-chart-head row">
           <button
             className="row"
@@ -338,6 +365,7 @@ function MapChart({
             <Maximize2 size={15} />
           </button>
           <ChartScaleControl slot="analysis" compact />
+          <MapMode />
           <Button icon={ChevronDown} tip="Свернуть график на карте" size={16} onClick={() => fold(true)} />
         </div>
         <Graph {...plot} mini />
@@ -357,6 +385,7 @@ function MapChart({
             )
           })}
         </div>
+        <ChartResize panel={panel} />
       </section>
     ),
     target,
