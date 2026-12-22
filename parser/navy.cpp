@@ -15,6 +15,7 @@ enum : unsigned short {
   attacker = 10485,
   defender = 10486,
   combat = 10518,
+  land_combat = 10521,
   naval_combat = 10522,
   tag = 10754,
   member = 11025,
@@ -425,11 +426,13 @@ bool read_navy_field(Reader &r, Token k, Token v, const string &tag, Navy &out,
 }
 
 bool read_navy_root_field(Reader &r, Token k, Token v, Navy &out,
-                          const Names &names) {
+                          Losses &losses, const Names &names) {
   if (!v.object())
     return false;
   if (k.code == nk::combat) {
     r.each([&](Token a, Token b) {
+      if (a.code == nk::land_combat && b.object())
+        read_land_combat(r, losses.active.emplace_back());
       if (a.code == nk::naval_combat && b.object())
         naval_combat(r, out, names);
     });

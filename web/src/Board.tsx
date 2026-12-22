@@ -13,6 +13,7 @@ import {
   LocateFixed,
   Maximize2,
   ShieldHalf,
+  SlidersHorizontal,
   Swords,
   Users,
 } from 'lucide-react'
@@ -20,9 +21,11 @@ import { Actor, Button, Field, Flag, short, Unit, vars } from './common'
 import { abbreviated, dateLabel, faction, fmt, matches, mixTotals, type Front, type Selection } from './data'
 import { actors, usePlayer, type Player, type Board as BoardType, type Tab } from './player'
 import { Graph, useInterval } from './Graph'
-import { color, landscapes, plotColors } from './style'
+import { color, landscapes, frontColors } from './style'
 import { atProvince, regionName } from './overlay'
-import { byLand, metrics, display, label, places, series } from './metrics'
+import { byLand, metrics, display, label, origin, places, series } from './metrics'
+import { advantage, chartLabel, frontNumber, inverse, rowLabel, rowSign } from './frontDisplay'
+import { FieldOptions, FrontSettings } from './FrontSettings'
 import type { Sign } from './symbols'
 import './board.css'
 
@@ -112,21 +115,65 @@ function Title({ p, sub, text, extra }: { p: Player; sub: ReactNode; text: React
     </div>
   )
 }
+function FrontReadout({ p, f, field }: { p: Player; f: Front; field: string }) {
+  const colors = frontColors(p.repo, f.track)
+  const current = (code: string) => frontValue(p, f, code, field, p.repo.value(p.m, code, field, f.track))
+  return (
+    <div className="b-loss-sources">
+      <div className="row between b-current" title={origin(field, p.subject())}>
+        <b className="num" style={{ color: colors[f.a] }}>
+          {current(f.a)}
+        </b>
+        <span>
+          {field === 'front_losses' && 'Всего · '}
+          {dateLabel(p.repo.date(p.m.clock), 'short')}
+        </span>
+        <b className="num" style={{ color: colors[f.b] }}>
+          {current(f.b)}
+        </b>
+      </div>
+      {field === 'front_losses' &&
+        ['reported_losses', 'estimated_losses'].map((key, i) => {
+          const value = (code: string) => frontNumber(key, p.repo.value(p.m, code, key, f.track))
+          return (
+            <button
+              className="row between"
+              key={key}
+              title={origin(key, p.subject())}
+              onClick={() => {
+                p.mini = key
+                p.emit()
+              }}
+            >
+              <b className="num" style={{ color: colors[f.a] }}>
+                {value(f.a)}
+              </b>
+              <span>{i ? 'Оценка без отчёта' : 'По отчётам'}</span>
+              <b className="num" style={{ color: colors[f.b] }}>
+                {value(f.b)}
+              </b>
+            </button>
+          )
+        })}
+    </div>
+  )
+}
 function MiniChart({ p }: { p: Player }) {
   const sel = p.sel,
     track = sel.kind === 'front' ? sel.track : 0,
     keys = track || sel.kind === 'garrison' ? metrics(p.repo, p.subject()) : quick
   const field = keys.includes(p.mini) ? p.mini : keys[0],
     scope = p.subject()
-  const rows = useMemo(() => series(p, scope, field), [p, p.stateID, field, p.repo.radius])
+  const pair = track ? p.codes().join('/') : ''
+  const rows = useMemo(() => series(p, scope, field), [p, p.stateID, field, p.repo.radius, pair])
   const [a, b] = useInterval(p, track ? 'life' : sel.kind === 'garrison' ? 'month' : 'all', track)
   const expand = () => p.plot(field, scope)
   return (
-    <section className="b-chart">
+    <section className={'b-chart' + (track && field !== 'front_losses' ? ' b-tall-graph' : '')}>
       <div className="row between">
-        <div className="row b-choose">
+        <div className="row b-choose" title={origin(field, scope)}>
           <ChartNoAxesCombined className="mint" size={16} />
-          <b>{label(field)}</b>
+          <b>{chartLabel(field)}</b>
           <ChevronDown size={13} />
           <select
             value={field}
@@ -136,18 +183,23 @@ function MiniChart({ p }: { p: Player }) {
               p.emit()
             }}
           >
-            {keys.map((k) => (
-              <option key={k} value={k}>
-                {label(k)}
-              </option>
-            ))}
+            {track ? (
+              <FieldOptions keys={keys} />
+            ) : (
+              keys.map((k) => (
+                <option key={k} value={k}>
+                  {label(k)}
+                </option>
+              ))
+            )}
           </select>
         </div>
         <Button icon={Maximize2} size={14} tip="Развернуть график" onClick={expand} />
       </div>
       <div className="b-chart-box">
-        <Graph rows={rows} a={a} b={b} mini label={label(field)} places={places(field)} />
+        <Graph rows={rows} a={a} b={b} mini label={chartLabel(field)} places={places(field)} />
       </div>
+      {!!track && p.front && <FrontReadout p={p} f={p.front} field={field} />}
     </section>
   )
 }
@@ -170,6 +222,24 @@ function Focus({
     </button>
   )
 }
+function splitBar(colors: string[], share: number | null) {
+  return (
+    <div className="b-load">
+      {share != null && (
+        <>
+          {share > 0 && <i style={{ background: colors[0], flex: share }} />}
+          {share < 1 && <i style={{ background: colors[1], flex: 1 - share }} />}
+        </>
+      )}
+    </div>
+  )
+}
+function frontValue(p: Player, f: Front, code: string, field: string, value: number | null) {
+  return frontNumber(field, value, (p.repo.value(p.m, code, 'estimated_losses', f.track) || 0) > 0)
+}
+function describe(p: Player, field: string) {
+  return `${chartLabel(field)}. ${origin(field, p.subject())}${inverse(field) ? ' Полоса в пользу меньших потерь.' : ''} Нажмите для графика.`
+}
 function Ratio({
   p,
   colors,
@@ -183,12 +253,11 @@ function Ratio({
   field: string
   f: Front
 }) {
-  const [u, v] = codes.map((c) => p.repo.value(p.m, c, field, f.track)),
-    ratio = (u || 0) + (v || 0)
+  const [u, v] = codes.map((c) => p.repo.value(p.m, c, field, f.track))
   return (
     <button
       className={'b-compare ' + (field === p.mini ? 'chosen' : '')}
-      title={`${label(field)} · на графике`}
+      title={describe(p, field)}
       onClick={() => {
         p.mini = field
         p.emit()
@@ -196,21 +265,14 @@ function Ratio({
       onDoubleClick={() => p.plot(field)}
     >
       <div className="b-hist">
-        <b className="num">{display(field, u)}</b>
+        <b className="num">{frontValue(p, f, codes[0], field, u)}</b>
         <span>
-          <Unit type={tools[field]} size={16} />
-          {field === 'field_artillery' ? 'Орудия' : label(field)}
+          <Unit type={rowSign(field)} size={16} />
+          {rowLabel(field)}
         </span>
-        <b className="num">{display(field, v)}</b>
+        <b className="num">{frontValue(p, f, codes[1], field, v)}</b>
       </div>
-      <div className="b-load">
-        {ratio > 0 && (
-          <>
-            <i style={{ background: colors[0], width: `${(100 * (u || 0)) / ratio}%` }} />
-            <i style={{ background: colors[1], flex: 1 }} />
-          </>
-        )}
-      </div>
+      {splitBar(colors, advantage(field, u, v))}
     </button>
   )
 }
@@ -359,12 +421,14 @@ function Composition({ p, f, colors }: { p: Player; f: Front; colors: string[] }
   )
 }
 function FrontCard({ p, f }: { p: Player; f: Front }) {
+  const [settings, setSettings] = useState(false)
+  const { primary, rows } = p.frontLayout
   const r = p.repo,
     codes = [f.a, f.b],
-    cols = plotColors(r, codes),
+    cols = frontColors(r, f.track),
     colors = codes.map((c) => cols[c])
-  const [a, b] = codes.map((c) => r.value(p.m, c, 'soldiers', f.track) || 0),
-    sum = a + b
+  const [a, b] = codes.map((c) => r.value(p.m, c, primary, f.track)),
+    share = advantage(primary, a, b)
   const list = codes.map((c) => {
     const by = new Map<string, number>()
     for (const u of p.s.data.stacks) {
@@ -383,7 +447,18 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
           </>
         }
         text={p.title()}
+        extra={
+          <Button
+            className="point"
+            tip="Настроить показатели фронта"
+            icon={SlidersHorizontal}
+            lit={settings}
+            aria-expanded={settings}
+            onClick={() => setSettings(!settings)}
+          />
+        }
       />
+      {settings && <FrontSettings p={p} close={() => setSettings(false)} />}
       <div className="b-mainstats" style={vars({ '--a': colors[0], '--b': colors[1] })}>
         {codes.map((c, i) => (
           <div key={c} className="b-side">
@@ -397,13 +472,13 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
             </button>
             <button
               className="b-total num"
-              title="Личный состав на графике"
+              title={describe(p, primary)}
               onClick={() => {
-                p.mini = 'soldiers'
+                p.mini = primary
                 p.emit()
               }}
             >
-              {fmt(i ? b : a)}
+              {frontValue(p, f, c, primary, i ? b : a)}
             </button>
             <div className="b-contributors">
               {list[i].slice(0, 4).map(([tag, count]) => (
@@ -419,26 +494,24 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
           <Swords size={17} />
         </span>
       </div>
-      <div className="b-strength">
-        <div className="b-load">
-          {sum ? (
-            <>
-              <i style={{ background: colors[0], flex: a }} />
-              <i style={{ background: colors[1], flex: b }} />
-            </>
-          ) : null}
-        </div>
+      <div className="b-strength" title={describe(p, primary)}>
+        {splitBar(colors, share)}
         <div className="row between">
-          <b style={{ color: colors[0] }}>{sum ? fmt((a / sum) * 100, 1) + '%' : '—'}</b>
-          <span>Личный состав</span>
-          <b style={{ color: colors[1] }}>{sum ? fmt((b / sum) * 100, 1) + '%' : '—'}</b>
+          <b style={{ color: colors[0] }}>{share != null ? fmt(share * 100, 1) + '%' : '—'}</b>
+          <span>
+            {inverse(primary) ? 'Меньше потерь · ' : ''}
+            {chartLabel(primary)}
+          </span>
+          <b style={{ color: colors[1] }}>{share != null ? fmt((1 - share) * 100, 1) + '%' : '—'}</b>
         </div>
       </div>
-      <div className="b-ratios">
-        {['tanks', 'field_artillery', 'planes'].map((k) => (
-          <Ratio f={f} key={k} p={p} colors={colors} codes={codes} field={k} />
-        ))}
-      </div>
+      {rows.length > 0 && (
+        <div className="b-ratios">
+          {rows.map((k) => (
+            <Ratio f={f} key={k} p={p} colors={colors} codes={codes} field={k} />
+          ))}
+        </div>
+      )}
       <MiniChart p={p} />
       <Focus p={p}>Состав и техника</Focus>
       <Composition p={p} f={f} colors={colors} />

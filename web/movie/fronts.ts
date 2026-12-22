@@ -1,4 +1,13 @@
-import type { Moment, Replay, Snapshot } from '../src/data'
+import {
+  empty,
+  readCount,
+  type Counts,
+  type Front,
+  type Moment,
+  type Replay,
+  type Snapshot,
+} from '../src/data'
+import { frontDisplay } from '../src/frontDisplay'
 
 type SideSpec = {
   label: string
@@ -15,6 +24,9 @@ export type FrontSpec = {
   title: string
   tracks: number[]
   sides: [SideSpec, SideSpec]
+  primary?: string
+  rows?: string[]
+  chart?: string | false
 }
 export type FilmSide = {
   label: string
@@ -22,9 +34,7 @@ export type FilmSide = {
   x: number
   y: number
   men: number
-  tanks: number | null
-  guns: number | null
-  planes: number | null
+  values: Record<string, number | null>
 }
 
 type Position = [x: number, y: number, men: number]
@@ -51,29 +61,85 @@ function anchor(points: Position[], width: number, near?: SideSpec['near']) {
   return points.reduce((best, p) => (distance(p) < distance(best) ? p : best))
 }
 
-// The base counters are explicit even at zero. A missing counter on any
-// contributing front makes that sum unknown, not a smaller partial total.
-function add(total: number | null, value: number | undefined) {
-  return total !== null && value != null && Number.isFinite(value) ? total + value : null
+export function filmDisplay(repo: Replay, spec: FrontSpec) {
+  const { primary, rows, chart } = spec
+  return frontDisplay(repo.series, { primary, rows, chart: chart || undefined })
+}
+
+type Contribution = { f: Front; code: string; n: Counts }
+// Sum physical stocks before dividing. A wing performing a mission in a region
+// shared by several sections contributes just once to the combined front.
+function totals(repo: Replay, list: Contribution[], keys: Set<string>) {
+  const raw: Counts = { ...empty }
+  let length = 0
+  const regions = new Map<string, [number, number | null]>()
+  const recent: [number, number][] = []
+  for (const { f, code, n } of list) {
+    length += f.length
+    for (const [key, value] of Object.entries(n)) if (value != null) raw[key] = (raw[key] || 0) + value
+    for (const [z, power, lost] of f.regionStats?.[code] ?? []) regions.set(`${code}/${z}`, [power, lost])
+    recent.push(...(f.recentLosses?.[code] ?? []))
+  }
+  if (regions.size) {
+    raw.air_power = raw.planes_lost = 0
+    for (const [power, lost] of regions.values()) {
+      raw.air_power += power
+      raw.planes_lost += lost ?? 0
+    }
+  }
+  const values: FilmSide['values'] = {}
+  for (const key of keys) {
+    if (key === 'length') values[key] = length * repo.c.scale
+    else if (key === 'loss_per_battle') {
+      const last = recent.sort(([a], [b]) => a - b).slice(-10)
+      values[key] = last.length ? last.reduce((sum, [, v]) => sum + v, 0) / last.length : null
+    } else if (
+      key !== 'fill' &&
+      key !== 'hardness' &&
+      key !== 'mobile_share' &&
+      list.some(({ n }) => readCount(n, key, repo.series) == null)
+    ) {
+      values[key] = null
+    } else values[key] = readCount(raw, key, repo.series)
+  }
+  return values
 }
 
 type Pair = [FilmSide, FilmSide]
 function initial({ label, tag }: SideSpec): FilmSide {
-  return { label, tag, x: 0, y: 0, men: 0, tanks: 0, guns: 0, planes: 0 }
+  return { label, tag, x: 0, y: 0, men: 0, values: {} }
 }
 
 function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
   const [a, b] = spec.sides.map(({ tag, codes }) => codes ?? [snap.data.nations[tag]?.[0] ?? tag])
   const fronts = new Map<number, [string, string]>()
   const positions: [Position[], Position[]] = [[], []]
+  const contributions: Contribution[][] = [[], []]
+  const { primary, rows, chart } = filmDisplay(repo, spec)
+  const keys = new Set([primary, ...rows, chart, 'estimated_losses'])
   const sides: Pair = [initial(spec.sides[0]), initial(spec.sides[1])]
   const locate = (side: number, id: number, men = 0) => {
     const p = repo.prov[id]
     if (p) positions[side].push([p[1], p[2], men])
   }
-  for (const track of spec.tracks) {
+  const closed = [[], []] as [Counts[], Counts[]]
+  for (const track of new Set(spec.tracks)) {
     const f = snap.tracks.get(track)
-    if (!f || fronts.has(f.id)) continue
+    if (!f) {
+      // A closed sector has no troops left on this line. Keep only its
+      // cumulative counters, for the same opponents and branch, after it ended.
+      const last = repo.series.fronts?.[track]?.points.at(-1)
+      if (!last || last[0] > snap.i || repo.meta.frames[last[0] - 1].run !== snap.stamp.run) continue
+      const codes = Object.keys(last[2])
+      const l = codes.filter((c) => a.includes(c) && !b.includes(c))
+      const r = codes.filter((c) => b.includes(c) && !a.includes(c))
+      if (l.length === 1 && r.length === 1) {
+        closed[0].push(last[2][l[0]])
+        closed[1].push(last[2][r[0]])
+      }
+      continue
+    }
+    if (fronts.has(f.id)) continue
     const forward = a.includes(f.a) && b.includes(f.b)
     const reverse = a.includes(f.b) && b.includes(f.a)
     if (forward === reverse) continue // unmatched or ambiguous
@@ -82,13 +148,11 @@ function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
     // Snapshot.regroup has applied the replay radius to divisions and retained
     // the assigned wings. Stacks below supply locations only, never more counts.
     for (const i of [0, 1]) {
-      const n = f.totals[codes[i]],
-        s = sides[i]
+      const code = codes[i],
+        n = f.totals[code]
       if (!n || !Number.isFinite(n.soldiers)) return null
-      s.men += n.soldiers
-      s.tanks = add(s.tanks, n.tanks)
-      s.guns = add(s.guns, n.field_artillery)
-      s.planes = add(s.planes, n.planes)
+      sides[i].men += n.soldiers
+      contributions[i].push({ f, code, n })
     }
     for (const [, pa, pb] of f.edges) {
       locate(0, forward ? pa : pb)
@@ -108,6 +172,11 @@ function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
   for (const i of [0, 1]) {
     if (!positions[i].length) return null
     const [x, y] = anchor(positions[i], repo.atlas.width, spec.sides[i].near)
+    const values = totals(repo, contributions[i], keys)
+    for (const k of ['reported_losses', 'estimated_losses', 'front_losses', 'front_battles']) {
+      if (values[k] != null) for (const sector of closed[i]) values[k] += sector[k] ?? 0
+    }
+    sides[i].values = values
     sides[i].x = x
     sides[i].y = y
   }
@@ -138,10 +207,9 @@ export function frontSummary(
         if (a.x >= width) a.x -= width
         a.y += (b.y - a.y) * t
         a.men += (b.men - a.men) * t
-        for (const k of ['tanks', 'guns', 'planes'] as const) {
-          const x = a[k],
-            y = b[k]
-          a[k] = x === null || y === null ? null : x + (y - x) * t
+        for (const [k, x] of Object.entries(a.values)) {
+          const y = b.values[k]
+          a.values[k] = x === null || y === null ? null : x + (y - x) * t
         }
       }
     }

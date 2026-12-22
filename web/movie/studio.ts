@@ -24,7 +24,8 @@ import { captures } from '../src/captures'
 import { Ground } from '../src/renderer'
 import { pigment } from '../src/style'
 import { signs } from '../src/symbols'
-import { type FrontSpec, frontSummary } from './fronts'
+import { type FilmSide, type FrontSpec, filmDisplay, frontSummary } from './fronts'
+import { advantage, chartLabel, frontNumber, rowLabel, rowSign } from '../src/frontDisplay'
 
 type View = [x: number, y: number, scale: number]
 type Shot = {
@@ -163,12 +164,7 @@ function circle(x: number, y: number, r: number, c: string, line = 0) {
     ctx.fill()
   }
 }
-const metrics = [
-  ['men', 'Личный состав', new Path2D(signs.soldier)],
-  ['tanks', 'Танки', new Path2D(signs.tank)],
-  ['guns', 'Орудия', new Path2D(signs.gun)],
-  ['planes', 'Самолёты', new Path2D(signs.plane)],
-] as const
+const silhouettes = new Map(Object.entries(signs).map(([k, path]) => [k, new Path2D(path)]))
 function symbol(path: Path2D, x: number, y: number, size: number, color: string, outlined = false) {
   ctx.save()
   ctx.translate(x - size / 2, y - (size * 10) / 24)
@@ -216,6 +212,7 @@ function measure(s: Shot, snap: Snapshot) {
 let points: number[][] = [],
   peak = 0,
   first = -1
+let trend: { key: string; values: (number | null)[][]; peak: number; until: number } | undefined
 async function prepare(s: Shot) {
   options.paperColors = { '*': 0xe3d9bb }
   for (const k of Object.keys(s.legend)) options.paperColors[k] = tint(k)
@@ -226,13 +223,30 @@ async function prepare(s: Shot) {
   points = []
   peak = 10
   first = s.from - 1
-  if (s.cities?.length) {
-    const ids = s.cities.map(([id]) => id)
+  trend =
+    s.front && s.front.chart !== false && (!s.plot?.length || s.front.chart)
+      ? { key: filmDisplay(repo, s.front).chart, values: [], peak: 1, until: repo.clock[s.to - 1] }
+      : undefined
+  if (s.cities?.length || trend || s.plot?.length) {
+    const ids = (s.cities ?? []).map(([id]) => id)
     let prior: Snapshot | undefined
     for (let n = first; n < s.to; n++) {
       await repo.fetch(n)
-      const snap = repo.at(repo.clock[n])!.left
-      if (prior)
+      const moment = repo.at(repo.clock[n])!,
+        snap = moment.left
+      if (trend && s.front) {
+        const sample = frontSummary(repo, moment, s.front),
+          key = trend.key
+        const values = sample ? sample.sides.map((side) => side.values[key]) : [null, null]
+        trend.values.push(values)
+        for (const v of values) if (v != null) trend.peak = Math.max(trend.peak, v)
+      }
+      if (s.plot?.length) {
+        const totals = measure(s, snap)
+        points.push(totals)
+        peak = Math.max(peak, ...totals)
+      }
+      if (prior && ids.length)
         for (const id of captures(repo, prior, snap, ids)) {
           if (!taken.has(id)) taken.set(id, [])
           taken.get(id)!.push({
@@ -245,12 +259,6 @@ async function prepare(s: Shot) {
     }
   }
   if (!s.plot?.length) return
-  for (let n = first; n < s.to; n++) {
-    await repo.fetch(n)
-    const totals = measure(s, repo.at(repo.clock[n])!.left)
-    points.push(totals)
-    peak = Math.max(peak, ...totals)
-  }
   const step = 10 ** Math.max(0, Math.floor(Math.log10(peak)) - 1)
   peak = Math.ceil(peak / (step * 2)) * step * 2
 }
@@ -319,37 +327,82 @@ function chart(s: Shot, i: number, m: Moment, used: Rect[]) {
   }
 }
 type Summary = NonNullable<ReturnType<typeof frontSummary>>
-function comparison({ title, sides: [a, b] }: Summary, used: Rect[]) {
+const amount = (side: FilmSide, key: string) =>
+  frontNumber(key, side.values[key], (side.values.estimated_losses ?? 0) > 0)
+// Use the shot's time axis even with a variable camera speed. A missing
+// observation breaks the line. Only reveal the part already played.
+function frontChart(sides: Summary['sides'], m: Moment, l: number, r: number, y: number) {
+  if (!trend) return
+  const { key, values, peak, until } = trend,
+    start = repo.clock[first]
+  const px = (hour: number) => l + ((r - l) * (hour - start)) / (until - start)
+  const py = (v: number) => y + 98 - (v / peak) * 72
+  box(l, y - 21, r - l, 1, '#54483644')
+  label(chartLabel(key), (l + r) / 2, y, 21, 550, 'center', r - l - 201, 0, sans, muted)
+  for (const v of [0, peak / 2, peak]) box(l, py(v), r - l, 1.2, '#54483644')
+  for (const [j, side] of sides.entries()) {
+    const shade = color(side.tag)
+    label(amount(side, key), j ? r : l, y, 23, 700, j ? 'right' : 'left', 96)
+    box(j ? r - 23 : l, y + 15, 23, 4, shade)
+    ctx.beginPath()
+    let gap = true
+    function point(hour: number, v: number | null) {
+      if (v == null) {
+        gap = true
+        return
+      }
+      if (gap) ctx.moveTo(px(hour), py(v))
+      else ctx.lineTo(px(hour), py(v))
+      gap = false
+    }
+    for (let n = first; n <= m.left.i; n++) point(repo.clock[n], values[n - first][j])
+    const current = side.values[key]
+    point(m.clock, current)
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 4
+    ctx.strokeStyle = shade
+    ctx.stroke()
+    if (current != null) circle(px(m.clock), py(current), 5, shade)
+  }
+  label(dateLabel(repo.date(start), 'mini'), l, y + 116, 17, 500, 'left', 130, 0, sans, muted)
+  label(dateLabel(repo.date(until), 'mini'), r, y + 116, 17, 500, 'right', 130, 0, sans, muted)
+}
+function comparison({ title, sides }: Summary, spec: FrontSpec, m: Moment, used: Rect[]) {
+  const [a, b] = sides,
+    { primary, rows } = filmDisplay(repo, spec)
   const x = W - margin - panelWidth,
     y = margin,
     l = x + 20,
     r = x + panelWidth - 20,
     mid = (l + r) / 2,
     left = color(a.tag),
-    right = color(b.tag)
-  diagram(used, x, y, 272, title)
+    right = color(b.tag),
+    h = 139 + rows.length * 43
+  diagram(used, x, y, h + (trend ? 153 : 0), title)
   box(l, y + 54, 18, 18, left)
   box(r - 18, y + 54, 18, 18, right)
   label(a.label, l + 26, y + 64, 24, 700, 'left', mid - l - 31)
   label(b.label, r - 26, y + 64, 24, 700, 'right', r - mid - 31)
-  for (const [j, [key, name, icon]] of metrics.entries()) {
-    const v = a[key],
-      w = b[key],
-      cy = y + 99 + 45 * j,
-      start = mid - (width(name, 21, 550) + 30) / 2
-    label(fmt(v), l, cy, 26, 700, 'left', start - l - 6)
-    label(fmt(w), r, cy, 26, 700, 'right', start - l - 6)
+  for (const [j, key] of [primary, ...rows].entries()) {
+    const name = rowLabel(key),
+      icon = silhouettes.get(rowSign(key))!,
+      cy = y + 101 + 43 * j,
+      textWidth = Math.min(167, width(name, 21, 550)),
+      start = mid - (textWidth + 30) / 2
+    label(amount(a, key), l, cy, j ? 25 : 30, 700, 'left', start - l - 6)
+    label(amount(b, key), r, cy, j ? 25 : 30, 700, 'right', start - l - 6)
     symbol(icon, start + 12, cy, 24, muted)
-    label(name, start + 30, cy, 21, 550, 'left', 150, 0, sans, muted)
-    // A missing measurement is not a zero share of a known total.
-    if (v == null || w == null || v + w <= 0) {
+    label(name, start + 30, cy, 21, 550, 'left', textWidth, 0, sans, muted)
+    const share = advantage(key, a.values[key], b.values[key])
+    if (share == null) {
       box(l, cy + 18, r - l, 3, '#54483644')
       continue
     }
-    const split = l + ((r - l) * v) / (v + w)
-    box(l, cy + 17, Math.max(0, split - l - (w ? 1.5 : 0)), 6, left)
-    box(r, cy + 17, -Math.max(0, r - split - (v ? 1.5 : 0)), 6, right)
+    const split = l + (r - l) * share
+    box(l, cy + 17, Math.max(0, split - l - (share < 1 ? 1.5 : 0)), j ? 4 : 6, left)
+    box(r, cy + 17, -Math.max(0, r - split - (share > 0 ? 1.5 : 0)), j ? 4 : 6, right)
   }
+  frontChart(sides, m, l, r, y + h + 15)
 }
 function dateAndLegend(s: Shot, clock: number, used: Rect[]) {
   const date = dateLabel(repo.date(clock))
@@ -628,7 +681,7 @@ function labels(s: Shot, cam: View, i: number, moment: Moment, t: number) {
     summary = s.front && frontSummary(repo, moment, s.front)
   dateAndLegend(s, moment.clock, used)
   if (s.plot?.length) chart(s, i, moment, used)
-  if (summary) comparison(summary, used)
+  if (summary) comparison(summary, s.front!, moment, used)
   caption(s, t, used)
   const protectedAreas = used.slice()
   if (summary) drawStrength(s, summary, cam, used, moment)

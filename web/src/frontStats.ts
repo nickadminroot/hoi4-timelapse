@@ -48,7 +48,7 @@ const counters: Record<string, [Sign, string?]> = {
   strat_bombers: ['plane', 'СБ'],
   other_planes: ['plane', '+'],
 }
-export const counterSign = (key: string) => counters[key][0]
+export const counterSign = (key: string) => counters[key]?.[0]
 // Totals are part of each front record even in campaigns that predate
 // separate equipment counts. Offer only the breakdowns in this archive.
 const groups: [string, string[], string[]][] = [

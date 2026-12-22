@@ -4,6 +4,7 @@ import { frontSummary, type FrontSpec } from '../movie/fronts'
 
 const repo = {
   atlas: { width: 1000 },
+  series: {},
   codes: ['', 'AAA', 'BBB'],
   prov: [[], [1, 20, 40], [2, 60, 80], [3, 100, 120], [4, 140, 160], [5, 990, 40]],
 } as unknown as Replay
@@ -57,11 +58,25 @@ test('combine selected tracks once in film order, excluding other theatres and o
       [1, 'AAA', 'AAA', 0, 1, 100, 400, 4, 10, 0, 0, 0, 0, 5000],
     ],
   )
-  expect(summary(s, s, 0, { ...spec, tracks: [...spec.tracks, 13] })).toEqual({
+  expect(summary(s, s, 0, { ...spec, tracks: [...spec.tracks, 13] })).toMatchObject({
     title: spec.title,
     sides: [
-      { tag: 'AAA', label: 'First', x: 20, y: 40, men: 400, tanks: 4, guns: 12, planes: 100 },
-      { tag: 'BBB', label: 'Second', x: 60, y: 80, men: 400, tanks: 4, guns: 12, planes: 100 },
+      {
+        tag: 'AAA',
+        label: 'First',
+        x: 20,
+        y: 40,
+        men: 400,
+        values: { tanks: 4, field_artillery: 12, planes: 100 },
+      },
+      {
+        tag: 'BBB',
+        label: 'Second',
+        x: 60,
+        y: 80,
+        men: 400,
+        values: { tanks: 4, field_artillery: 12, planes: 100 },
+      },
     ],
   })
 })
@@ -73,17 +88,13 @@ test('aggregate before interpolating a split, local renumbering and coalition ch
     x: 40,
     y: 60,
     men: 325,
-    tanks: 4,
-    guns: 10.5,
-    planes: 85,
+    values: { tanks: 4, field_artillery: 10.5, planes: 85 },
   })
   expect(summary(a, b, 0.25)?.sides[1]).toMatchObject({
     x: 80,
     y: 100,
     men: 175,
-    tanks: 1,
-    guns: 4.5,
-    planes: 40,
+    values: { tanks: 1, field_artillery: 4.5, planes: 40 },
   })
   expect(summary(a, b, 1)).toEqual(summary(b))
   expect(summary(a)?.sides[0].men).toBe(300)
@@ -100,10 +111,10 @@ test('distinguish zero, incomplete equipment, absent sides and unmeasured interv
   const g = front(2, 11, 'AAA', 'BBB', 3, 4)
   Reflect.deleteProperty(g.totals.AAA, 'planes')
   const b = snapshot([f, g])
-  expect(summary(b)?.sides[0].planes).toBeNull()
-  expect(summary(a, b, 0.5)?.sides[0].planes).toBeNull()
-  expect(summary(a, b, 0)?.sides[0].planes).toBe(80)
-  expect(summary(b)?.sides[1].tanks).toBe(0)
+  expect(summary(b)?.sides[0].values.planes).toBeNull()
+  expect(summary(a, b, 0.5)?.sides[0].values.planes).toBeNull()
+  expect(summary(a, b, 0)?.sides[0].values.planes).toBe(80)
+  expect(summary(b)?.sides[1].values.tanks).toBe(0)
   delete g.totals.BBB
   expect(summary(b)).toBeNull()
 })
@@ -145,4 +156,80 @@ test('a third party only joins the sum after the corresponding coalition forms',
   expect(summary(before, after, 0, selection)?.sides.map((s) => s.men)).toEqual([300, 100])
   expect(summary(before, after, 1, selection)?.sides.map((s) => s.men)).toEqual([200, 600])
   expect(summary(before, after, 0.5, selection)?.sides.map((s) => s.men)).toEqual([250, 350])
+})
+
+test('combine shared regions once, weight ratios by battalions and take the latest ten fights', () => {
+  const a = front(1, 10, 'AAA', 'BBB', 1, 2),
+    b = front(2, 11, 'AAA', 'BBB', 3, 4)
+  a.regionStats = { AAA: [[7, 90, 3]] }
+  b.regionStats = {
+    AAA: [
+      [7, 90, 3],
+      [8, 60, 1],
+    ],
+  }
+  a.recentLosses = { AAA: Array.from({ length: 10 }, (_, i) => [i, i]) }
+  b.recentLosses = { AAA: [[15, 55]] }
+  Object.assign(a.totals.AAA, {
+    air_power: 90,
+    planes_lost: 3,
+    hardness_sum: 1,
+    line_battalions: 2,
+    front_losses: 45,
+  })
+  Object.assign(b.totals.AAA, {
+    air_power: 150,
+    planes_lost: 4,
+    hardness_sum: 2,
+    line_battalions: 8,
+    front_losses: 55,
+  })
+  const r = {
+    ...repo,
+    series: {
+      groundKeys: ['hardness_sum', 'line_battalions'],
+      frontKeys: ['front_losses', 'loss_per_battle', 'air_power', 'planes_lost'],
+    },
+  } as Replay
+  const left = snapshot([a, b])
+  const selected = {
+    ...spec,
+    primary: 'front_losses',
+    rows: ['hardness', 'planes_lost', 'air_power'],
+    chart: 'loss_per_battle',
+  }
+  const sample = () => frontSummary(r, { left, right: left, t: 0, clock: 0 }, selected)?.sides[0].values
+  expect(sample()).toMatchObject({
+    hardness: 30,
+    front_losses: 100,
+    loss_per_battle: 10,
+    air_power: 150,
+    planes_lost: 4,
+  })
+  Reflect.deleteProperty(b.totals.AAA, 'planes_lost')
+  b.regionStats.AAA[1][2] = null
+  expect(sample()?.planes_lost).toBeNull()
+})
+
+test('retain losses but no troops from a closed sector, never borrow the future or another run', () => {
+  const f = front(1, 10, 'AAA', 'BBB', 1, 2),
+    g = front(3, 11, 'BBB', 'AAA', 4, 3)
+  f.totals.AAA.front_losses = 30
+  g.totals.AAA.front_losses = 80
+  g.totals.BBB.front_losses = 40
+  const r = {
+    ...repo,
+    series: {
+      frontKeys: ['front_losses'],
+      fronts: { 11: { a: 'BBB', b: 'AAA', points: [[2, 10, g.totals]] } },
+    },
+    meta: { frames: [{ run: 1 }, { run: 1 }] },
+  } as unknown as Replay
+  const read = (i: number, run = 1) => {
+    const left = Object.assign(snapshot([f], 'AAA', [], run), { i })
+    return frontSummary(r, { left, right: left, clock: i, t: 0 }, { ...spec, tracks: [10, 11, 11] })?.sides[0]
+  }
+  expect(read(0)?.values.front_losses).toEqual(30)
+  expect(read(2)).toMatchObject({ men: 300, values: { front_losses: 110 } })
+  expect(read(2, 2)?.values.front_losses).toEqual(30)
 })

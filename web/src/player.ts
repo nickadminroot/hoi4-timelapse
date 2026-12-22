@@ -19,6 +19,7 @@ import type { Camera, Dict, Front, Lens, Moment, Options, Selection } from './da
 import type { Mark, Path } from './overlay'
 import { color, lenses, plotColors } from './style'
 import { counterOptions } from './frontStats'
+import { frontDisplay, type FrontDisplay } from './frontDisplay'
 import { episodeKey, present, site } from './episodes'
 import type { Occurrence } from './data'
 
@@ -166,7 +167,19 @@ export class Player {
   scope: Subject
   plotId = 0
   metric: string
-  mini = 'soldiers'
+  frontLayout: FrontDisplay
+  private quickChart = 'soldiers'
+  get mini() {
+    return this.sel.kind === 'front' ? this.frontLayout.chart : this.quickChart
+  }
+  set mini(k: string) {
+    if (this.sel.kind === 'front') this.setFrontLayout({ ...this.frontLayout, chart: k })
+    else this.quickChart = k
+  }
+  setFrontLayout(layout: FrontDisplay) {
+    this.frontLayout = frontDisplay(this.repo.series, layout)
+    writeLocal('front-layout', this.frontLayout)
+  }
   options: Options = { ...DEFAULT_OPTIONS }
   playing = false
   speed = 2
@@ -205,6 +218,7 @@ export class Player {
     this.m = repo.at(repo.clock[frameAt(repo.c) - 1])!
     const q = urlParams()
     this.sel = readSelection(repo) || defaultSelection(this.m)
+    this.frontLayout = frontDisplay(repo.series, readLocal('front-layout', null))
     const key = q.get('episode')
     if (key) {
       const n = repo.meta.events.findIndex(
@@ -547,7 +561,7 @@ export class Player {
     this.episode = undefined
     this.board = 'detail'
     if (panel) this.panel = true
-    if (sel.kind === 'garrison' || sel.kind === 'front') this.mini = 'soldiers'
+    if (sel.kind === 'garrison') this.mini = 'soldiers'
     this.persist()
     this.emit()
     if (focus) {

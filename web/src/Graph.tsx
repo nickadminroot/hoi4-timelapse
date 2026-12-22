@@ -335,7 +335,7 @@ export function Graph({
           {rows.map((row) => (
             <div className="row" key={row.key}>
               <span className="square" style={{ color: row.color }} />
-              <span className="ellipsis">{short(row.name)}</span>
+              <span className="ellipsis">{short(row.nameAt?.(cursor) ?? row.name)}</span>
               <b className="num">
                 {fmt(row.values[cursor], places)}
                 {unit && !mini ? ' ' + unit : ''}

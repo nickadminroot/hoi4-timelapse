@@ -24,7 +24,7 @@ async function load(clashes: Response) {
   let requests = 0
   Object.defineProperty(globalThis, 'location', { configurable: true, value: { hash: '' } })
   globalThis.fetch = async (url) => {
-    const path = String(url).slice(`/api/${c.id}/`.length)
+    const path = String(url).slice(`/api/${c.id}/`.length).replace(/\?combat=\d+$/, '')
     if (path === 'clashes') requests++
     if (path.startsWith('frame/'))
       return Response.json({

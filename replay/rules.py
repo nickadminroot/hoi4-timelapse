@@ -173,6 +173,16 @@ _SUFFIXES = {
 }
 _DEFINES = "common/defines"
 _EQUIPMENT = "common/units/equipment"
+_FORMATIONS = {
+    "common/units": "sub_units",
+    _EQUIPMENT + "/modules": "equipment_modules",
+}
+
+
+def _formation(name):
+    folder, _, filename = name.rpartition("/")
+    if filename.lower().endswith(".txt"):
+        return _FORMATIONS.get(folder)
 
 
 def _kind(name):
@@ -220,7 +230,7 @@ def _read(roots, layers, vanilla, effective):
     scripts = {}
     for file in sorted(set(effective.values()) | set(vanilla.values())):
         path = roots[file.layer] / file.source
-        if _kind(file.source):
+        if _kind(file.source) or _formation(file.source):
             data = path.read_bytes()
             content = hashlib.sha256(data)
             scripts[file] = data.decode("utf-8-sig", errors="replace")
@@ -690,6 +700,44 @@ def _balance(files, scripts, kind, warnings):
     return data
 
 
+def _formation_rules(files, scripts, warnings):
+    """Retain only static numeric inputs for land battalions and modules."""
+    result = {name: {} for name in _FORMATIONS.values()}
+    for path, file in sorted(files.items()):
+        name = _formation(path)
+        if not name:
+            continue
+        constants = {}
+        for group, body in _fields(_tokens(scripts[file], _SCRIPT, file, warnings)):
+            if group.text.startswith("@"):
+                constants[group.text] = body.text
+            if group.text != name:
+                continue
+            for key, value in _fields(body.body or []):
+                fields = {}
+                for k, v in _fields(value.body or []):
+                    if k.text in ("need", "add_stats", "multiply_stats"):
+                        fields[k.text] = {
+                            a.text: n
+                            for a, b in _fields(v.body or [])
+                            if (n := _number(constants.get(b.text, b.text))) is not None
+                        }
+                    elif k.text in _STATS or k.text in (
+                        "combat_width",
+                        "max_strength",
+                        "supply_consumption",
+                        "suppression",
+                        "own_equipment_fuel_consumption_mult",
+                        "supply_consumption_factor",
+                        "fuel_consumption_factor",
+                    ):
+                        n = _number(constants.get(v.text, v.text))
+                        if n is not None:
+                            fields[k.text] = n
+                result[name][key.text] = fields
+    return result
+
+
 def rules(game: Path, mods: list[Path]) -> dict:
     """Return a JSON-ready snapshot for unpacked HOI4 directories, vanilla first.
 
@@ -763,5 +811,6 @@ def rules(game: Path, mods: list[Path]) -> dict:
             ),
         ]
     )
+    result.update(_formation_rules(effective, scripts, warnings))
     result["warnings"] = list(dict.fromkeys(warnings))
     return result

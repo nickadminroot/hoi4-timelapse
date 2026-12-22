@@ -1,6 +1,6 @@
-import { blend, fmt, keyText, type Dict, type Replay } from './data'
+import { blend, fmt, keyText, type Dict, type Replay, type Series } from './data'
 import type { Subject, Player } from './player'
-import { plotColors } from './style'
+import { frontColors, plotColors } from './style'
 
 // Human-readable labels are separate from stable field IDs used by exports.
 const groups: Dict<Dict<string>> = {
@@ -10,6 +10,8 @@ const groups: Dict<Dict<string>> = {
     field_rockets: 'Реактивная артиллерия',
     other_tanks: 'Прочие танки',
     soldiers: 'Личный состав',
+    organisation: 'Организация',
+    strength: 'Прочность',
     divisions: 'Дивизии',
     required: 'Людей по штату',
     fill: 'Укомплектованность',
@@ -22,7 +24,28 @@ const groups: Dict<Dict<string>> = {
     field_artillery: 'Артиллерия',
     length: 'Длина линии',
   },
+  'Боевые характеристики': {
+    soft_attack: 'Противопехотная атака',
+    hard_attack: 'Противотанковая атака',
+    defense: 'Защита',
+    breakthrough: 'Прорыв',
+    air_attack: 'Воздушная атака дивизий',
+    hardness: 'Доля техники',
+    mobile_share: 'Доля подвижных батальонов',
+    combat_width: 'Ширина фронта дивизий',
+    suppression: 'Подавление',
+    line_battalions: 'Линейные батальоны',
+    mobile_battalions: 'Подвижные батальоны',
+    supply_demand: 'Потребление снабжения',
+  },
+  'Урон за 7 суток': {
+    org_damage: 'Урон организации на земле',
+    str_damage: 'Урон прочности на земле',
+    air_org_damage: 'Урон авиации по организации',
+    air_str_damage: 'Урон авиации по прочности',
+  },
   Авиация: {
+    air_power: 'Превосходство в воздухе',
     tac_bombers: 'Тактические бомбардировщики',
     nav_bombers: 'Морские бомбардировщики',
     strat_bombers: 'Стратегические бомбардировщики',
@@ -51,6 +74,12 @@ const groups: Dict<Dict<string>> = {
     ships_sunk: 'Потоплено вражеских кораблей',
   },
   Потери: {
+    front_losses: 'Накопленные потери людей',
+    loss_per_battle: 'Потери за бой · последние 10',
+    reported_losses: 'Потери по отчётам',
+    estimated_losses: 'Оценка потерь без отчёта',
+    planes_lost: 'Потери самолётов за 7 суток',
+    front_battles: 'Учтено боёв',
     observed_casualties: 'Потери людей',
     war_casualties: 'Потери в текущих войнах',
     unknown_casualties: 'Потери без атрибуции',
@@ -114,6 +143,8 @@ const groups: Dict<Dict<string>> = {
     under_control: 'Подконтрольные регионы',
   },
   Топливо: {
+    unit_fuel: 'Топливо в дивизиях',
+    fuel_demand: 'Расход топлива за сутки боя',
     fuel: 'Запас топлива',
     max_fuel: 'Вместимость хранилищ',
     fuel_gain_24h: 'Получено за сутки',
@@ -217,12 +248,27 @@ export const bySide = [
   'length',
 ]
 export const byLand = bySide.filter((k) => !['planes', 'wings', 'length'].includes(k))
+function groundFields(s: Series) {
+  const keys = s.groundKeys || []
+  return [
+    ...keys.filter((k) => k !== 'hardness_sum'),
+    ...(keys.includes('hardness_sum') ? ['hardness'] : []),
+    ...(keys.includes('mobile_battalions') ? ['mobile_share'] : []),
+  ]
+}
+export const frontFields = (s: Series) => [
+  ...bySide,
+  ...groundFields(s),
+  ...(s.airKeys || []),
+  ...(s.frontKeys || []),
+]
 export const metrics = (r: Replay, scope: Subject) =>
   scope.kind === 'world'
     ? r.series.fields
     : scope.kind === 'front'
-      ? [...bySide, ...(r.series.groundKeys || []), ...(r.series.airKeys || [])]
-      : [...byLand, ...(r.series.groundKeys || [])]
+      ? frontFields(r.series)
+      : [...byLand, ...groundFields(r.series)]
+const percent = (k: string) => ['stability', 'war_support', 'fill', 'hardness', 'mobile_share'].includes(k)
 export const places = (k: string) =>
   k.endsWith('_rate')
     ? 3
@@ -230,13 +276,17 @@ export const places = (k: string) =>
       ? 0
       : k.endsWith('_ic') || k === 'cic_bank'
         ? 2
-        : /^(fill|stability|war_support|political_power|command_power|mission_superiority|fuel_)|_experience/.test(
+        : percent(k) ||
+            /^(political_power|command_power|mission_superiority|fuel_|supply_demand)|_experience|_damage$/.test(
               k,
             )
           ? 1
           : 0
 export function unit(k: string) {
-  if (['stability', 'war_support', 'fill'].includes(k)) return '%'
+  if (percent(k)) return '%'
+  if (k === 'loss_per_battle') return 'чел./бой'
+  if (k.endsWith('_losses')) return 'чел.'
+  if (k === 'fuel_demand') return 'ед./сутки'
   if (k.startsWith('market') || k === 'cic_bank') return 'CIC'
   if (k.startsWith('est_')) return 'IC'
   if (k.endsWith('_ic') || k.endsWith('_rate')) return 'IC/день'
@@ -245,8 +295,39 @@ export function unit(k: string) {
   return ''
 }
 export const display = (k: string, x: number | null) =>
-  fmt(x, places(k)) + (x != null && ['stability', 'war_support', 'fill'].includes(k) ? '%' : '')
+  fmt(x, places(k)) + (x != null && percent(k) ? '%' : '')
+const definitions: Dict<string> = {
+  organisation: 'Сумма текущих очков организации дивизий в сейве.',
+  strength: 'Сумма оставшихся очков прочности дивизий в сейве.',
+  unit_fuel: 'Фактический запас топлива в дивизиях на дату сейва.',
+  fuel_demand:
+    'Расчёт на 24 часа боя без движения по технике, шаблонам и правилам партии. Сейв не даёт почасового расхода каждого подразделения.',
+  hardness:
+    'Средняя доля техники по линейным батальонам. Оценка по фактической комплектации, без бонусов технологий и страны.',
+  mobile_share: 'Доля линейных батальонов, которым по штату нужны грузовики, БТР, бронеавтомобили или танки.',
+  mobile_battalions: 'Линейные батальоны с моторизованной или бронированной техникой по штату.',
+  front_losses:
+    'С начала фронта. К потерям людей из уникальных отчётов добавлена оценка по завершившимся боям без отчёта. Бои между сейвами могут отсутствовать.',
+  reported_losses:
+    'Люди, потерянные с начала фронта по отчётам из всех сейвов. Повторы из разных театров учтены один раз.',
+  estimated_losses:
+    'С начала фронта по боям без отчёта. Используем сохранённые потери или оценку по урону прочности и числу людей на очко прочности, если она выше.',
+  loss_per_battle:
+    'Средние людские потери в последних 10 завершённых боях или во всех, если боёв меньше. Включают оценки для боёв без отчёта.',
+  front_battles: 'Число учтённых завершённых боёв с начала фронта, включая бои с оценкой потерь.',
+  air_power:
+    'Сумма игровых очков превосходства выполняющих задания крыльев во всех воздушных регионах фронта. Один регион может включать несколько фронтов.',
+  planes_lost:
+    'Свои потери по всем причинам за последние 7 суток по воздушным регионам фронта. Пропуск в журнале даёт прочерк.',
+}
 export function origin(k: string, scope: Subject) {
+  if (definitions[k]) return definitions[k]
+  if (k.endsWith('_damage'))
+    return `Урон, нанесённый ${k.startsWith('air_') ? 'авиацией' : 'наземными частями'} противнику за 7 суток. Сумма приростов урона в активных боях. Урон между последним наблюдением и концом боя может отсутствовать.`
+  if (['combat_width', 'suppression', 'supply_demand', 'line_battalions'].includes(k))
+    return 'Сумма по батальонам и ротам поддержки из действующих шаблонов дивизий и правил партии.'
+  if (['soft_attack', 'hard_attack', 'defense', 'breakthrough', 'air_attack'].includes(k))
+    return 'Оценка суммы базовых характеристик дивизий по батальонам, модулям и наличной технике. Без бонусов технологий, страны, командования и условий боя.'
   if (k === 'length')
     return 'Сумма рёбер захваченных провинций вдоль линии соприкосновения. Длина в игровых км.'
   if (k === 'fill') return 'Доля занятых мест в дивизиях. Фактическая численность делится на штатную.'
@@ -284,7 +365,14 @@ export function origin(k: string, scope: Subject) {
   if (metric(k).group === 'Государство') return 'По данным страны. Показатель не суммируется для альянса.'
   return 'По данным каждого сохранения. Для альянсов учитывается состав на соответствующую дату.'
 }
-export type Row = { key: string; code: string; color: string; name: string; values: (number | null)[] }
+export type Row = {
+  key: string
+  code: string
+  color: string
+  name: string
+  nameAt?: (i: number) => string
+  values: (number | null)[]
+}
 export type Mode = 'raw' | 'delta' | 'gain' | 'day' | 'index' | 'share'
 export function read(r: Replay, scope: Subject, code: string, k: string, i: number) {
   return scope.kind === 'garrison'
@@ -300,18 +388,22 @@ export function series(
   denominator = '',
 ) {
   const r = p.repo,
+    track = scope.kind === 'front' ? scope.track : 0,
+    sides = track ? r.frontIdentities(track) : null,
+    active = track ? r.frontCodes(track, p.i) : [],
     codes =
       scope.kind === 'world'
         ? scope.codes
-        : scope.kind === 'front'
-          ? r.frontCodes(scope.track)
+        : sides
+          ? [...new Set(sides.values())].map((group) => group.find((c) => active.includes(c)) ?? group[0])
           : p.codes(scope),
-    colors = plotColors(r, codes),
+    colors = track ? frontColors(r, track) : plotColors(r, codes),
     stamps = r.meta.frames
   const rows: Row[] = codes.map((code) => ({
-    key: code,
+    key: sides?.get(code)?.[0] ?? code,
     code,
     name: r.name(code),
+    nameAt: track ? (i) => r.name(r.frontActor(track, code, i)) : undefined,
     color: colors[code],
     values: r.clock.map((_, i) => {
       const a = read(r, scope, code, metric, i)

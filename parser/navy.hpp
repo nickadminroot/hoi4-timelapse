@@ -6,6 +6,7 @@
 
 namespace hoi4 {
 struct Report;
+struct Losses;
 struct Reader;
 struct Token;
 
@@ -91,5 +92,6 @@ bool read_navy_field(Reader &r, Token k, Token v, const std::string &tag,
                      Navy &out, const std::map<int, std::string> &names);
 // Call from the root switch only. Country and ship histories are unrelated.
 bool read_navy_root_field(Reader &r, Token k, Token v, Navy &out,
+                          Losses &losses,
                           const std::map<int, std::string> &names);
 } // namespace hoi4

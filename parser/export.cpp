@@ -373,6 +373,19 @@ struct Writer {
     for (auto &d : f.loss_changes)
       db.row("loss_changes", n, d.tag, d.group, d.reason, d.date, d.model,
              d.amount);
+    for (const auto &b : f.losses.active) {
+      for (bool attacker : {false, true}) {
+        const auto &s = attacker ? b.attacker : b.defender;
+        string tags;
+        for (const auto &t : s.tags)
+          tags += (tags.empty() ? "" : " ") + t;
+        db.row("land_combat", n, b.id, b.province, b.duration, attacker, tags,
+               s.people, fixed(s.ground_org), fixed(s.ground_str),
+               fixed(s.air_org), fixed(s.air_str));
+        for (auto [type, id] : s.front)
+          db.row("land_participants", n, b.id, attacker, type, id);
+      }
+    }
     for (auto &b : f.losses.battles) {
       db.row("battles", n, b.id, b.date, b.province, b.defensive_victory,
              b.player_is_attacker, b.snow);

@@ -23,6 +23,27 @@ def write(root, source, text):
 
 
 class RulesTest(unittest.TestCase):
+    def test_battalions_and_modules_use_effective_layer_and_constants(self):
+        unit = "common/units/armor.txt"
+        write(self.game, unit, "sub_units = { old = { combat_width = 1 } }")
+        write(
+            self.a,
+            unit,
+            "@n = 8 sub_units = { cars = { need = { truck = @n } soft_attack = -0.2 } }",
+        )
+        write(
+            self.a,
+            EQUIP + "modules/guns.txt",
+            "equipment_modules = { gun = { add_stats = { hard_attack = 9 } } }",
+        )
+        data = rules(self.game, [self.a])
+        self.assertEqual(
+            data["sub_units"], {"cars": {"need": {"truck": 8}, "soft_attack": -0.2}}
+        )
+        self.assertEqual(
+            data["equipment_modules"]["gun"]["add_stats"]["hard_attack"], 9
+        )
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -253,6 +253,7 @@ def _build(dest, ident, params, report):
             dest,
             lambda n, total: report("Подготовка карты и графиков", n, total),
             scale=pixel_scale(profile),
+            profile=profile,
             labels=labels,
         )
         report("Проверка индекса сейвов")

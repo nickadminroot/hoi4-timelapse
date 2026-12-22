@@ -8,6 +8,16 @@ namespace loss_key {
 enum : unsigned short {
   id = 11,
   group = 63,
+  duration = 109,
+  type = 225,
+  location = 10349,
+  front = 10720,
+  weighted_participants = 10755,
+  air_damage_str = 13622,
+  air_damage_org = 13623,
+  ground_damage_str = 14153,
+  ground_damage_org = 14154,
+  combat_side_data = 14164,
   win = 227,
   amount = 417,
   tags = 463,
@@ -251,6 +261,58 @@ void supply_country(Reader &r, Token country, Losses &out) {
   }
 }
 } // namespace
+
+void read_land_combat(Reader &r, LandCombat &battle) {
+  r.each([&](Token k, Token v) {
+    if (k.code == lk::id)
+      battle.id = object_id(r, v);
+    if (k.code == lk::location)
+      battle.province = v.num();
+    if (k.code == lk::duration)
+      battle.duration = v.num();
+    if ((k.code != lk::attacker && k.code != lk::defender) || !v.object())
+      return;
+    auto &s = k.code == lk::attacker ? battle.attacker : battle.defender;
+    BattleSide log;
+    r.each([&](Token a, Token b) {
+      if (a.code == lk::ground_damage_str)
+        s.ground_str = b.num();
+      if (a.code == lk::ground_damage_org)
+        s.ground_org = b.num();
+      if (a.code == lk::air_damage_str)
+        s.air_str = b.num();
+      if (a.code == lk::air_damage_org)
+        s.air_org = b.num();
+      if (!b.object())
+        return;
+      if (a.code == lk::front) {
+        auto &unit = s.front.emplace_back();
+        r.each([&](Token c, Token x) {
+          if (c.code == lk::type)
+            unit[0] = x.num();
+          if (c.code == lk::id)
+            unit[1] = x.num();
+        });
+      }
+      if (a.code == lk::weighted_participants)
+        r.each([&](Token, Token participant) {
+          if (participant.object())
+            r.each([&](Token, Token t) {
+              if (t.text())
+                s.tags.emplace_back(t.str());
+            });
+        });
+      if (a.code == lk::log)
+        r.each([&](Token c, Token x) {
+          if (c.code == lk::combat_side_data && x.object())
+            battle_side(r, log);
+        });
+    });
+    s.people = log.manpower_lost;
+    if (s.tags.empty())
+      s.tags = std::move(log.tags);
+  });
+}
 
 bool read_losses(Reader &r, Token k, Token v, Losses &out) {
   if (!v.object())

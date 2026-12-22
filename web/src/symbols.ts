@@ -1,5 +1,6 @@
 // Ink silhouettes in a common 24 x 20 grid for counters and the panel.
 export const signs = {
+  fuel: 'M12 0C9 5 5 8 5 12a7 7 0 1 0 14 0c0-4-4-7-7-12ZM7 12h2a3 3 0 0 0 3 3v2a5 5 0 0 1-5-5Z',
   gauge: 'M1 16a11 11 0 1 1 22 0h-3a8 8 0 1 0-16 0ZM10 14l7-6-3 8a2.5 2.5 0 1 1-4-2Z',
   rifle: 'M0 16l9-7-1-1 2-2 1 1 3-2 2 .5 6-5 1 1.5-6 5-1 2-3 2 3 3-2 2-3-4-3 2-1-1-4 7Z',
   truck: 'M1 4h13v10H1Zm14 3h5l3 5v4h-2a3 3 0 1 1-6 0H9a3 3 0 1 1-6 0H1v-1h14Zm2 2v3h4l-2-3Z',

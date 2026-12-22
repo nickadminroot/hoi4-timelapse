@@ -10,9 +10,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .core import rows, store
-from .forces import is_artillery
-from .history import history
+from .division_stats import DivisionStats
 from .episodes import encirclements
+from .forces import is_artillery
+from .front_activity import FrontActivity
+from .history import history
 from .naval_events import naval_battles
 from .postings import DEFAULT_RADIUS, Postings, districts, range_km
 
@@ -254,31 +256,50 @@ def _model_info(db):
     return info
 
 
-def _units(db, i, sides, designs, extra, scale):
+def _units(db, i, sides, designs, extra, scale, stats=None):
     """One marker per origin / combat side / province / assigned front."""
-    models = {
-        m: designs[rev]
-        for m, rev in db.execute(
-            "SELECT model,revision FROM models WHERE frame=?", (i,)
-        )
-    }
+    revisions = dict(
+        db.execute("SELECT model,revision FROM models WHERE frame=?", (i,))
+    )
+    models = {m: designs[rev] for m, rev in revisions.items()}
+    ground = len(GROUND_DETAIL)
+    unit_stats = []
+    if stats:
+        stats.begin(db, i)
+        ground += len(stats.keys)
     positions, by_unit, shells = {}, {}, Counter()
     air_counts = defaultdict(Counter)
     sql = """SELECT kind,unit,tag,province,side,front,people,required,role,distance_px
              FROM units WHERE frame=? ORDER BY kind,unit"""
-    for kind, uid, tag, p, side, front, people, req, role, distance in db.execute(
-        sql, (i,)
-    ):
+    if stats:
+        sql = sql.replace(
+            "distance_px", "distance_px,template,organisation,strength,fuel"
+        )
+    for (
+        kind,
+        uid,
+        tag,
+        p,
+        side,
+        front,
+        people,
+        req,
+        role,
+        distance,
+        *values,
+    ) in db.execute(sql, (i,)):
         radius = range_km(distance, scale) if kind == "D" else 0
         key = (p or 0, tag, side, front or 0, radius)
         if key not in positions:
-            positions[key] = [0] * 9 + [[0] * len(GROUND_DETAIL), [0] * len(AIR_DETAIL)]
+            positions[key] = [0] * 9 + [[0] * ground, [0] * len(AIR_DETAIL)]
         pos = positions[key]
         by_unit[kind, uid] = (pos, tag, side, front, role)
         if kind == "D":
             pos[0] += 1
             pos[1] += people
             pos[2] += req
+            if stats:
+                unit_stats.append((pos[9], uid, values))
         else:
             pos[5] += 1
     sql = "SELECT kind,unit,model,amount_raw FROM stock WHERE frame=?"
@@ -292,6 +313,8 @@ def _units(db, i, sides, designs, extra, scale):
                 if front:
                     air_counts[front, side][name] += qty
             continue
+        if stats:
+            stats.add(uid, revisions.get(model), qty)
         group, column = models.get(model, ("", -1))
         if column >= 0:
             pos[9][column] += qty
@@ -303,6 +326,9 @@ def _units(db, i, sides, designs, extra, scale):
             pos[4] += qty
             if front:
                 shells[front, side] += qty
+    for row, uid, values in unit_stats:
+        for j, val in enumerate(stats.values(uid, *values), len(GROUND_DETAIL)):
+            row[j] += val
     for counter in extra.values():
         for name in counter:
             counter[name] /= 100000
@@ -500,7 +526,7 @@ def add_episodes(db, frames, events):
         events.sort(key=lambda e: (e["frame"], -e["importance"]))
 
 
-def build_timeline(db, dest: Path, progress=None, *, labels, scale):
+def build_timeline(db, dest: Path, progress=None, *, labels, scale, profile=None):
     def status(n, total):
         if progress:
             progress(n, total)
@@ -511,6 +537,8 @@ def build_timeline(db, dest: Path, progress=None, *, labels, scale):
     data = history(db, DEFAULT_RADIUS / scale)
     add_episodes(db, frames, data["events"])
     postings = Postings(districts(db, labels))
+    stats = DivisionStats(db, profile)
+    activity = FrontActivity(db, labels)
     tags, designs = _tags(db), _model_info(db)
     province_state = dict(
         db.execute(
@@ -569,7 +597,9 @@ def build_timeline(db, dest: Path, progress=None, *, labels, scale):
         }
         sides = {tag: row[0] for tag, row in nations.items()}
         extra = defaultdict(Counter)
-        stacks, shells, air_counts, models = _units(db, i, sides, designs, extra, scale)
+        stacks, shells, air_counts, models = _units(
+            db, i, sides, designs, extra, scale, stats
+        )
         postings.add(i - 1, stacks, data["tracks"][str(i)])
         areas, changes = _territory(db, i, province_state, sizes, extra)
         individual, unknown = (
@@ -601,6 +631,7 @@ def build_timeline(db, dest: Path, progress=None, *, labels, scale):
                 for k, qty in air_counts[f["id"], side].items():
                     f["totals"][side][k] = _value(qty / 100000)
             record["points"].append((i, f["length"], f["totals"]))
+        activity.add(meta, fronts, sides)
         wars = list(
             db.execute(
                 """SELECT a,b,start_hours,casualties_a,casualties_b,a_started,unknown_a,unknown_b
@@ -653,8 +684,9 @@ def build_timeline(db, dest: Path, progress=None, *, labels, scale):
             "values": curves,
             "fronts": front_curves,
             "postings": postings.runs,
-            "groundKeys": GROUND_DETAIL,
+            "groundKeys": GROUND_DETAIL + stats.keys,
             "airKeys": AIR_DETAIL,
+            "frontKeys": activity.keys,
         },
     )
     store(

@@ -146,6 +146,15 @@ export function pigment(repo: Replay, code: string) {
     channel = (x: number) => clamp(mid + (x - gray) * 0.56, 59, 223)
   return pack(channel(r) + 5, channel(g) + 2, channel(b))
 }
+export function frontColors(repo: Replay, track: number) {
+  const sides = [...new Set(repo.frontIdentities(track).values())]
+  const colors = plotColors(
+    repo,
+    sides.map((aliases) => aliases[0]),
+  )
+  for (const [first, ...others] of sides) for (const c of others) colors[c] = colors[first]
+  return colors
+}
 export function plotColors(repo: Replay, codes: string[]) {
   const used: string[] = [],
     map: Dict<string> = {}

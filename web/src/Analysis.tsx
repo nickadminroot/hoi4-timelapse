@@ -41,6 +41,8 @@ const modes: Record<Mode, [string, string]> = {
 }
 const groups = [
   'Армия',
+  'Боевые характеристики',
+  'Урон за 7 суток',
   'Авиация',
   'Флот',
   'Потери',
@@ -386,15 +388,22 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
     () => [key, ...extra.filter((k) => k !== key && fields.includes(k))],
     [key, extra, fields],
   )
+  const pair = track ? codes.join('/') : ''
   const rows = useMemo(
     () =>
       multi
         ? keys.map((k, i) => {
             const row = series(p, s, k, mode, base, denom).find((x) => x.code === side)!
-            return { ...row, key: k, name: metric(k).group + ' · ' + label(k), color: seriesColors[i] }
+            return {
+              ...row,
+              key: k,
+              name: metric(k).group + ' · ' + label(k),
+              nameAt: undefined,
+              color: seriesColors[i],
+            }
           })
         : series(p, s, key, mode, base, denom),
-    [p, r.radius, key, keys, multi, s, mode, base, denom, side],
+    [p, r.radius, key, keys, multi, s, mode, base, denom, side, pair],
   )
   const visible = useMemo(() => rows.filter((x) => !hide.includes(x.key)), [rows, hide])
   const mixedUnits = multi && keys.some((k) => unit(k) !== unit(key)),

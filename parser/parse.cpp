@@ -749,7 +749,7 @@ struct Decoder {
             break;
           default:
             if (!read_losses(r, k, v, frame.losses))
-              read_navy_root_field(r, k, v, frame.navy, names);
+              read_navy_root_field(r, k, v, frame.navy, frame.losses, names);
           }
         },
         true);

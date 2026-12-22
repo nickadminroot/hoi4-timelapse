@@ -1,4 +1,4 @@
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE frames(frame INTEGER PRIMARY KEY, source TEXT, sha256 TEXT, bytes INTEGER, game_id TEXT, player TEXT,
  version TEXT, save_version INTEGER, checksum TEXT, hours INTEGER, date TEXT, delta_hours INTEGER, run INTEGER);
@@ -135,6 +135,13 @@ CREATE TABLE loss_changes(frame INTEGER,tag TEXT,army_group INTEGER,reason INTEG
 CREATE VIEW equipment_losses AS SELECT e.*,e.amount_raw/100000.0 AS amount,c.side,d.category,d.type,d.name,d.creator
  FROM loss_changes e JOIN countries c USING(frame,tag) LEFT JOIN models m USING(frame,model) LEFT JOIN designs d USING(revision);
 CREATE TABLE manpower_log(frame INTEGER,tag TEXT,army_group INTEGER,reason INTEGER,hours INTEGER,mp0 INTEGER,mp1 INTEGER,mp2 INTEGER);
+-- Active land combat. Totals since the start of this battle, not daily deltas.
+-- The damage columns are received points. People may only cover units already withdrawn.
+CREATE TABLE land_combat(frame INTEGER,battle INTEGER,province INTEGER,duration INTEGER,attacker INTEGER,
+ tags TEXT,people INTEGER,ground_org REAL,ground_str REAL,air_org REAL,air_str REAL,
+ PRIMARY KEY(frame,battle,attacker)) WITHOUT ROWID;
+CREATE TABLE land_participants(frame INTEGER,battle INTEGER,attacker INTEGER,id_type INTEGER,raw_id INTEGER);
+CREATE INDEX land_participants_frame ON land_participants(frame,battle,attacker);
 CREATE TABLE battles(frame INTEGER,battle INTEGER,hours INTEGER,province INTEGER,defensive_victory INTEGER,player_is_attacker INTEGER,
  snow INTEGER,PRIMARY KEY(frame,battle)) WITHOUT ROWID;
 CREATE TABLE battle_sides(frame INTEGER,battle INTEGER,attacker INTEGER,leader INTEGER,people_lost INTEGER,air_factor REAL);

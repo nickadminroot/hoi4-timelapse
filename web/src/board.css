@@ -94,6 +94,92 @@
   height: 32px;
   background: #122130;
 }
+.b-layout {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #30475f;
+  background: #142436;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.b-layout .eyebrow {
+  margin-top: 6px;
+  font-size: 10px;
+}
+.b-layout .row {
+  gap: 4px;
+}
+.b-layout .ctrl {
+  min-width: 26px;
+  height: 28px;
+}
+.b-layout select {
+  min-width: 0;
+  width: 100%;
+  height: 30px;
+  color: var(--ink);
+  background: #0d1a28;
+  border: 1px solid #30475f;
+  border-radius: 5px;
+  font: 600 12px var(--sans);
+  padding: 0 5px;
+}
+.b-layout .subtext {
+  font-size: 11px;
+  line-height: 1.45;
+  margin: 1px 0 5px;
+}
+.b-add {
+  position: relative;
+  height: 28px;
+  color: var(--mint);
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.b-add select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.b-add:is(:hover, :focus-within) {
+  background: #ffffff09;
+}
+.b-loss-sources {
+  margin-top: 6px;
+}
+.b-loss-sources button {
+  height: calc(var(--breakdown) / 2);
+  width: 100%;
+  color: var(--muted);
+  line-height: 1.45;
+  font-size: 11px;
+  font-weight: 600;
+}
+.b-loss-sources button:hover {
+  color: var(--ink);
+}
+.b-loss-sources b {
+  min-width: 28%;
+  font-size: 13px;
+  font-weight: 660;
+}
+.b-loss-sources b:last-child {
+  text-align: right;
+}
+.b-current {
+  margin-bottom: 3px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 680;
+}
+.b-current b {
+  font-size: 16px;
+}
+.b-strength span {
+  text-align: center;
+}
 .b-mainstats {
   position: relative;
   display: grid;
@@ -248,11 +334,17 @@
   color: var(--mint);
 }
 .b-chart {
+  /* Keep rows below the graph still between the two clicks of a double-click. */
+  --breakdown: 38px;
+  --graph: clamp(95px, 12.5vh, 178px);
   margin-top: calc(var(--space) - 5px);
 }
 .b-chart-box {
-  height: clamp(95px, 12.5vh, 178px);
+  height: var(--graph);
   margin: 5px 1px 0 -5px;
+}
+.b-tall-graph .b-chart-box {
+  height: calc(var(--graph) + var(--breakdown));
 }
 .b-chart .ctrl {
   min-width: 24px;
@@ -518,8 +610,8 @@
     --bh: 39px;
     --space: 14px;
   }
-  .b-chart-box {
-    height: 100px;
+  .b-chart {
+    --graph: 100px;
   }
   .b-tabs button {
     height: 40px;
@@ -542,8 +634,8 @@
     --bh: 35px;
     --space: 12px;
   }
-  .b-chart-box {
-    height: 87px;
+  .b-chart {
+    --graph: 87px;
   }
   .b-tabs button {
     height: 37px;

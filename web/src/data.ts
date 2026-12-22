@@ -103,8 +103,46 @@ export type Front = {
   length: number
   edges: [number, number, number][]
   totals: Dict<Counts>
+  regionStats?: Dict<[zone: number, power: number, losses: number | null][]>
+  recentLosses?: Dict<[hour: number, lost: number][]>
 }
 export type Track = { a: string; b: string; points: [number, number, Dict<Counts>][] }
+// A renamed faction can get a new code. Keep its side of a continuous
+// front only when the other opponent identifies it unambiguously.
+export function frontIdentities(track: Track, stamps: Pick<Stamp, 'run'>[]) {
+  const aliases = new Map<string, string[]>()
+  let previous: string[] = [],
+    last = 0
+  for (const [n, , totals] of track.points) {
+    const codes = Object.keys(totals)
+    const shared = codes.filter((c) => previous.includes(c))
+    if (
+      previous.length === 2 &&
+      codes.length === 2 &&
+      n === last + 1 &&
+      stamps[n - 1].run === stamps[last - 1].run &&
+      shared.length === 1
+    ) {
+      const old = previous.find((c) => c !== shared[0])!,
+        next = codes.find((c) => c !== shared[0])!
+      if (!aliases.has(next)) {
+        const line = aliases.get(old)!
+        line.push(next)
+        aliases.set(next, line)
+      }
+    }
+    for (const c of codes) if (!aliases.has(c)) aliases.set(c, [c])
+    previous = codes
+    last = n
+  }
+  // If two historical codes later face each other, keep the original series.
+  for (const [, , totals] of track.points) {
+    const [a, b] = Object.keys(totals)
+    if (a && b && aliases.get(a) === aliases.get(b))
+      for (const code of aliases.get(a)!) aliases.set(code, [code])
+  }
+  return aliases
+}
 type Posting = [
   start: number,
   until: number,
@@ -123,6 +161,7 @@ type Posting = [
 export type Series = {
   groundKeys?: string[]
   airKeys?: string[]
+  frontKeys?: string[]
   postings: Posting[]
   fields: string[]
   values: Dict<((number | null)[] | null)[]>
@@ -434,13 +473,19 @@ function tally(n: Counts, v: Posting, keys: string[]) {
   groundUnits(n, v, 7)
   equipment(n, v[12], keys)
 }
-function readCount(n: Counts, k: string, fields: Series): number | null {
+export function readCount(n: Counts, k: string, fields: Series): number | null {
   if (k === 'fill') return n.required ? (100 * n.soldiers) / n.required : null
+  if (k === 'hardness' || k === 'mobile_share') {
+    const value = k === 'hardness' ? n.hardness_sum : n.mobile_battalions
+    return n.line_battalions ? (100 * (value || 0)) / n.line_battalions : null
+  }
   return n[k] ?? (fields.groundKeys?.includes(k) || fields.airKeys?.includes(k) ? 0 : null)
 }
 const groundless = (n: Counts, fields: Series) => {
   const reset: Counts = { ...empty, wings: n.wings, planes: n.planes }
   for (const k of fields.airKeys || []) reset[k] = n[k] || 0
+  // Combat history and missions belong to the line, independent of the unit cutoff.
+  for (const k of fields.frontKeys || []) if (n[k] != null) reset[k] = n[k]
   return reset
 }
 export class Snapshot {
@@ -547,6 +592,7 @@ export class Replay {
   #pending = new Map<number, Promise<Snapshot>>()
   #clashes: [number, number][][] = []
   #tracks = new Map<number, Map<number, [number, number, Dict<Counts>]>>()
+  #identities = new Map<number, Map<string, string[]>>()
   radius = -1
   #groups = new Map<string, Map<number, Counts>>()
   clashesAt(i: number): readonly [province: number, hour: number][] {
@@ -653,10 +699,10 @@ export class Replay {
         get<Meta>(`meta?events=${c.events}`),
         get<Atlas>('atlas'),
         get<Labels>('labels'),
-        get<Series>('series'),
+        get<Series>('series?combat=2'),
         raw(),
         get<Flags>('flags'),
-        get<Frame>(`frame/${frameAt(c)}`),
+        get<Frame>(`frame/${frameAt(c)}?combat=2`),
         get<ClashData>('clashes').catch(() => {
           signal.throwIfAborted()
           return []
@@ -683,7 +729,7 @@ export class Replay {
     if (!this.#pending.has(i))
       this.#pending.set(
         i,
-        request<Frame>(api(this.c, `frame/${i + 1}`)).then((d) => new Snapshot(d, this)),
+        request<Frame>(api(this.c, `frame/${i + 1}?combat=2`)).then((d) => new Snapshot(d, this)),
       )
     try {
       const frame = await this.#pending.get(i)!
@@ -747,8 +793,20 @@ export class Replay {
         if (src) return src
       }
   }
-  // A continuous front can change one of its parties. Keep all the actors in
-  // the chart, but never invent a zero for a period when a party was absent.
+  frontIdentities(track: number) {
+    if (!this.#identities.has(track))
+      this.#identities.set(track, frontIdentities(this.series.fronts[track], this.meta.frames))
+    return this.#identities.get(track)!
+  }
+  frontActor(track: number, code: string, i: number) {
+    const totals = this.#tracks.get(track)?.get(i)?.[2]
+    if (!totals || totals[code]) return code
+    return (
+      this.frontIdentities(track)
+        .get(code)
+        ?.find((c) => totals[c]) ?? code
+    )
+  }
   frontCodes(track: number, i?: number) {
     const points = this.series.fronts[track]?.points
     if (!points) return []
@@ -762,7 +820,7 @@ export class Replay {
     if (!track) return this.series.values[code]?.[i]?.[this.fields[k]] ?? null
     const p = this.#tracks.get(track)?.get(i)
     if (!p) return null
-    const totals = p[2][code]
+    const totals = p[2][this.frontActor(track, code, i)]
     if (!totals) return null
     if (k === 'length') return p[1] * this.c.scale
     return readCount(totals, k, this.series)

@@ -177,11 +177,21 @@ string save(int day, bool complete, bool divisions = false) {
               obj(12779, field(10400, str("Aurora")) + field(10754, str("A")) +
                              field(61, str("light_cruiser"))));
   auto convoy = obj(11025, obj(11923, field(k::id, num(41))));
-  auto battle =
-      obj(10518, obj(10522, obj(k::id, field(k::id, num(77))) +
-                                field(10349, num(15)) + field(109, num(24)) +
-                                obj(10485, obj(63, ship + convoy)) +
-                                obj(10486, obj(63, convoy))));
+  auto land = obj(
+      10521,
+      obj(k::id, field(k::id, num(6))) + field(10349, num(2)) +
+          field(109, num(7)) +
+          obj(10485,
+              obj(10720, field(k::id, num(42)) + field(k::type, num(7))) +
+                  obj(10755, block(str("A") + fp(scale))) +
+                  field(14153, fp(2 * scale)) + field(13623, fp(scale / 2))) +
+          obj(10486, obj(10676, obj(14164, obj(463, str("B")) +
+                                               field(14160, num(63))))));
+  auto battle = obj(
+      10518, land + obj(10522, obj(k::id, field(k::id, num(77))) +
+                                   field(10349, num(15)) + field(109, num(24)) +
+                                   obj(10485, obj(63, ship + convoy)) +
+                                   obj(10486, obj(63, convoy))));
   return "HOI4bin" + battle + field(k::date, num(60759360 + day * 24)) +
          field(k::checksum, str("sample")) + obj(k::provinces, provinces) +
          obj(k::states, field(num(1), block(state))) +
@@ -289,7 +299,17 @@ void national_data() {
     check(sqlite3_step(s) == SQLITE_ROW && sqlite3_column_int(s, 0) == expected,
           q);
   };
-  expect("PRAGMA user_version", 5);
+  expect("PRAGMA user_version", 6);
+  expect(
+      "SELECT count(*) FROM land_combat WHERE battle=6 AND province=2 AND "
+      "duration=7 AND attacker AND tags='A' AND ground_str=2 AND air_org=0.5",
+      3);
+  expect("SELECT count(*) FROM land_combat WHERE NOT attacker AND tags='B' AND "
+         "people=63",
+         3);
+  expect("SELECT count(*) FROM land_participants JOIN division_ids "
+         "USING(id_type,raw_id) WHERE battle=6 AND unit=42",
+         3);
   expect("SELECT count(*) FROM division_ids WHERE raw_id=42 AND "
          "((id_type=7 AND unit=42) OR (id_type=11 AND unit>4294967295))",
          2);

@@ -184,7 +184,7 @@ test('exact source, date lookup, bookmarks, next and previous through interpolat
 })
 
 test('change cutoff and preserve air strength, settings URL and movable map', async ({ page: p }) => {
-  await expect(p.locator('.b-ratios .b-hist span')).toHaveText(['Танки', 'Орудия', 'Самолёты'])
+  await expect(p.locator('.b-ratios .b-hist span')).toHaveText(['Организация', 'Танки', 'Орудия', 'Самолёты'])
   const air = p.locator('.b-compare').filter({ hasText: 'Самолёты' }),
     airText = await air.innerText()
   await button(p, 'Настройки плеера').click()
@@ -475,4 +475,38 @@ test('North Sea callout keeps the flags and ship totals in the same order', asyn
     await expect(hint.locator('.event-parties .actor')).toHaveText(['Германия', 'Великобритания'])
     await expect(hint.locator('.event-detail')).toHaveText('26 : 10 кораблей · потери 2 : 0')
   }
+})
+
+test('customize the headline, ordered rows and graph independently and persist the front layout', async ({
+  page: p,
+}) => {
+  const field = p.locator('.b-choose select')
+  const settings = () => button(p, 'Настроить показатели фронта').click()
+  await expect(field).toHaveValue('front_losses')
+  await expect(p.locator('.b-loss-sources button')).toHaveCount(2)
+  await settings()
+  await p.getByLabel('Главный показатель', { exact: true }).selectOption('tanks')
+  await expect(p.getByLabel('Строка 2', { exact: true })).toHaveValue('soldiers')
+  await p.getByLabel('Строка 2', { exact: true }).selectOption('planes_lost')
+  await p.getByLabel('Добавить строку', { exact: true }).selectOption('soft_attack')
+  await button(p, 'Выше · Противопехотная атака').click()
+  await button(p, 'Убрать · Артиллерия').click()
+  await p.getByLabel('График фронта', { exact: true }).selectOption('air_str_damage')
+  await p.getByText('Готово', { exact: true }).click()
+  await p.reload()
+  await expect(field).toHaveValue('air_str_damage')
+  await expect(p.locator('.b-strength span')).toHaveText('Танки')
+  await expect(p.locator('.b-ratios .b-hist span')).toHaveText([
+    'Организация',
+    '↓ Потери самолётов · 7 дн.',
+    'Против пехоты',
+    'Самолёты',
+  ])
+  await p.locator('.b-compare').nth(2).click()
+  await expect(field).toHaveValue('soft_attack')
+  await settings()
+  await expect(p.getByLabel('График фронта', { exact: true })).toHaveValue('soft_attack')
+  await button(p, 'Вернуть исходные показатели').click()
+  await expect(field).toHaveValue('front_losses')
+  await expect(p.locator('.b-strength span')).toHaveText('Личный состав')
 })

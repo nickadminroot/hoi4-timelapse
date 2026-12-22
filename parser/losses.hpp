@@ -67,7 +67,21 @@ struct SupplyLosses {
   int daily_losses_index = -1, last_lost_train_province = 0;
   std::vector<std::int64_t> railways, trains, trucks_attrition, trucks_killed;
 };
+// A running battle is distinct from a journal report. All four damage
+// counters are cumulative damage RECEIVED by this side, in fixed point.
+struct LandSide {
+  std::vector<std::string> tags;
+  std::vector<std::array<int, 2>> front; // (type, id), excluding reserves
+  int people = 0;
+  std::int64_t ground_org = 0, ground_str = 0, air_org = 0, air_str = 0;
+};
+struct LandCombat {
+  int id = 0, province = 0, duration = 0;
+  LandSide attacker, defender;
+};
+void read_land_combat(Reader &r, LandCombat &battle);
 struct Losses {
+  std::vector<LandCombat> active;
   std::vector<LossLog> logs;
   std::vector<BattleReport> battles;
   std::vector<SupplyLosses> supply;
