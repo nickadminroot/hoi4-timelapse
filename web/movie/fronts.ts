@@ -33,6 +33,7 @@ export type FrontSpec = {
 export type FilmSide = {
   label: string
   tag: string
+  camp?: string
   x: number
   y: number
   men: number
@@ -178,6 +179,11 @@ function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
     for (const k of ['reported_losses', 'estimated_losses', 'front_losses', 'front_battles']) {
       if (values[k] != null) for (const sector of closed[i]) values[k] += sector[k] ?? 0
     }
+    // An author can identify a whole camp by one member's tag. Use the
+    // actual side of the matched fronts for the comparison and its graph.
+    const code = contributions[i][0].code
+    if ((code === 'F:A' || code === 'F:B') && contributions[i].every((c) => c.code === code))
+      sides[i].camp = code
     sides[i].values = values
     sides[i].x = x
     sides[i].y = y

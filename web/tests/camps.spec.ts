@@ -154,6 +154,7 @@ function localWar() {
     series.fronts[i + 2] = { a, b, points: [[2, 10, { [a]: {}, [b]: {} }]] } as Series['fronts'][number]
   }
   const repo = {
+    c: {},
     meta,
     series,
     plan,
@@ -216,8 +217,27 @@ test('independent opponents have stable map and legend colours only while fighti
   }
 })
 
+test('borrowing a game colour only affects the chosen camp, campaign and anchor', () => {
+  const { repo, snapshot } = localWar()
+  const s = snapshot(2)
+  repo.atlas.colors.DDD = 0x1485ed
+  repo.c.campColors = { CCC: { [b]: 'DDD' } }
+  expect(pigment(repo, b, s)).toBe(0x7d0d18)
+  repo.c.campColors.AAA = { [b]: 'DDD' }
+  expect(pigment(repo, b, s)).toBe(0x1485ed)
+  expect(pigment(repo, a, s)).toBe(0x666057)
+  expect(pigment(repo, 'BBB', s)).toBe(0x7d0d18)
+  expect(repo.meta.factions[b].leader).toBe('BBB')
+  expect(pigment(repo, 'F:3', s)).toBe(0xc8641f)
+  const { shades } = fields(repo, s, DEFAULT_OPTIONS, { kind: 'summary' })
+  expect(shades[2] & 0xffffff).toBe(0x1485ed)
+  repo.c.campColors.AAA[b] = 'missing'
+  expect(pigment(repo, b, s)).toBe(0x7d0d18)
+})
+
 test('the studio keeps local fronts visible with a background colour and honours explicit inks', () => {
   const { repo, snapshot } = localWar()
+  repo.c.campColors = { AAA: { [b]: 'YYY' } }
   const { shades } = fields(
     repo,
     snapshot(2),

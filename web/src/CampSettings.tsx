@@ -3,7 +3,7 @@ import { ArrowRight, Check, ChevronRight } from 'lucide-react'
 import { api, dateLabel, faction, request, saveParams } from './data'
 import { Actor, short } from './common'
 import { campAt, campNames, camps, changes, opposition, type CampPlan } from './camps'
-import { color, hex, pigment } from './style'
+import { campColorTag, color, hex, pigment } from './style'
 import type { Player } from './player'
 
 export function CampSettings({ p }: { p: Player }) {
@@ -146,8 +146,13 @@ function Roster({
   canJump: boolean
 }) {
   const names = campNames(plan.anchor, short(p.repo.name(plan.anchor)))
-  const opponent = useMemo(() => opposition(plan, p.repo.series), [plan, p.repo])
-  const leaders = { 'F:A': plan.anchor, 'F:B': opponent }
+  const colorTags = useMemo(
+    () => ({
+      'F:A': campColorTag(p.repo, plan.anchor, 'F:A') ?? plan.anchor,
+      'F:B': campColorTag(p.repo, plan.anchor, 'F:B') ?? opposition(plan, p.repo.series),
+    }),
+    [plan, p.repo],
+  )
   const other = plan.actors.filter((tag) => !plan.spans[tag]).sort(byName)
   const steps = changes(plan, p.repo.meta)
   function go(frame: number) {
@@ -175,11 +180,11 @@ function Roster({
               <HistoricalActor p={p} plan={plan} tag={tag} frame={day} />
               <i
                 className="camp-swatch"
-                style={{ color: hex(pigment(p.repo, leaders[from] ?? from, p.s)) }}
+                style={{ color: hex(pigment(p.repo, colorTags[from] ?? from, p.s)) }}
                 title={names[from]}
               />
               <ArrowRight size={14} />
-              <span style={{ color: color(p.repo, leaders[side] ?? side, p.s) }}>{names[side]}</span>
+              <span style={{ color: color(p.repo, colorTags[side] ?? side, p.s) }}>{names[side]}</span>
               {canJump && <ChevronRight size={15} />}
             </button>
           ))}
@@ -195,7 +200,7 @@ function Roster({
       ) : (
         <div className="camp-roster">
           {camps.map((side) => {
-            const tag = leaders[side] ?? side
+            const tag = colorTags[side] ?? side
             const tags = plan.actors.filter((tag) => campAt(plan, tag, frame) === side).sort(byName)
             return (
               <section key={side}>
@@ -206,7 +211,7 @@ function Roster({
                   </span>
                   <b>{tags.length}</b>
                 </h3>
-                {leaders[side] && <span className="muted">Цвет · {p.repo.name(tag, p.s)}</span>}
+                {colorTags[side] && <span className="muted">Цвет · {p.repo.name(tag, p.s)}</span>}
                 {tags.map((tag) => (
                   <Actor key={tag} p={p} code={tag} />
                 ))}

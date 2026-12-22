@@ -280,6 +280,9 @@ class Campaign:
         preference = folder / "camps.json"
         if preference.is_file():
             self.item["camps"] = json.loads(preference.read_text())
+        colors = folder / "camp-colors.json"
+        if colors.is_file():
+            self.item["campColors"] = json.loads(colors.read_text())
         self.saves = Saves(Path(item["source"]), self.database, folder)
         self.zones = None
 

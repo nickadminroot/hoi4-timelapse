@@ -10,6 +10,7 @@ export type Layer = { layer: number; name: string; version: string; replace_path
 export type Profile = { game: string; mods: string[]; land: string }
 export type Campaign = Profile & {
   camps?: string
+  campColors?: Dict<Dict<string>>
   scale: number
   pocketArea?: number
   pocketDistance?: number

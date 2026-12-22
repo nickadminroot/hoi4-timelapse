@@ -31,15 +31,23 @@ const hash = (s: string) => {
 // Exact game colours for territories and swatches. Cosmetic tags override
 // temporary civil-war tags. Old recordings may lack both palettes and leaders.
 const ivory = 0xf2eece
-function leader(repo: Replay, code: string, s?: Snapshot) {
+// Only borrow the country's colour. Its membership and the camp leader stay unchanged.
+export function campColorTag(repo: Replay, anchor: string, side: string) {
+  if (side !== 'F:A' && side !== 'F:B') return
+  const tag = repo.c.campColors?.[anchor]?.[side]
+  if (typeof tag === 'string' && repo.atlas.colors[tag] != null) return tag
+}
+function colorSource(repo: Replay, code: string, s?: Snapshot) {
   if (!faction(code)) return code
+  const override = repo.plan && campColorTag(repo, repo.plan.anchor, code)
+  if (override) return override
   const history = repo.atlas.leaders?.[code]
   const frame = s?.data.frame
   const tag = frame ? history?.findLast(([at]) => at <= frame)?.[1] : history?.[0]?.[1]
   return repo.meta.factions[code]?.leader ?? tag
 }
 export function pigment(repo: Replay, code: string, s?: Snapshot) {
-  const tag = leader(repo, code, s),
+  const tag = colorSource(repo, code, s),
     palette = repo.atlas.colors
   if (tag) {
     const nation = s?.data.nations[tag]

@@ -369,6 +369,10 @@ function chart(s: Shot, m: Moment, used: Rect[]) {
 type Summary = NonNullable<ReturnType<typeof frontSummary>>
 const amount = (side: FilmSide, key: string) =>
   frontNumber(key, side.values[key], (side.values.estimated_losses ?? 0) > 0)
+function frontColor(side: FilmSide, m: Moment) {
+  const code = side.camp && !plan.colors?.[side.tag] ? side.camp : side.tag
+  return hex(tint(code, m.left))
+}
 function frontChart(sides: Summary['sides'], m: Moment, l: number, r: number, y: number) {
   if (!trend) return
   const { key } = trend
@@ -376,12 +380,12 @@ function frontChart(sides: Summary['sides'], m: Moment, l: number, r: number, y:
   label(chartLabel(key), (l + r) / 2, y, 21, 550, 'center', r - l - 201, 0, sans, muted)
   for (const [j, side] of sides.entries()) {
     label(amount(side, key), j ? r : l, y, 23, 700, j ? 'right' : 'left', 96)
-    box(j ? r - 23 : l, y + 15, 23, 4, color(side.tag))
+    box(j ? r - 23 : l, y + 15, 23, 4, frontColor(side, m))
   }
   drawPlot(
     trend,
     m,
-    sides.map((side) => color(side.tag)),
+    sides.map((side) => frontColor(side, m)),
     l,
     r,
     y + 26,
@@ -397,8 +401,8 @@ function comparison({ title, sides }: Summary, spec: FrontSpec, m: Moment, used:
     l = x + 20,
     r = x + panelWidth - 20,
     mid = (l + r) / 2,
-    left = color(a.tag),
-    right = color(b.tag),
+    left = frontColor(a, m),
+    right = frontColor(b, m),
     h = 139 + rows.length * 43
   diagram(used, x, y, h + (trend ? 153 : 0), title)
   box(l, y + 54, 18, 18, left)

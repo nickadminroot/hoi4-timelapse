@@ -81,6 +81,16 @@ test('combine selected tracks once in film order, excluding other theatres and o
   })
 })
 
+test('the film comparison follows the matched camp for both a representative and explicit codes', () => {
+  const s = snapshot([front(1, 10, 'F:B', 'F:A', 2, 1)], 'F:A')
+  const selection: FrontSpec = { ...spec, sides: [spec.sides[0], { ...spec.sides[1], codes: ['F:B'] }] }
+  expect(summary(s, s, 0, selection)?.sides).toMatchObject([
+    { tag: 'AAA', camp: 'F:A' },
+    { tag: 'BBB', camp: 'F:B' },
+  ])
+  expect(summary(snapshot([front(1, 10, 'AAA', 'BBB', 1, 2)]))?.sides[1].camp).toBeUndefined()
+})
+
 test('aggregate before interpolating a split, local renumbering and coalition change', () => {
   const a = snapshot([front(1, 10, 'AAA', 'BBB', 1, 2)])
   const b = snapshot([front(3, 10, 'BBB', 'F:7', 4, 3), front(1, 11, 'F:7', 'BBB', 3, 4)], 'F:7')

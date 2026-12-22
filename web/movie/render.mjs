@@ -17,12 +17,12 @@ if (!destination || !['render', 'preview', 'audit'].includes(mode))
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
 const c = await json(resolve(repo, 'campaign.json')),
   plan = await json(script)
-c.camps =
-  plan.camps ??
-  (await json(resolve(repo, 'camps.json')).catch((e) => {
+const preference = (name) =>
+  json(resolve(repo, name)).catch((e) => {
     if (e.code !== 'ENOENT') throw e
-    return ''
-  }))
+  })
+c.camps = plan.camps ?? (await preference('camps.json')) ?? ''
+if (c.camps) c.campColors = await preference('camp-colors.json')
 const { fps = 24, shots } = plan
 const [start, end] = range.includes(':') ? range.split(':').map(Number) : [Number(range), Number(range)]
 const fractions = samples.split(',').map(Number)
