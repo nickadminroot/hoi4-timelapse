@@ -71,6 +71,28 @@ def _template(units, battalions, fuel):
     return factors, (line, mobile, width, supply * max(0, supply_factor), suppression)
 
 
+def _loadout(factors, direct, designs, stock):
+    score = [0.0] * len(EQUIPMENT)
+    counts = defaultdict(int)
+    for rev, amount in stock:
+        design = designs.get(rev)
+        if design:
+            counts[design[0]] += amount
+    for rev, amount in stock:
+        design = designs.get(rev)
+        if not design or design[0] not in factors:
+            continue
+        archetype, stats = design
+        weights = factors[archetype]
+        # Split mixed models in proportion to actual quantities. Shortages
+        # reduce stats. Excess or captured equipment cannot exceed the need.
+        share = amount / max(weights[0] * 100000, counts[archetype])
+        for j, stat in enumerate(stats):
+            score[j] += stat * weights[j + 1] * share
+    score[-1] = min(score[-1], direct[0])
+    return tuple(round(v * 100000) for v in (*score, *direct))
+
+
 class DivisionStats:
     def __init__(self, db, profile):
         self.keys = CURRENT.copy()
@@ -104,26 +126,7 @@ class DivisionStats:
     def _calculate(self, template, stock):
         if template not in self.templates:
             return (0,) * len(BASE)
-        factors, direct = self.templates[template]
-        score = [0.0] * len(EQUIPMENT)
-        counts = defaultdict(int)
-        for rev, amount in stock:
-            design = self.designs.get(rev)
-            if design:
-                counts[design[0]] += amount
-        for rev, amount in stock:
-            design = self.designs.get(rev)
-            if not design or design[0] not in factors:
-                continue
-            archetype, stats = design
-            weights = factors[archetype]
-            # Split mixed models in proportion to actual quantities. Shortages
-            # reduce stats. Excess or captured equipment cannot exceed the need.
-            share = amount / max(weights[0] * 100000, counts[archetype])
-            for j, stat in enumerate(stats):
-                score[j] += stat * weights[j + 1] * share
-        score[-1] = min(score[-1], direct[0])
-        return tuple(round(v * 100000) for v in (*score, *direct))
+        return _loadout(*self.templates[template], self.designs, stock)
 
     def begin(self, db, frame):
         if len(self.keys) > len(CURRENT):

@@ -17,8 +17,10 @@ from .core import packed, snapshot
 from .details import detail
 from .flags import display_flags
 from .front_lines import front_lines
+from .front_supply import front_supply
 from .library import DIST, Library, profile_paths
 from .loss_cost import replacement
+from .naval_cost import naval_cost
 from .postings import DEFAULT_RADIUS
 from .rules import rules, workshop
 
@@ -234,6 +236,15 @@ class Player(BaseHTTPRequestHandler):
             with c.replacement_lock, self.server.slots:
                 data = replacement(c.folder, c.database)
             return self.send_data(data, compressed=True, cache=CACHE)
+        if len(parts) == 2 and what == "supply":
+            with c.supply_lock, self.server.slots:
+                data = front_supply(c.folder, c.database)
+            return self.send_data(data, compressed=True)
+        if len(parts) == 2 and what == "naval":
+            with c.naval_lock, self.server.slots:
+                if c.naval is None:
+                    c.naval = naval_cost(c.folder, c.database)
+            return self.send_data(c.naval, compressed=True, cache=CACHE)
         if len(parts) == 2 and what == "camps":
             with self.server.slots:
                 return self.send_json(camps(c.database, param("anchor")))

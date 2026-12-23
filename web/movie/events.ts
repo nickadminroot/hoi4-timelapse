@@ -1,16 +1,11 @@
-import { type Moment, type Occurrence, type Replay } from '../src/data'
+import { clamp, type Moment, type Occurrence, type Replay } from '../src/data'
+import { language } from '../src/i18n'
 import { episodeKey, lastFrame, stage } from '../src/episodes'
 import { episodeBadge, type Badge } from '../src/eventBadge'
 import { signs, type Sign } from '../src/symbols'
-import type { Placement } from '../src/eventPulse'
+import type { Box, Point, Placement, Size } from '../src/eventPulse'
 
-type Marker = {
-  frame: number
-  province: number
-  tag: string
-  icon: Sign
-  text: string
-}
+type Marker = { frame: number; province: number; tag: string; icon: Sign; text: string }
 export type Feature = {
   key: string
   sides?: string[]
@@ -18,12 +13,7 @@ export type Feature = {
   hold?: number
   marker?: Marker
 }
-export type Cut = {
-  from: number
-  to: number
-  seconds: number
-  events?: Feature[]
-}
+export type Cut = { from: number; to: number; seconds: number; events?: Feature[] }
 export function shotTime(r: Replay, cut: Cut, clockAt: (t: number) => number, n: number) {
   // Invert the scene's pacing curve once, so even a battle shorter than
   // one film frame gets a readable result without stretching the game clock.
@@ -62,12 +52,7 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
       const start = second(frame),
         until = Math.min(cut.seconds, start + (spec.hold ?? 4))
       if (until <= start) throw Error('No screen time for marker: ' + spec.key)
-      const badge: Badge = {
-        icon,
-        title: '',
-        rows: [[{ flags: [tag] }, text]],
-        small: [{ flags: [tag] }],
-      }
+      const badge: Badge = { icon, title: '', rows: [[{ flags: [tag] }, text]], small: [{ flags: [tag] }] }
       return {
         spec,
         frame,
@@ -97,25 +82,68 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
       : lastFrame(e) >= cut.to
         ? cut.seconds
         : end
-    return {
-      spec,
-      e,
-      frame: e.frame,
-      start,
-      end,
-      until,
-      placement: undefined as Placement | undefined,
-    }
+    return { spec, e, frame: e.frame, start, end, until, placement: undefined as Placement | undefined }
   })
 }
 export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature) {
   // Film seconds, including a custom hold, decide how long to keep a result.
   const v = stage(r, m, e, Infinity)
   if (!v) return
+  const ep = e.episode!
+  if (ep.type === 'pocket' && v.finished) {
+    // A simultaneous discovery and result can be reconstructed from the last
+    // route being cut. No frame actually shows a closed ring in that case.
+    if (ep.end === e.frame && !ep.samples.some((s) => s.count))
+      v.title = language === 'ru' ? 'Вероятное отсечение' : 'Likely cut off'
+    // At the result, the flag next to the loss count belongs to the troops
+    // that disappeared. Other allies may all have escaped from this pocket.
+    const lost = ep.roster.filter((unit) => unit.status === 'lost')
+    if (lost.length && lost.length === ep.lost) v.parties = [[...new Set(lost.map((unit) => unit.tag))]]
+  }
   const badge = episodeBadge(e, v, '', spec.sides)
   if ('ships' in v && v.ships) badge.title = ''
-  return {
-    id: v.province,
-    badge,
+  return { id: v.province, badge }
+}
+
+// Keep imported metadata untouched. A supplement may reclassify an existing
+// pocket or add one below the importer's display threshold, never a sea battle.
+export function withPockets(events: Occurrence[], additions: Occurrence[]) {
+  const keys = new Set<string>()
+  for (const e of additions) {
+    const key = episodeKey(e)
+    if (!e.province || e.episode?.type !== 'pocket' || !e.episode.samples.length || keys.has(key))
+      throw Error('Invalid pocket supplement: ' + key)
+    keys.add(key)
   }
+  return [...events.filter((e) => !keys.has(episodeKey(e))), ...additions]
+}
+
+// At a busy front, all ten positions adjacent to a pin can be occupied.
+// Search the edges of the obstacles instead of dropping the result or
+// moving it in time. Coordinates are in logical movie pixels.
+export function freeCaption(point: Point, size: Size, bounds: Size, marks: Box[], fits: (b: Box) => boolean) {
+  const xs = [point.x],
+    ys = [point.y]
+  for (const mark of marks) {
+    for (const d of [-1, 1]) {
+      xs.push(mark.x + d * ((mark.w + size.w) / 2 + 7))
+      ys.push(mark.y + d * ((mark.h + size.h) / 2 + 7))
+    }
+  }
+  let nearest: Box | undefined,
+    cost = Infinity
+  for (const x of xs)
+    for (const y of ys) {
+      const box = {
+        ...size,
+        x: clamp(x, size.w / 2 + 6, bounds.w - size.w / 2 - 6),
+        y: clamp(y, size.h / 2 + 6, bounds.h - size.h / 2 - 6),
+      }
+      const distance = Math.hypot(box.x - point.x, box.y - point.y)
+      if (distance < cost && fits(box)) {
+        nearest = box
+        cost = distance
+      }
+    }
+  return nearest
 }

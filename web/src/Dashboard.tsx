@@ -10,19 +10,22 @@ import { Graph } from './Graph'
 import { current, label, metrics, origin, places, series, unit } from './metrics'
 import { useSize } from './Timeline'
 import { paletteKey } from './style'
-import { mainCurves as main, weeklyRows } from './losses'
+import { mainCurves as main, navalCoverage, weeklyRows } from './losses'
 import './dashboard.css'
 
 const presets: [string, string[]][] = [
   [msg.core, main],
-  [msg.losses, main.slice(4)],
-  [msg.weekly, weeklyRows],
+  [msg.losses, main.slice(main.indexOf('observed_casualties'))],
+  [msg.weekly, [...weeklyRows, 'week_naval_ic']],
 ]
 const compactNames: Dict<string> = {
   est_mil_ic: msg.cumulativeMilitaryOutputIc,
   soldiers: msg.manpower,
   owned_ground_ic: msg.allEquipmentIc,
   owned_aircraft: msg.aircraft,
+  owned_naval_ic: msg.fleetIc,
+  loss_naval_ic: msg.fleetLostIc,
+  week_naval_ic: msg.fleetIc7D,
   loss_aircraft: msg.aircraftLost,
   week_aircraft: msg.aircraftLost7D,
   owned_air_ic: msg.allAircraftIc,
@@ -38,6 +41,8 @@ const titles: Dict<string> = {
   soldiers: msg.divisionManpower,
   owned_ground_ic: msg.groundEquipmentTotalIc,
   owned_air_ic: msg.aircraftTotalIc,
+  owned_naval_ic: msg.fleetTotalIc,
+  loss_naval_ic: msg.cumulativeFleetLossesIc,
   observed_casualties: msg.cumulativeCasualties,
   loss_ground_ic: msg.cumulativeEquipmentLossesIc,
   loss_air_ic: msg.cumulativeAircraftLossesIc,
@@ -89,7 +94,7 @@ function Choices({
               const active = choose(items, available)
               return (
                 !!active.length &&
-                (items === main || active.length === items.length) && (
+                (items === main || active.length >= 3) && (
                   <button
                     key={name}
                     aria-pressed={active.join() === keys.join()}
@@ -145,14 +150,19 @@ export function Dashboard({ codes, place, children }: Props) {
     scale = p.scales[slot]
   const storage = map ? 'map-graphs' : 'country-graphs'
   const [saved, set] = useState<string[]>(() => {
-    const selection = readLocal<string[] | { keys: string[] }>(storage, main)
-    if (!Array.isArray(selection)) return selection?.keys ?? main
-    // Upgrade only the three old presets. New custom choices can still exactly match them.
+    const selection = readLocal<string[] | { keys: string[]; version?: number }>(storage, main)
+    const keys = Array.isArray(selection) ? selection : (selection?.keys ?? main)
+    if (!Array.isArray(keys)) return main
+    if (!Array.isArray(selection) && selection?.version) return keys
+    // Only migrate complete presets. Save the new version so custom choices
+    // that happen to match an earlier preset still survive a reload.
     for (const [, preset] of presets) {
-      const legacy = preset.map((key) => key.replace(/_aircraft$/, '_air_ic'))
-      if (selection.join() === legacy.join()) return preset
+      const previous = preset.filter((k) => !k.endsWith('_naval_ic'))
+      const legacy = previous.map((key) => key.replace(/_aircraft$/, '_air_ic'))
+      if (keys.join() === previous.join() || (Array.isArray(selection) && keys.join() === legacy.join()))
+        return preset
     }
-    return selection
+    return keys
   })
   const scope: Subject = { kind: 'world', codes }
   const available = metrics(p.repo, scope),
@@ -161,7 +171,7 @@ export function Dashboard({ codes, place, children }: Props) {
   const keys = selected.length ? selected : defaults
   function change(next: string[]) {
     set(next)
-    writeLocal(storage, { keys: next })
+    writeLocal(storage, { keys: next, version: 2 })
   }
   // Selection and order, not the clock, determine the time series. Fit all
   // charts to one shared interval even if some countries enter the war later.
@@ -175,7 +185,8 @@ export function Dashboard({ codes, place, children }: Props) {
   )
   const { ref, w, h } = useSize()
   const count = plots.length,
-    across = w >= 335 && count >= 3 && count !== 4 && count !== 5 ? 3 : 2
+    across =
+      count === main.length && w >= 332 ? 4 : w >= 335 && count >= 3 && count !== 4 && count !== 5 ? 3 : 2
   const columns = count <= 1 || w < 228 ? 1 : count === 3 && w < 705 ? 2 : across
   const lines = Math.ceil(count / columns),
     lead = columns * lines - count + 1
@@ -218,9 +229,10 @@ export function Dashboard({ codes, place, children }: Props) {
           const axes = width >= 240 && h / lines >= (compact ? 115 : 138)
           const full = width > (compact ? 260 : 299)
           const text = full ? title(k) : compactNames[k] || title(k)
+          const coverage = navalCoverage(k)
           const hint = title(k) + ' · ' + origin(k, scope)
           return (
-            <div key={k} className="dash-cell" data-field={k}>
+            <div key={k} className={width < 120 ? 'dash-cell dash-narrow' : 'dash-cell'} data-field={k}>
               <div className="row dash-caption">
                 <button
                   aria-label={msg.expand + title(k)}
@@ -260,7 +272,9 @@ export function Dashboard({ codes, place, children }: Props) {
               >
                 {rows.map((row) => {
                   const value = current(p, row),
-                    number = fmt(value, places(k))
+                    prefix =
+                      value == null || !coverage ? '' : p.repo.value(p.m, row.code, coverage) ? '≥' : '≈',
+                    number = prefix + fmt(value, places(k))
                   return (
                     <b
                       className="num"
@@ -268,7 +282,11 @@ export function Dashboard({ codes, place, children }: Props) {
                       title={`${row.name} · ${number} ${unit(k)}`}
                       style={{ color: row.color }}
                     >
-                      {value == null ? '—' : width / rows.length >= 113 ? number : abbreviated(value)}
+                      {value == null
+                        ? '—'
+                        : width / rows.length >= 113
+                          ? number
+                          : prefix + abbreviated(value)}
                     </b>
                   )
                 })}

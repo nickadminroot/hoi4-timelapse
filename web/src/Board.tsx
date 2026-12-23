@@ -231,7 +231,7 @@ function MiniChart({ p }: { p: Player }) {
   const multi = field === triple
   const rows = useMemo(
     () => (multi ? [] : series(p, scope, field)),
-    [p, p.stateID, field, p.repo.radius, palette],
+    [p, p.stateID, field, p.repo.radius, p.repo.series.supply, palette],
   )
   const scale = p.scales.detail
   const range = chartWindow(p.repo.clock, rows, scale, p.m.clock)
@@ -311,6 +311,15 @@ function Focus({
     </button>
   )
 }
+function supplyBar(colors: string[], a: number | null, b: number | null) {
+  return (
+    <div className="b-load" style={{ justifyContent: 'space-between' }}>
+      {[a, b].map((v, j) => (
+        <i key={j} style={{ background: colors[j], width: `${(v ?? 0) / 2}%` }} />
+      ))}
+    </div>
+  )
+}
 function splitBar(colors: string[], share: number | null) {
   return (
     <div className="b-load">
@@ -365,7 +374,7 @@ function Ratio({
         </span>
         <b className="num">{frontValue(p, f, codes[1], field, v)}</b>
       </div>
-      {splitBar(colors, advantage(field, u, v))}
+      {field === 'supply_ratio' ? supplyBar(colors, u, v) : splitBar(colors, advantage(field, u, v))}
     </button>
   )
 }
@@ -592,14 +601,18 @@ function FrontCard({ p, f }: { p: Player; f: Front }) {
         </span>
       </div>
       <div className="b-strength" title={describe(p, primary)}>
-        {splitBar(colors, share)}
+        {primary === 'supply_ratio' ? supplyBar(colors, a, b) : splitBar(colors, share)}
         <div className="row between">
-          <b style={{ color: colors[0] }}>{share != null ? fmt(share * 100, 1) + '%' : '—'}</b>
+          <b style={{ color: colors[0] }}>
+            {primary === 'supply_ratio' ? '' : share != null ? fmt(share * 100, 1) + '%' : '—'}
+          </b>
           <span>
             {inverse(primary) ? msg.lowerLosses : ''}
             {chartLabel(primary)}
           </span>
-          <b style={{ color: colors[1] }}>{share != null ? fmt((1 - share) * 100, 1) + '%' : '—'}</b>
+          <b style={{ color: colors[1] }}>
+            {primary === 'supply_ratio' ? '' : share != null ? fmt((1 - share) * 100, 1) + '%' : '—'}
+          </b>
         </div>
       </div>
       {rows.length > 0 && (

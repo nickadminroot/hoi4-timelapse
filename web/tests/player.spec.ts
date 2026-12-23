@@ -78,7 +78,7 @@ test('map and analysis share the same series, calculation, range and comparison 
   const chart = p.getByRole('region', { name: 'График на карте' })
   await expect(chart).toContainText('Военная выработка за всё время · IC')
   await expect(chart.locator('.scale-summary')).toHaveText('180 дн.')
-  await expect(chart.locator('.dash-cell')).toHaveCount(7)
+  await expect(chart.locator('.dash-cell')).toHaveCount(9)
   await expect(chart.locator('.dash-legend .square')).toHaveCount(4)
   await button(p, 'Графики').click()
   await expect(p.locator('.plot-name')).toContainText('Военная выработка за всё время')
@@ -245,6 +245,7 @@ test('change cutoff and preserve air strength, settings URL and movable map', as
     'Орудия',
     'Танки',
     'Самолёты',
+    'Снабжение',
     '↓ Потери людей · 7 дн.',
     '↓ Потери техники · IC · 7 дн.',
     '↓ Потери самолётов · 7 дн.',
@@ -307,11 +308,11 @@ test('local scope and country reports load, unit route returns to map', async ({
   await expect(p.locator('.co-cards')).toBeVisible()
   await expect(p.locator('.r-scope')).toContainText('На фронте')
   await p.locator('.r-scope .action').click()
-  await expect(p.locator('.dash-report .graph')).toHaveCount(7)
+  await expect(p.locator('.dash-report .graph')).toHaveCount(9)
   await p.locator('.r-list button').filter({ hasText: 'Германия' }).first().click()
   const tabs = p.locator('.r-tabs button')
   await expect(tabs).toHaveCount(8)
-  await expect(p.locator('.dash-report .graph')).toHaveCount(7)
+  await expect(p.locator('.dash-report .graph')).toHaveCount(9)
   for (const tab of ['Авиация', 'Экономика', 'Склады', 'Потери', 'Бои', 'Страна', 'Состав']) {
     await tabs.filter({ hasText: tab }).click()
     await expect(p.locator('.r-body [role=status]')).toHaveCount(0)
@@ -594,13 +595,14 @@ test('customize the headline, ordered rows and graph independently and persist t
   await expect(p.locator('.b-ratios .b-hist span')).toHaveText([
     '↓ Потери в воздушных регионах · 7 дн.',
     'Самолёты',
+    'Снабжение',
     '↓ Потери людей · 7 дн.',
     '↓ Потери техники · IC · 7 дн.',
     'Против пехоты',
     '↓ Потери самолётов · 7 дн.',
   ])
   await settings()
-  await p.getByLabel('Строка 6', { exact: true }).selectOption('week_air_ic')
+  await p.getByLabel('Строка 7', { exact: true }).selectOption('week_air_ic')
   await p.getByText('Готово', { exact: true }).click()
   await expect(p.locator('.b-compare').last()).toContainText('Потери авиации · IC')
   await field.selectOption('loss_air_ic')
@@ -655,7 +657,7 @@ test('camp selection groups the opening and the current front without changing t
   await expect(button(p, 'Применить')).toBeEnabled()
 })
 
-test('the seven alliance charts resize, remember a single loss chart and reset separately from the country dossier', async ({
+test('the nine alliance charts resize, remember a single loss chart and reset separately from the country dossier', async ({
   page: p,
 }) => {
   const wall = p.locator('section.chart-wall'),
@@ -665,11 +667,13 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
     'soldiers',
     'owned_ground_ic',
     'owned_aircraft',
+    'owned_naval_ic',
     'observed_casualties',
     'loss_ground_ic',
     'loss_aircraft',
+    'loss_naval_ic',
   ]
-  await expect(cells).toHaveCount(7)
+  await expect(cells).toHaveCount(9)
   expect(await cells.evaluateAll((list) => list.map((el) => el.getAttribute('data-field')))).toEqual(expected)
   await expect(wall.locator('[data-field="owned_aircraft"] .dash-values b').first()).toHaveAttribute(
     'title',
@@ -679,6 +683,12 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
     'title',
     /шт\.$/,
   )
+  for (const field of ['owned_naval_ic', 'loss_naval_ic']) {
+    await expect(wall.locator(`[data-field="${field}"] .dash-values b`).first()).toHaveAttribute(
+      'title',
+      /IC$/,
+    )
+  }
   const start = await wall.boundingBox()
   const corner = (await wall.locator('.resize-corner').boundingBox())!
   const x = corner.x + 7,
@@ -693,7 +703,7 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
   expect(big.x).toBeCloseTo(start!.x, 0)
   await wall.getByLabel('Выбрать графики').click()
   await wall.getByRole('button', { name: 'Потери', exact: true }).click()
-  await expect(cells).toHaveCount(3)
+  await expect(cells).toHaveCount(4)
   await cells.first().locator('.dash-caption .ctrl').click()
   await expect(cells).toHaveCount(1)
   await expect(cells).toHaveAttribute('data-field', 'observed_casualties')
@@ -704,14 +714,14 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
   expect((await wall.boundingBox())!.width).toBeCloseTo(big.width, 0)
   await wall.locator('.resize-corner').dblclick()
   await wall.getByLabel('Вернуть основные графики').click()
-  await expect(cells).toHaveCount(7)
+  await expect(cells).toHaveCount(9)
   expect((await wall.boundingBox())!.width).toBeCloseTo(start!.width, 0)
   await p.keyboard.press('Slash')
   await p.locator('.d-filter input').fill('ENG')
   await p.keyboard.press('Enter')
-  await expect(p.locator('.dash-board .dash-cell')).toHaveCount(7)
+  await expect(p.locator('.dash-board .dash-cell')).toHaveCount(9)
   await p.locator('.b-reports button').first().click()
-  await expect(p.locator('.dash-report .dash-cell')).toHaveCount(7)
+  await expect(p.locator('.dash-report .dash-cell')).toHaveCount(9)
   await p.setViewportSize({ width: 1230, height: 746 })
   const matrix = p.locator('.dash-report .dash-matrix')
   await expect.poll(() => matrix.evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(1)
@@ -721,7 +731,7 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
   await p.keyboard.press('1')
   await expect(p.locator('.chart-single .graph')).toHaveCount(1)
   await button(p, 'Показать обзор графиков').click()
-  await expect(cells).toHaveCount(7)
+  await expect(cells).toHaveCount(9)
 })
 
 test('settings and library share language without changing the frame, totals or import draft', async ({

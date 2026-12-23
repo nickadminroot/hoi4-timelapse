@@ -12,6 +12,9 @@ type Report = Record<National | 'equipment', Matrix> & {
   flags: Dict<[string, string, string]>
 }
 export type Totals = {
+  naval?: import('./navalData').NavalData
+  designs?: import('./designData').DesignData
+  economy?: import('./economyData').EconomyData
   honours?: import('./honours').Honours
   frontStock?: FrontStock
   years: number[]
@@ -46,11 +49,7 @@ export function outputYears(
     return `${dateLabel(start, 'mini')} – ${dateLabel(end, 'short')}`
   })
 }
-export const groups: Dict<string> = {
-  general: text.general,
-  air: msg.aircraft,
-  tanks: msg.tanks,
-}
+export const groups: Dict<string> = { general: text.general, air: msg.aircraft, tanks: msg.tanks }
 export const equipmentName: Dict<string> = {
   infantry: msg.infantry,
   support: msg.supportEquipment,
@@ -87,11 +86,7 @@ export const equipmentName: Dict<string> = {
 export const total = (rows: Slice[]) => rows.reduce((s, row) => s + row.value, 0)
 export function rank(matrix: Matrix, limit = 9): Slice[] {
   const rows = Object.entries(matrix)
-    .map(([key, parts]) => ({
-      key,
-      parts,
-      value: Object.values(parts).reduce((s, n) => s + n, 0),
-    }))
+    .map(([key, parts]) => ({ key, parts, value: Object.values(parts).reduce((s, n) => s + n, 0) }))
     .filter((d) => d.value > 0)
     .sort((a, b) => b.value - a.value)
   const rest = rows.findIndex((r) => r.key === 'rest')
@@ -196,14 +191,28 @@ export function fronts(
 // A stack is a partition of one camp's annual value. Separate the cost
 // ledger's equipment families from its overlapping causes and recoveries.
 export type Band = { key: string; amount: number }
-export type Column = { value: number | null; bands: Band[]; lower: boolean }
+export type Column = { value: number | null; bands: Band[]; lower: boolean; estimated?: boolean }
 export type Comparison = {
   metric: AnnualMetric
   columns: Column[][]
-  totals: { value: number | null; lower: boolean }[]
+  totals: { value: number | null; lower: boolean; estimated?: boolean }[]
 }
 const ground = ['infantry', 'guns', 'support', 'armor', 'transport', 'other']
+const ships = ['capitalShip', 'cruiser', 'escort', 'submarine', 'convoy', 'other']
+const navalFamily: Dict<string> = {
+  carrier: 'capitalShip',
+  battleship: 'capitalShip',
+  battle_cruiser: 'capitalShip',
+  heavy_cruiser: 'cruiser',
+  light_cruiser: 'cruiser',
+  cruiser: 'cruiser',
+  destroyer: 'escort',
+  submarine: 'submarine',
+  convoy: 'convoy',
+}
 const ordered = {
+  navalProduction: ships,
+  navalLoss: ships,
   production: ['general', 'air', 'tanks'],
   aircraft: ['fighter', 'cas', 'bomber', 'misc_air'],
   equipment: ground,
@@ -248,6 +257,17 @@ export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: An
   const columns = stats.years.map((year, i) => {
     const end = stats.ends[i]
     const pair = camps.map((side): Column => {
+      if (metric === 'navalProduction' || metric === 'navalLoss') {
+        const entry = stats.naval?.[side][metric === 'navalLoss' ? 'lost' : 'output'].annual[year]
+        if (entry?.value == null) return missing
+        const values: Dict<number> = {}
+        for (const [key, n] of Object.entries(entry.classes)) {
+          const group = navalFamily[key] ?? 'other'
+          values[group] = (values[group] ?? 0) + n
+        }
+        const bands = ships.map((key) => ({ key, amount: values[key] })).filter((row) => row.amount > 0)
+        return { value: entry.value, bands, lower: entry.lower, estimated: entry.estimated }
+      }
       if (metric === 'equipment') return end == null ? missing : equipmentLost(repo, side, before, end)
       const data = stats.sides[side],
         matrix = data[metric]
@@ -269,7 +289,11 @@ export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: An
     const rows = columns.map((pair) => pair[j])
     const lower = rows.some((row) => row.lower || row.value == null)
     const value = rows.reduce((n, row) => n + (row.value ?? 0), 0)
-    return { value: lower && !value ? null : value, lower }
+    return {
+      value: lower && !value ? null : value,
+      lower,
+      ...(rows.some((r) => r.estimated) ? { estimated: true } : {}),
+    }
   })
   return { metric, columns, totals }
 }

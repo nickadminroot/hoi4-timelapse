@@ -86,7 +86,8 @@ def _source(params):
 
 
 def ensure_built(web=True, parser=True, force=False):
-    if parser and (force or not PARSER.exists()):
+    inspect = PARSER.with_name("hoi4-inspect" + PARSER.suffix)
+    if parser and (force or not PARSER.exists() or not inspect.exists()):
         folder = PARSER.parent
         subprocess.run(
             [
@@ -101,7 +102,16 @@ def ensure_built(web=True, parser=True, force=False):
             check=True,
         )
         subprocess.run(
-            ["cmake", "--build", folder, "--target", "hoi4-parse", "-j", "4"],
+            [
+                "cmake",
+                "--build",
+                folder,
+                "--target",
+                "hoi4-parse",
+                "hoi4-inspect",
+                "-j",
+                "4",
+            ],
             check=True,
         )
     if web and (force or not (DIST / "index.html").is_file()):
@@ -375,6 +385,9 @@ class Campaign:
         self.zones = None
         self.lines_lock = threading.Lock()
         self.replacement_lock = threading.Lock()
+        self.naval_lock = threading.Lock()
+        self.supply_lock = threading.Lock()
+        self.naval = None
         self.labels_lock = threading.Lock()
 
     def labels(self, language):

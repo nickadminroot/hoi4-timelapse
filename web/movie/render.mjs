@@ -12,8 +12,10 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const [repo, script, destination, mode = 'render', samples = '0.5', legacySamples] = process.argv.slice(2)
-if (!destination || !['render', 'preview', 'audit', 'finale', 'proof'].includes(mode))
-  throw Error('node render.mjs REPLAY PLAN.json OUTPUT [preview|render|audit|finale|proof] [0.2,0.6,0.9]')
+if (!destination || !['render', 'preview', 'audit', 'finale', 'proof', 'clips', 'stills'].includes(mode))
+  throw Error(
+    'node render.mjs REPLAY PLAN.json OUTPUT [preview|render|audit|finale|proof|clips|stills] [fractions|cuts.json]',
+  )
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
 const c = await json(resolve(repo, 'campaign.json')),
   plan = await json(script)
@@ -28,21 +30,33 @@ if (plan.shots && (plan.scene || !Array.isArray(plan.shots) || plan.shots.length
 const scene = (plan.scene ??= plan.shots?.[0])
 if (!scene) throw Error('Missing scene')
 const fps = (plan.fps ??= plan.shots ? 24 : 60)
+const excerpts = mode === 'clips' || mode === 'stills'
+if (excerpts || mode === 'audit') plan.resolution = '1080p'
 const resolution = plan.resolution ?? '1080p'
 if (!['1080p', '2160p'].includes(resolution)) throw Error('Expected 1080p or 2160p')
 const uhd = resolution === '2160p'
 const encoder = process.env.CHRONOS_ENCODER ?? 'libx264'
 if (!['libx264', 'h264_nvenc'].includes(encoder)) throw Error('Expected libx264 or h264_nvenc')
 const nvenc = encoder === 'h264_nvenc'
+const raw = uhd || nvenc
 function videoOptions() {
   // Older FFmpeg versions take the transfer curve and primaries from the
   // decoded frame before opening NVENC. Tag the raw input as well as the MP4.
   const bt709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
   const limited = ['-color_range', 'tv']
-  const input = uhd
-    ? ['-f', 'rawvideo', '-pixel_format', 'nv12', '-video_size', '3840x2160', ...limited, ...bt709]
+  const input = raw
+    ? [
+        '-f',
+        'rawvideo',
+        '-pixel_format',
+        'nv12',
+        '-video_size',
+        uhd ? '3840x2160' : '1920x1080',
+        ...limited,
+        ...bt709,
+      ]
     : ['-threads', '3', '-f', 'image2pipe', '-c:v', 'mjpeg']
-  const color = uhd
+  const color = raw
     ? limited
     : [
         '-vf',
@@ -115,7 +129,9 @@ for (const part of parts.slice(1)) {
   if (!part.title || (part.side != null && !['F:A', 'F:B'].includes(part.side)))
     throw Error('Invalid finale chapter')
 }
-const fractions = (legacySamples ?? (plan.shots && samples === '1:' ? '0.5' : samples)).split(',').map(Number)
+const fractions = excerpts
+  ? []
+  : (legacySamples ?? (plan.shots && samples === '1:' ? '0.5' : samples)).split(',').map(Number)
 if (
   parts.some(
     ({ seconds }) =>
@@ -128,6 +144,41 @@ if (
   fractions.some((x) => !(x >= 0 && x <= 1))
 )
   throw Error('Invalid duration, preview position or fps')
+// A cut addresses the same frame grid as a full export. Do not trim the
+// replay, renumber chapters or reset the camera clock at the in-point.
+const cuts = excerpts ? await json(samples) : parts.map((_, i) => ({ chapter: i + 1 })).slice(+onlyFinale)
+if (!Array.isArray(cuts) || !cuts.length) throw Error('Empty cut list')
+const jobs = cuts
+  .map(({ chapter, from = 0, to, at }, i) => {
+    const index = chapter - 1,
+      part = parts[index]
+    if (!Number.isInteger(chapter) || !part) throw Error('Unknown chapter ' + chapter)
+    const count = Math.round(part.seconds * fps)
+    const start = Math.round(from * fps),
+      end = to === undefined ? count : Math.round(to * fps)
+    if (
+      mode === 'stills'
+        ? !(Number.isFinite(at) && at >= 0 && at <= part.seconds)
+        : !(
+            Number.isFinite(from) &&
+            (to === undefined || Number.isFinite(to)) &&
+            start >= 0 &&
+            end > start &&
+            end <= count &&
+            at === undefined
+          )
+    )
+      throw Error('Invalid cut at ' + (i + 1))
+    return { index, part, start, end, count, at, num: String(excerpts ? i + 1 : chapter).padStart(3, '0') }
+  })
+  .sort((a, b) => a.index - b.index || a.start - b.start)
+const selected = [...new Set(jobs.filter((j) => j.index).map((j) => j.index - 1))]
+const useSupply =
+  scene.front ||
+  selected.some((i) => {
+    const part = plan.finale[i]
+    return !part.side && part.compare === 'frontHistory'
+  })
 const root = fileURLToPath(new URL('../', import.meta.url))
 const bundle = await build({
   configFile: false,
@@ -168,26 +219,54 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' })
       return res.end(await readFile(resolve(repo, name)))
     }
+    if (path === '/stats' && selected.length) {
+      const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
+      const { stdout } = await promisify(execFile)(
+        process.env.PYTHON || 'python3',
+        [
+          '-B',
+          '-m',
+          'replay.movie_stats',
+          db,
+          c.camps,
+          String(scene.from),
+          String(scene.to),
+          resolve(repo),
+          resolve(script),
+          JSON.stringify(selected),
+        ],
+        { cwd: resolve(root, '..'), encoding: 'buffer', maxBuffer: 128 * 1024 * 1024 },
+      )
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      return res.end(stdout)
+    }
+    const supply = path === `/api/${c.id}/supply`
+    if (supply && !useSupply) return res.end('{}')
+    const naval = path === `/api/${c.id}/naval`
     const costs = path === `/api/${c.id}/replacement`
     const flags = path === `/api/${c.id}/flags`
     const lines = path === `/api/${c.id}/front-lines`
-    if (camps || costs || flags || lines || path === `/api/${c.id}/clashes`) {
+    if (camps || supply || naval || costs || flags || lines || path === `/api/${c.id}/clashes`) {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
-      const args = lines
-        ? ['replay.front_lines', resolve(repo)]
-        : flags
-          ? ['replay.flags', resolve(repo)]
-          : costs
-            ? ['replay.loss_cost', resolve(repo), db]
-            : camps
-              ? ['replay.camps', db, c.camps]
-              : ['replay.clashes', db]
+      const args = supply
+        ? ['replay.front_supply', resolve(repo), db]
+        : naval
+          ? ['replay.naval_cost', resolve(repo), db]
+          : lines
+            ? ['replay.front_lines', resolve(repo)]
+            : flags
+              ? ['replay.flags', resolve(repo)]
+              : costs
+                ? ['replay.loss_cost', resolve(repo), db]
+                : camps
+                  ? ['replay.camps', db, c.camps]
+                  : ['replay.clashes', db]
       const { stdout } = await promisify(execFile)(process.env.PYTHON || 'python3', ['-B', '-m', ...args], {
         cwd: resolve(root, '..'),
         encoding: 'buffer',
         maxBuffer: 32 * 1024 * 1024,
       })
-      if (costs || flags || lines) res.setHeader('Content-Encoding', 'gzip')
+      if (supply || naval || costs || flags || lines) res.setHeader('Content-Encoding', 'gzip')
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
       return res.end(stdout)
     }
@@ -229,38 +308,33 @@ try {
   await page.addStyleTag({ content: css })
   await page.addScriptTag({ content: code })
   const mapTitle = await page.evaluate(([c, plan]) => studio.open(c, plan), [c, plan])
-  for (const [index, part] of parts.entries()) {
-    if (!index && onlyFinale) continue
-    if (index === 1) {
-      const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
-      const { stdout } = await promisify(execFile)(
-        process.env.PYTHON || 'python3',
-        [
-          '-B',
-          '-m',
-          'replay.movie_stats',
-          db,
-          c.camps,
-          String(scene.from),
-          String(scene.to),
-          resolve(repo),
-          resolve(script),
-        ],
-        { cwd: resolve(root, '..'), maxBuffer: 16 * 1024 * 1024 },
-      )
-      await page.evaluate((stats) => studio.prepareFinale(stats), JSON.parse(stdout))
+  let loaded = false
+  for (const { index, part, start, end, count, num, at } of jobs) {
+    if (index && !loaded) {
+      await page.evaluate(async () => {
+        // Large time series go straight to Chromium, without serialising
+        // millions of sample values through the automation protocol.
+        const response = await fetch('/stats')
+        if (!response.ok) throw Error(await response.text())
+        await studio.prepareFinale(await response.json())
+      })
+      loaded = true
     }
     if (index) await page.evaluate((i) => studio.chapter(i), index - 1)
-    const num = String(index + 1).padStart(3, '0'),
-      title = index ? part.title : mapTitle,
-      count = Math.round(part.seconds * fps),
+    const title = index ? part.title : mapTitle,
       mark = Date.now()
     if (mode === 'audit') {
       const events = await page.evaluate((count) => studio.audit(count), count)
-      await writeFile(resolve(out, `${num}.json`), JSON.stringify({ fps, events }, null, 2) + '\n')
+      await writeFile(resolve(out, `${num}.json`), JSON.stringify({ fps, frames: count, events }, null, 2) + '\n')
       for (const event of events)
-        if (event.frames < fps * 2)
-          console.warn(`${num} ${event.key} visible for only ${event.frames} frames`)
+        if ((event.resultFrames ?? event.frames) < fps * 2)
+          console.warn(
+            `${num} ${event.key} ${event.resultFrames != null ? 'result' : 'caption'} visible for only ${event.resultFrames ?? event.frames} frames`,
+          )
+    } else if (mode === 'stills') {
+      const f = Math.min(count - 1, Math.round(at * fps)) / (count - 1)
+      const image = await page.evaluate((f) => studio.preview(f), f)
+      await writeFile(resolve(out, `${num}.jpg`), Buffer.from(image.split(',')[1], 'base64'))
     } else if (mode === 'preview' || mode === 'proof') {
       for (const f of fractions) {
         const image = await page.evaluate((f) => studio.preview(f), f)
@@ -280,13 +354,13 @@ try {
       try {
         // Chromium accounts raw frame Blobs outside the JS heap. Release them
         // before their combined size reaches the browser's storage quota.
-        const step = uhd ? 40 : count
-        for (let from = 0; from < count; from += step) {
+        const step = uhd ? 40 : raw ? 160 : count
+        for (let from = start; from < end; from += step) {
           await page.evaluate(
             (args) => studio.record(...args),
-            [count, fps, from, Math.min(count, from + step)],
+            [count, fps, from, Math.min(end, from + step), raw],
           )
-          if (uhd) await page.requestGC()
+          if (raw) await page.requestGC()
         }
       } finally {
         sink.end()
@@ -299,7 +373,9 @@ try {
       num,
       title,
       `${((Date.now() - mark) / 1000).toFixed(1)} s`,
-      mode === 'render' || mode === 'finale' ? `${Math.round((count * 1000) / (Date.now() - mark))} fps` : '',
+      mode === 'render' || mode === 'finale' || mode === 'clips'
+        ? `${Math.round(((end - start) * 1000) / (Date.now() - mark))} fps`
+        : '',
     )
   }
 } finally {

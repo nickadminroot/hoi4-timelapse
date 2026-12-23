@@ -39,6 +39,7 @@ const groups: Dict<Dict<string>> = {
     line_battalions: msg.lineBattalions,
     mobile_battalions: msg.metricsMobileBattalions,
     supply_demand: msg.supplyUse,
+    supply_ratio: msg.supplyStatus,
   },
   [msg.damageOver7Days]: {
     org_damage: msg.landOrganizationDamage,
@@ -259,6 +260,7 @@ export const byLand = bySide.filter((k) => !['planes', 'wings', 'length'].includ
 function groundFields(s: Series) {
   const keys = s.groundKeys || []
   return [
+    ...(s.supply ? ['supply_ratio'] : []),
     ...keys.filter((k) => k !== 'hardness_sum'),
     ...(keys.includes('hardness_sum') ? ['hardness'] : []),
     ...(keys.includes('mobile_battalions') ? ['mobile_share'] : []),
@@ -279,7 +281,7 @@ export const metrics = (r: Replay, scope: Subject) =>
 const percent = (k: string) =>
   ledgerKey(k)
     ? ledgerUnit(k) === '%'
-    : ['stability', 'war_support', 'fill', 'hardness', 'mobile_share'].includes(k)
+    : ['stability', 'war_support', 'fill', 'hardness', 'mobile_share', 'supply_ratio'].includes(k)
 export const places = (k: string) =>
   ledgerKey(k)
     ? Number(percent(k))
@@ -311,6 +313,7 @@ export function unit(k: string) {
 export const display = (k: string, x: number | null) =>
   fmt(x, places(k)) + (x != null && percent(k) ? '%' : '')
 const definitions: Dict<string> = {
+  supply_ratio: msg.supplySource,
   organisation: msg.organizationSource,
   strength: msg.strengthSource,
   unit_fuel: msg.fuelSource,
@@ -325,6 +328,7 @@ const definitions: Dict<string> = {
   front_battles: msg.battleCountSource,
   air_power: msg.airPowerSource,
   planes_lost: msg.aircraftLossesSource,
+  est_naval_ic: msg.navalOutputSource,
 }
 export function origin(k: string, scope: Subject) {
   if (k.startsWith('capacity_')) return msg.capacitySource

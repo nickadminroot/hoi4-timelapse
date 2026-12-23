@@ -1,0 +1,269 @@
+import gzip
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from replay.movie_economy import prepare
+
+
+class EconomyTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        schema = Path(__file__).parents[2] / "parser/schema.sql"
+        self.db.executescript(schema.read_text())
+        self.db.executescript("""
+            INSERT INTO frames(frame,hours,run) VALUES
+                (1,90,1),(2,100,1),(3,112,1),(4,112,1),(5,136,1),(6,208,1),
+                (7,120,2),(8,144,2);
+            INSERT INTO metrics(frame,scope,code,civ_ic,repair_ic,active_mil,
+                    offsite_civ,offsite_mil,offsite_dock,trade_in,license_in,trade_out)
+              SELECT frame,'country',tag,0,0,99,2,3,1,4,2,5 FROM frames CROSS JOIN
+                (SELECT 'AAA' tag UNION ALL SELECT 'BBB' UNION ALL SELECT 'CCC');
+            INSERT INTO nations(frame,tag,fuel,max_fuel,fuel_gain_24h,fuel_consumed_24h)
+              SELECT frame,code,0,150,0,0 FROM metrics;
+        """)
+        self.plan = {
+            "actors": ["AAA", "BBB", "CCC"],
+            "spans": {
+                "AAA": [[1, 3, "F:A"], [4, 5, "F:B"], [6, 8, "F:A"]],
+                "BBB": [[1, 8, "F:A"]],
+                "CCC": [[1, 8, "F:B"]],
+            },
+        }
+        self.film = {"playerCountries": ["AAA"]}
+
+    def write(self, name, obj):
+        (self.root / name).write_bytes(gzip.compress(json.dumps(obj).encode()))
+
+    def economy(self, first=2, last=6):
+        data = {"sides": {"other": "keep"}}
+        self.db.execute("PRAGMA query_only=ON")
+        try:
+            prepare(self.db, data, first, last, self.root, self.plan, self.film)
+        finally:
+            self.db.execute("PRAGMA query_only=OFF")
+        self.assertEqual(data["sides"], {"other": "keep"})
+        return json.loads(json.dumps(data["economy"], allow_nan=False))
+
+    def test_snapshots_follow_switches_but_gross_output_stays_with_first_side(self):
+        self.db.executemany(
+            """UPDATE metrics SET civ_ic=?,repair_ic=?
+            WHERE frame=? AND code='AAA' """,
+            [(15, 3, 2), (999, 0, 3), (5, 1, 4), (25, 5, 5), (700, 0, 6)],
+        )
+        # The saved access estimates are independent of the game version and
+        # available even in archives before the industry accounts were added.
+        self.db.execute("PRAGMA user_version=6")
+        self.write(
+            "series.gz",
+            {
+                "fields": [
+                    "capacity_mil",
+                    "active_mil",
+                    "capacity_dock",
+                    "capacity_civ",
+                ],
+                "values": {
+                    "AAA": [
+                        [999, 1, 0, 0],
+                        [20, 0, 4, 16],
+                        [21, 0, 0, 18],
+                        [22, 0, 0, 17],
+                        [23, 0, 1, 30],
+                        [5, 0, 1, 2],
+                    ],
+                    "BBB": [[8, 0, 7, 6]] * 6,
+                    "CCC": [[1, 0, 0, 1]] * 6,
+                },
+            },
+        )
+        x = self.economy()
+        self.assertEqual((x["first"], x["hours"]), (2, [100, 112, 112, 136, 208]))
+        a, b = x["sides"].values()
+        self.assertEqual(a["mil"], [28, 29, 8, 8, 13])
+        self.assertEqual(a["civ"], [22, 24, 6, 6, 8])
+        self.assertEqual(b["dock"], [0, 0, 0, 1, 0])
+        self.assertEqual(a["totals"]["mil"], 46)
+        self.assertEqual(a["countries"]["AAA"]["mil"], [20, 21, None, None, 5])
+        self.assertEqual(a["built"], [0, 6, 6, 6, 6])
+        self.assertEqual(a["repaired"], [0, 1.5, 1.5, 1.5, 1.5])
+        self.assertEqual(b["buildRate"], [0, 0, 4, 20, 0])
+        self.assertEqual(b["built"], [0, 0, 0, 4, 64])
+        self.assertEqual(b["totals"]["built"], 64)
+        self.assertEqual(b["totals"]["repaired"], 16)
+        self.assertEqual(b["countries"]["AAA"]["built"][-1], 64)
+        self.assertEqual(b["leaders"]["construction"], ["AAA"])
+        self.assertEqual(b["leaders"]["industry"], ["CCC"])
+        self.assertEqual(a["leaders"]["industry"], ["BBB", "AAA"])
+
+    def test_fuel_is_a_rolling_observation_at_interval_end(self):
+        self.db.executemany(
+            """UPDATE nations SET fuel_gain_24h=?,fuel_consumed_24h=?,fuel=?
+            WHERE frame=? AND tag='AAA' """,
+            [
+                (100, 60, 100, 2),
+                (20, 8, 0, 3),
+                (50, 10, 0, 4),
+                (30, 12, 5, 5),
+                (90, 40, 20, 6),
+            ],
+        )
+        a, b = self.economy()["sides"].values()
+        self.assertEqual(a["totals"]["gain"], 10)  # half a day, then a duplicate
+        self.assertEqual(a["totals"]["use"], 4)
+        self.assertEqual(b["fuel"], [0, 0, 0, 5, 0])
+        self.assertEqual(b["gain"], [0, 0, 50, 30, 0])
+        # The last three-day interval has two unobserved days, followed by
+        # the 24 hours measured on save 6. Credit all three days to B.
+        self.assertEqual(b["totals"]["gain"], 30 + 2 * 60 + 90)
+        self.assertEqual(b["totals"]["use"], 12 + 2 * 26 + 40)
+        self.assertEqual(b["leaders"]["fuel"], ["AAA"])
+
+    def test_departure_leaves_a_metrics_row_but_no_final_fuel_snapshot(self):
+        self.db.executescript("""
+            UPDATE nations SET fuel_gain_24h=35 WHERE frame=5 AND tag='AAA';
+            DELETE FROM nations WHERE frame=6 AND tag='AAA';
+        """)
+        # A gap after a camp switch is not a disappearance.
+        self.assertIsNone(self.economy()["sides"]["F:B"]["totals"]["gain"])
+        self.plan["spans"]["AAA"].pop()
+        b = self.economy()["sides"]["F:B"]
+        self.assertEqual(b["totals"]["gain"], 35 + 3 * 35)
+        self.assertIsNone(b["countries"]["AAA"]["gain"][-1])
+
+    def test_real_allocations_energy_rounding_and_duplicate_shortages(self):
+        self.write("labels.gz", {"terms": {"ore": "Руда"}})
+        self.write("labels-en.gz", {"terms": {"ore": "Ore"}})
+        self.db.executescript("""
+            INSERT INTO production(frame,tag,kind,line,active,requested,speed) VALUES
+               (2,'AAA','M',1,9,20,3),(2,'AAA','N',1,3,10,0),(2,'BBB','M',2,5,10,3),
+               (5,'AAA','M',1,10,20,0),(5,'CCC','M',3,2,2,2);
+            INSERT INTO line_resources VALUES
+               (2,'AAA','M',1,'ore',4,6),(2,'AAA','M',1,'steel',4,2),
+               (2,'AAA','N',1,'steel',0,3),(2,'BBB','M',2,'steel',18,0),
+               (5,'AAA','M',1,'steel',2,9),(5,'CCC','M',3,'ore',3,0);
+            INSERT INTO national_resources(frame,tag,resource,production,energy_amount,
+                  energy_need,available,balance,projects) VALUES
+               (2,'AAA','steel',9,0,0,4,-5,0),(2,'BBB','steel',18,0,0,300,282,0),
+               (2,'AAA','coal',4,2.5,0.75,2.5,-1.5,0),
+               (2,'BBB','coal',7,6.25,0,13,6,0),
+               (2,'AAA','oil',0,0,0,5,-5,10),
+               (5,'CCC','ore',8,3.75,0.5,8,-3,3);
+        """)
+        x = self.economy()
+        self.assertEqual(
+            x["resources"]["ore"], {"ru": "Руда", "en": "Ore", "energy": True}
+        )
+        self.assertEqual(x["resources"]["steel"]["ru"], "Сталь")
+        self.assertNotIn("oil", x["resources"])
+        a, b = x["sides"].values()
+        self.assertEqual(
+            a["resources"]["steel"]["totals"],
+            {"demand": 13.5, "supplied": 11, "missing": 2.5, "mil": 4.5, "dock": 1.5},
+        )
+        self.assertEqual(a["resources"]["ore"]["mil"][0], 9)
+        self.assertEqual(a["shortMil"][0], 9)  # same factories, two shortages
+        self.assertEqual(a["shortDock"][0], 3)  # same line ID in a different kind
+        self.assertEqual(a["totals"]["shortMil"], 4.5)
+        self.assertEqual(a["resources"]["coal"]["demand"][0], 9.5)
+        self.assertEqual(a["resources"]["coal"]["missing"][0], 0.75)
+        self.assertIsNone(a["resources"]["coal"]["totals"]["mil"])
+        self.assertEqual(b["resources"]["ore"]["demand"][3], 7.25)
+        self.assertEqual(b["resources"]["steel"]["totals"]["missing"], 27)
+        self.assertEqual(b["totals"]["shortMil"], 30)
+        self.assertEqual(b["leaders"]["shortages"], ["AAA"])
+
+    def test_partial_sources_do_not_turn_unknown_into_zero(self):
+        self.write(
+            "series.gz",
+            {
+                "fields": ["capacity_civ", "capacity_mil", "capacity_dock"],
+                "values": {"AAA": [[1, 2, 3]] * 6, "BBB": [[1, None, 2]] * 6},
+            },
+        )
+        self.db.executescript("""
+            UPDATE nations SET fuel_gain_24h=NULL WHERE tag='BBB' AND frame=3;
+            DELETE FROM nations WHERE tag='CCC' AND frame=5;
+            UPDATE metrics SET repair_ic=NULL WHERE code='AAA' AND frame=4;
+            INSERT INTO national_resources(frame,tag,resource,production,energy_amount,energy_need)
+               VALUES(2,'AAA','tungsten',7,0,0);
+        """)
+        a, b = self.economy()["sides"].values()
+        self.assertEqual(a["civ"][0], 2)
+        self.assertIsNone(a["mil"][0])
+        self.assertIsNone(a["totals"]["mil"])
+        self.assertIsNone(a["totals"]["gain"])
+        self.assertEqual(a["totals"]["use"], 0)
+        self.assertIsNone(b["totals"]["gain"])
+        self.assertIsNone(b["fuel"][3])
+        self.assertIsNone(a["totals"]["shortMil"])
+        self.assertIsNone(a["resources"]["tungsten"]["totals"]["supplied"])
+        self.assertEqual(b["built"], [0, 0, 0, None, None])
+        self.assertIsNone(b["totals"]["repaired"])
+        self.assertEqual(b["buildRate"][-1], 0)
+
+    def test_missing_fuel_block_and_unknown_inputs_on_another_war(self):
+        self.plan["spans"]["BBB"] = [[2, 3, "F:A"]]
+        self.db.executescript("""
+            UPDATE nations SET fuel=0,max_fuel=0,fuel_gain_24h=NULL,fuel_consumed_24h=NULL
+                WHERE tag='BBB' AND frame=3;
+            INSERT INTO line_resources VALUES (4,'BBB','M',1,'other_war',19,13);
+            INSERT INTO national_resources(frame,tag,resource,production,energy_amount,energy_need)
+                VALUES (5,'BBB','power',7,6,1);
+        """)
+        x = self.economy()
+        self.assertEqual(x["resources"], {})
+        a = x["sides"]["F:A"]
+        self.assertEqual(a["fuel"][0], 0)
+        self.assertIsNone(a["fuel"][1])
+        self.assertIsNone(a["maxFuel"][1])
+        self.assertEqual(a["built"][-1], 0)
+
+    def test_unavailable_legacy_fields(self):
+        self.db.executescript("""
+            PRAGMA user_version=6;
+            DROP TABLE line_resources;
+            DROP TABLE national_resources;
+            ALTER TABLE nations DROP COLUMN fuel_gain_24h;
+            ALTER TABLE nations DROP COLUMN fuel_consumed_24h;
+            ALTER TABLE metrics RENAME COLUMN repair_ic TO unused_repair;
+        """)
+        a = self.economy()["sides"]["F:A"]
+        self.assertIsNone(a["civ"][0])
+        self.assertIsNone(a["totals"]["shortDock"])
+        self.assertIsNone(a["gain"][0])
+        self.assertEqual(a["maxFuel"][0], 300)
+        self.assertEqual(a["resources"], {})
+        self.assertIsNone(a["totals"]["built"])
+        self.assertIsNone(a["totals"]["repaired"])
+
+    def test_import_without_series_uses_saved_capacity_rules(self):
+        self.write(
+            "rules.gz",
+            {
+                "industry": {
+                    "local_factories": {},
+                    "cic_to_overlord_factor": {},
+                    "mic_to_overlord_factor": {},
+                    "dockyard_to_overlord_factor": {},
+                }
+            },
+        )
+        a = self.economy()["sides"]["F:A"]
+        # Offsite + incoming trade + licences for two countries, before spending.
+        self.assertEqual([a[k][0] for k in ("civ", "mil", "dock")], [16, 6, 2])
+
+    def test_reject_rewinds_and_hours_without_duration(self):
+        for bounds in [(6, 7), (2, 8), (3, 4), (0, 2), (4, 4)]:
+            with self.subTest(bounds=bounds), self.assertRaises(ValueError):
+                self.economy(*bounds)
+        self.assertEqual(self.economy(7, 8)["hours"], [120, 144])
+        self.db.execute("UPDATE frames SET hours=100 WHERE frame=5")
+        with self.assertRaises(ValueError):
+            self.economy()

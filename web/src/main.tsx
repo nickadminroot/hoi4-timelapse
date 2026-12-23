@@ -263,11 +263,14 @@ function App() {
         }
         show(c.title + msg.loadingCampaign)
         const mode = id === c.id ? urlParams().get('camps') : null
-        const repo = await Replay.load(mode ? { ...c, camps: mode === 'off' ? '' : mode } : c, a.signal)
+        const repo = await Replay.load(mode ? { ...c, camps: mode === 'off' ? '' : mode } : c, a.signal, true)
         if (live) {
           const resume = history.state?.resume
           if (!history.state?.draft) history.replaceState(null, '')
           p = new Player(repo)
+          void repo.loadSupply(a.signal).then(() => {
+            if (live) p?.emit()
+          })
           if (resume === 'library' || resume === 'settings') p.popup(resume)
           if (repo.labels.fallback) p.message(msg.savedLanguage)
           set(p)

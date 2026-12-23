@@ -1,5 +1,5 @@
 import { msg } from './i18n'
-import type { Series } from './data'
+import { fmt, type Series } from './data'
 import { counterSign } from './frontStats'
 import { display, frontFields, label, metric } from './metrics'
 import type { Sign } from './symbols'
@@ -21,6 +21,12 @@ export function restoreDisplay(s: Series, saved?: (Partial<FrontDisplay> & { ver
   const previous = ['field_artillery', 'tanks', 'planes', weekPeople, 'week_ground_ic', 'week_air_ic']
   if ((saved?.version ?? 0) < 3 && Array.isArray(saved?.rows) && saved.rows.join() === previous.join())
     return frontDisplay(s, { ...saved, rows: undefined })
+  if (
+    (saved?.version ?? 0) < 4 &&
+    Array.isArray(saved?.rows) &&
+    saved.rows.join() === ['field_artillery', 'tanks', 'planes', ...weeklyRows].join()
+  )
+    return frontDisplay(s, { ...saved, rows: undefined })
   return frontDisplay(s, saved)
 }
 
@@ -31,7 +37,7 @@ export function frontDisplay(s: Series, saved?: Partial<FrontDisplay> | null): F
     saved?.primary && saved.primary !== 'length' && fields.includes(saved.primary)
       ? saved.primary
       : 'soldiers'
-  const stock = ['field_artillery', 'tanks', 'planes']
+  const stock = ['field_artillery', 'tanks', 'planes', 'supply_ratio']
   const rows = Array.isArray(saved?.rows) ? saved.rows : [...stock, ...weeklyRows]
   const choices = chartOptions(fields)
   const prior = saved?.chart
@@ -70,7 +76,8 @@ const titles: Record<string, string> = {
   mobile_battalions: msg.mobileBattalions,
   unit_fuel: msg.fuelStock,
   fuel_demand: msg.fuelDay,
-  supply_demand: msg.supply,
+  supply_demand: msg.supplyUse,
+  supply_ratio: msg.supply,
   air_power: msg.frontDisplayAirSuperiority,
   planes_lost: msg.regionalAircraftLost,
   week_aircraft: msg.aircraftLost7D,
@@ -110,6 +117,7 @@ const icons: Record<string, Sign> = {
   unit_fuel: 'fuel',
   fuel_demand: 'fuel',
   supply_demand: 'crate',
+  supply_ratio: 'crate',
   soft_attack: 'rifle',
   hard_attack: 'tank',
   suppression: 'shield',
@@ -143,11 +151,16 @@ export const calculated = (k: string) =>
     'estimated_losses',
   ].includes(k)
 export function frontNumber(k: string, value: number | null, hasEstimate = false) {
+  if (k === 'supply_ratio') return supplyText(value)
   const approx =
     ledgerKey(k) ||
     calculated(k) ||
     (hasEstimate && (k === 'front_losses' || k === 'loss_per_battle' || k === weekPeople))
   return (approx && value ? '≈' : '') + display(k, value)
+}
+export function supplyText(value: number | null) {
+  if (value == null) return '—'
+  return value >= 100 ? '100%' : '≥' + fmt(Math.floor(value * 10) / 10, 1) + '%'
 }
 // Only the colour split is inverted. Values and trend lines always represent own losses.
 export function advantage(k: string, a: number | null, b: number | null) {

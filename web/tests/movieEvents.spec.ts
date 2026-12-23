@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Replay, Moment, Occurrence } from '../src/data'
 import { episodeBadge } from '../src/eventBadge'
 import { episodeKey, stage } from '../src/episodes'
-import { incidents, incidentBadge } from '../movie/events'
+import { freeCaption, incidents, incidentBadge, withPockets } from '../movie/events'
 
 const battle = (province: number) =>
   ({
@@ -109,4 +109,49 @@ test('the film pin remains fixed after the division centre moves and through the
     },
   } as Occurrence
   for (const i of [1, 2, 3, 2, 1]) expect(incidentBadge(repo, moment(i), e, spec)?.id).toBe(14)
+})
+
+test('a pocket correction keeps the naval journal intact and honours the last known flag', () => {
+  const e = {
+    frame: 2,
+    province: 14,
+    a: 'A',
+    members: ['A', 'B'],
+    episode: {
+      type: 'pocket',
+      end: 2,
+      reason: 'destroyed',
+      lost: 1,
+      out: 1,
+      roster: [
+        { id: 1, first: 1, until: 2, status: 'out', tag: 'A' },
+        { id: 2, first: 1, until: 2, status: 'lost', tag: 'B' },
+      ],
+      samples: [{ frame: 2, province: 14, ring: false, count: 0, people: 0 }],
+    },
+  } as Occurrence
+  const old = { ...e, members: ['A'] }
+  const before = [a, old, b]
+  expect(withPockets(before, [e])).toEqual([a, b, e])
+  expect(before[1].members).toEqual(['A'])
+  expect(() => withPockets(before, [e, e])).toThrow(/supplement/)
+  expect(() => withPockets(before, [b])).toThrow(/supplement/)
+  const result = incidentBadge(repo, moment(1), e, { key: episodeKey(e) })!
+  expect(result.badge.title).toBe('Вероятное отсечение')
+  expect(result.badge.rows[0][0]).toEqual({ flags: ['B'] })
+})
+
+test('a crowded caption searches the edges of occupied positions before giving up', () => {
+  const point = { x: 150, y: 140 },
+    bounds = { w: 300, h: 290 }
+  const box = freeCaption(
+    point,
+    { w: 150, h: 55 },
+    bounds,
+    [{ ...point, w: 260, h: 74 }],
+    (b) => Math.abs(b.y - point.y) > 65 && b.y > 0 && b.y < bounds.h,
+  )
+  expect(box?.x).toBe(150)
+  expect(Math.abs(box!.y - point.y)).toBeGreaterThan(65)
+  expect(freeCaption(point, bounds, bounds, [], () => false)).toBeUndefined()
 })

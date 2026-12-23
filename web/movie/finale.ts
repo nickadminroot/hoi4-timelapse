@@ -1,9 +1,13 @@
 // All motion is a function of chapter time. Seeking a proof frame and encoding
 // the same frame in sequence must produce the same page, including the grain.
+import { PageArt, type Section, ink, muted, hair, mix, enter, ease, repoName, tr } from './pageArt'
+import { designSection } from './designPage'
+import { economySection } from './economyPage'
+import { navalSection, shipyards } from './navalPage'
 import { camps } from '../src/camps'
-import { clamp, fmt, lerp, type Dict, type Replay } from '../src/data'
+import { fmt, lerp, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
-import { comparisons, H, smooth, W, type Plan } from './scene'
+import { comparisons, H, W, type Plan } from './scene'
 import { face, sans } from './sidebar'
 import { frontHistories, historyAt, secondsPerFront, type History } from './frontHistory'
 import { honoursPages, drawHonours, type HonourPage } from './honours'
@@ -32,9 +36,6 @@ import {
 export type { Totals } from './finaleData'
 
 const text = msg.finale,
-  ink = '#162630',
-  muted = '#4d6068',
-  hair = '#2d435539',
   mono = '"IBM Plex Mono",monospace'
 const tau = 2 * Math.PI,
   cx = 467,
@@ -42,19 +43,8 @@ const tau = 2 * Math.PI,
   margin = 108,
   right = W - margin,
   list = 891
-const ease = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 4
-const enter = (time: number, at: number, length: number) => smooth((time - at) / length)
 const share = (value: number) => (value > 0 && value < 0.001 ? `<${fmt(0.1, 1)}%` : fmt(value * 100, 1) + '%')
 const fixed = (value: number) => fmt(value, value > 0 && value < 100 ? 2 : 0)
-const mix = (a: string, b: string, t: number) =>
-  '#' +
-  [1, 3, 5]
-    .map((i) =>
-      Math.round(lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), t))
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')
 const contrast = (color: string, threshold = 158) =>
   [1, 3, 5].reduce((v, i, j) => v + parseInt(color.slice(i, i + 2), 16) * [0.26, 0.64, 0.1][j], 0) > threshold
     ? ink
@@ -77,12 +67,7 @@ const pigments = [
   '#65754e',
   '#b69876',
 ]
-type Item = Slice & {
-  color: string
-  name: string
-  image?: HTMLImageElement
-  producers?: Band[]
-}
+type Item = Slice & { color: string; name: string; image?: HTMLImageElement; producers?: Band[] }
 type Spread = {
   title: string
   rows: Item[]
@@ -93,10 +78,10 @@ type Spread = {
 const subtypeColor = (base: string, i: number) =>
   i ? pigments[(i - 1 + (base === '#327e80' ? 1 : 0)) % pigments.length] : base
 type Page = { time: number; spread: Spread }
-const repoName = (repo: Replay, code: string, original?: string) =>
-  repo.labels.countries[code] || (original ? repo.name(original) : code)
 const titles = {
   production: msg.movieProduction,
+  navalProduction: tr('Верфи · IC', 'Shipyards · IC'),
+  navalLoss: tr('Потери флота · IC', 'Ships lost · IC'),
   casualties: msg.dashboardCasualties,
   equipment: msg.movieGroundLoss,
   aircraft: msg.aircraftLost,
@@ -104,6 +89,11 @@ const titles = {
 // Every family has a fixed tint, even when an earlier band has zero mass.
 // Never replace a camp's hue with a category colour during the transition.
 const tint: Dict<number> = {
+  capitalShip: 0,
+  cruiser: 0.2,
+  escort: 0.37,
+  submarine: 0.52,
+  convoy: 0.67,
   general: 0,
   air: 0.36,
   tanks: 0.68,
@@ -121,6 +111,11 @@ const tint: Dict<number> = {
 }
 const keyNames: Dict<string> = {
   ...groups,
+  capitalShip: tr('Крупные корабли', 'Capital ships'),
+  cruiser: tr('Крейсеры', 'Cruisers'),
+  escort: tr('Эсминцы', 'Destroyers'),
+  submarine: tr('Подлодки', 'Submarines'),
+  convoy: tr('Конвои', 'Convoys'),
   infantry: msg.lossesInfantryWeapons,
   guns: msg.companiesGuns,
   support: msg.supportEquipment,
@@ -133,74 +128,10 @@ const keyNames: Dict<string> = {
   misc_air: msg.other,
   rest: text.otherCountries,
 }
-const reading = ({ value, lower }: { value: number | null; lower: boolean }, progress: number) =>
-  value == null ? '—' : (lower ? '≥ ' : '') + fmt(value * progress)
-const symbol: Dict<Path2D> = {}
-// Centred inks on a 100 × 60 grid, reused in the chart and its key.
-const shapes: Dict<string> = {
-  general:
-    'M4 38 L20 29 L51 24 L55 26 L63 22 L85 19 L85 15 L88 15 L89 18 L99 17 L99 21 L58 29 L55 32 L59 40 L49 42 L44 34 L30 36 L22 38 L9 49 L5 49 Z M27 34 Q34 50 40 33 L37 34 Q33 42 30 34 Z',
-  air: 'M49 1 Q52 -2 55 8 L56 19 L93 32 L93 36 L55 32 L53 49 L64 54 L64 57 L50 55 L36 57 L36 54 L47 49 L45 32 L7 36 L7 32 L44 19 L45 8 Q46 3 49 1Z',
-  tanks:
-    'M6 33 L11 26 L25 26 L30 16 L39 16 L39 12 L50 12 L51 16 L57 16 L62 21 L94 21 L94 24 L62 25 L62 28 L70 28 L81 35 L81 38 L5 38Z M10 40 H78 L72 50 L65 52 H20 L13 49Z',
-  guns: 'M5 50L33 35L35 23L43 18L48 21L83 3L88 10L62 24Q57 20 49 21Q34 22 32 42L9 56Z M66 40A15 15 0 1 1 36 40A15 15 0 1 1 66 40Z M58 40A7 7 0 1 0 44 40A7 7 0 1 0 58 40Z',
-  support: 'M16 16H37V6H63V16H84V28H16Z M43 12V16H57V12Z M16 32H30V53H16Z M35 32H65V53H35Z M70 32H84V53H70Z',
-  transport:
-    'M5 9H57V38H5Z M61 16H78L92 33V46H84A10 10 0 0 0 64 46H37A10 10 0 0 0 17 46H5V41H61Z M67 22V32H84L76 22Z M35 47A8 8 0 1 1 19 47A8 8 0 1 1 35 47Z M82 47A8 8 0 1 1 66 47A8 8 0 1 1 82 47Z',
-  fighter:
-    'M50 1Q56 3 56 15L87 31V37L55 30L53 47L64 54V58L50 56L36 58V54L47 47L45 30L13 37V31L44 15Q44 4 50 1Z',
-  cas: 'M45 6Q50 0 55 6L57 19L71 17L73 10H78L79 16L92 14L93 22L78 27L76 35H72L71 28L55 31L54 46L69 49V55L50 54L31 55V49L46 46L45 31L29 28L28 35H24L22 27L7 22L8 14L21 16L22 10H27L29 17L43 19Z',
-  bomber:
-    'M43 17L46 5Q50 -1 54 5L57 17L62 17L64 9H70L71 18L78 19L80 12H85L87 20L98 23V29L86 29L84 36H80L78 29H70L68 36H64L62 29H56L54 47L72 48V55H54L50 59L46 55H28V48L46 47L44 29H38L36 36H32L30 29H22L20 36H16L14 29L2 29V23L13 20L15 12H20L22 19L29 18L30 9H36L38 17Z',
-  anti_air: 'M12 49H30L40 34H48L61 11L66 14L55 34H59L76 4L81 7L63 39L79 49H90V55H12Z M36 18H45V31H36Z',
-  anti_tank:
-    'M4 50L35 32V13H46V21L96 15V20L46 27V34H56L63 39L34 40L7 56Z M64 42A13 13 0 1 1 38 42A13 13 0 0 1 64 42M57 42A6 6 0 1 0 45 42A6 6 0 1 0 57 42',
-  train:
-    'M4 7H39V12H35V22H49V17H58V22H70L66 8H83L79 22H85V38H90L97 49H85L80 38H6V13H4Z M13 14V25H26V14Z M31 47a9 9 0 1 1-18 0a9 9 0 1 1 18 0M56 47a9 9 0 1 1-18 0a9 9 0 1 1 18 0M80 47a9 9 0 1 1-18 0a9 9 0 1 1 18 0',
-  mechanized:
-    'M4 13H55L61 21H78L93 34V44H86A11 11 0 0 0 64 44H59V35H6Z M64 25V33H84L76 25Z M10 38H55V47L48 53H17L10 47Z M83 46a8 8 0 1 1-16 0a8 8 0 1 1 16 0',
-  armored:
-    'M5 36L13 24H31L36 14H53L58 19H78V22H58V25H68L91 33V42H5Z M30 48a8 8 0 1 1-16 0a8 8 0 1 1 16 0M54 48a8 8 0 1 1-16 0a8 8 0 1 1 16 0M81 48a8 8 0 1 1-16 0a8 8 0 1 1 16 0',
-  helicopter:
-    'M28 5H94V8H63V15H73L91 30Q96 41 83 43H51L40 33L9 27L3 13H10L15 21L43 24L50 15H59V8H28Z M70 20V31H85L74 20Z M51 45H56V50H77V45H82V50H89L93 47L95 50L90 54H43V50H51Z',
-  light: 'M13 32L21 26H31V16H49L56 21H84V24H56V28H64L75 36H13Z M14 39H75L66 50H23Z',
-  heavy:
-    'M3 29H18L24 12H30V8H44V12H56L63 17H95V23H63V29H74L84 36H3Z M4 39H83L72 53H14Z M15 43L19 48H67L71 43Z',
-  flame:
-    'M6 28H23L29 15H52L58 20H72V25H57V28H65L74 36H6Z M9 39H73L64 50H18Z M74 23Q78 9 97 7L90 15L100 17Q98 36 74 23Z',
-  destroyer: 'M4 35L13 23H29L36 11H55L64 22L99 20V24L65 27L80 35Z M6 39H79L69 51H15Z',
-  spg: 'M6 16H43L52 30H72L80 36H6Z M9 39H80L69 51H17Z M47 18L85 2L89 8L51 24Z',
-  aa: 'M7 29H24V19H48L56 29H68L78 37H7Z M10 40H78L69 51H19Z M49 18L72 2L75 6L52 22Z M55 23L83 6L86 10L58 27Z',
-  heavy_fighter:
-    'M46 6Q50 0 54 6L57 18L66 21L67 10H73L75 24L95 31V37L73 32L72 39H67L66 31L55 29L54 47L69 52V56L50 54L31 56V52L46 47L45 29L34 31L33 39H28L27 32L5 37V31L25 24L27 10H33L34 21L43 18Z',
-  tac_bomber:
-    'M45 7Q50 -2 55 7L57 19L68 17L69 10H75L77 17L97 17V26L76 29L74 37H69L68 30L56 32L54 46L69 48V55H31V48L46 46L44 32L32 30L31 37H26L24 29L3 26V17L23 17L25 10H31L32 17L43 19Z',
-  nav_bomber:
-    'M44 10L46 4H54L56 10V18L88 20L95 25L88 30H56L54 47L68 51V56L50 54L32 56V51L46 47L44 30H12L5 25L12 20L44 18Z M25 32H32V43L28 48L25 43Z M68 32H75V43L72 48L68 43Z',
-  transport_plane:
-    'M43 9Q50 -5 57 9L58 20H68V13H76V20H94V30H76V36H68V30H58L54 46H70V54H30V46H46L42 30H32V36H24V30H6V20H24V13H32V20H42Z',
-  other: 'M18 23H32V37H18Z M43 23H57V37H43Z M68 23H82V37H68Z',
-}
-const aliases: Dict<string> = {
-  infantry: 'general',
-  artillery: 'guns',
-  motorized: 'transport',
-  armor: 'tanks',
-  medium: 'tanks',
-  super_heavy: 'heavy',
-  modern: 'tanks',
-  amphibious: 'light',
-  strat_bomber: 'bomber',
-  small: 'fighter',
-  medium_air: 'tac_bomber',
-  large: 'bomber',
-  misc_air: 'other',
-  rest: 'other',
-}
-function icon(key: string) {
-  const id = aliases[key] ?? key
-  return (symbol[id] ??= new Path2D(shapes[id] ?? shapes.other))
-}
+const reading = (
+  { value, lower, estimated }: { value: number | null; lower: boolean; estimated?: boolean },
+  progress: number,
+) => (value == null ? '—' : (lower ? '≥ ' : estimated && value ? '≈ ' : '') + fmt(value * progress))
 function background(w: number, h: number) {
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -222,54 +153,45 @@ function background(w: number, h: number) {
   c.putImageData(data, 0, 0)
   return canvas
 }
-export class Finale {
+export class Finale extends PageArt {
+  private section?: Section
   private readonly paper: HTMLCanvasElement
   private pages: Page[] = []
   private members: ReturnType<typeof register> = []
   private histories: History[] = []
   private honours: HonourPage[] = []
   private get duration() {
+    if (this.section) return this.section.seconds
     if (this.honours.length) return this.honours.length * 10
     if (this.histories.length) return secondsPerFront * this.histories.length
     return this.focus
-      ? 56 + Math.ceil(this.members.length / 22) * 7
+      ? 56 + (this.stats.naval ? 10 : 0) + Math.ceil(this.members.length / 22) * 7
       : this.annualCharts.length * 14 + (this.frontRows.length ? 9 : 0)
   }
   private readonly countries = new Map<string, string>()
   private index = 0
   private focus?: Side
-  private readonly accent: Record<Side, string>
-  private readonly names: Record<Side, string>
   private readonly ticks: string[]
   private readonly columns: number[][]
   private frontRows: Pair[] = []
   private annualCharts: Comparison[] = []
   constructor(
-    private c: CanvasRenderingContext2D,
-    private repo: Replay,
+    c: CanvasRenderingContext2D,
+    repo: Replay,
     private plan: Plan,
-    private stats: Totals,
-    private images: Map<string, HTMLImageElement>,
+    stats: Totals,
+    images: Map<string, HTMLImageElement>,
     private map: ImageBitmap,
     paint: (code: string) => string,
   ) {
+    super(c, repo, stats, images, plan.scene, paint)
     const { scene } = plan
     this.paper = background(c.canvas.width, c.canvas.height)
-    this.accent = { 'F:A': mix(paint('F:A'), ink, 0.22), 'F:B': mix(paint('F:B'), ink, 0.35) }
-    this.names = {
-      'F:A': scene.legend['F:A'] || repo.name('F:A'),
-      'F:B': scene.legend['F:B'] || repo.name('F:B'),
-    }
     const { frames } = repo.meta
     this.ticks = outputYears(stats, frames[scene.from - 1].date, frames[scene.to - 1].date)
     this.columns = stats.years.map((y) =>
       camps.map((k) => Object.values(stats.sides[k].output).reduce((n, a) => n + (a[y] ?? 0), 0)),
     )
-  }
-  private flag(code: string, k: Side) {
-    const info = this.stats.sides[k].flags[code] ??
-      this.stats.sides[k === 'F:A' ? 'F:B' : 'F:A'].flags[code] ?? ['', '', '']
-    return this.images.get(this.repo.nationalFlag(code, ...info) ?? '')
   }
   chapter(index: number) {
     const part = this.plan.finale![index],
@@ -280,8 +202,21 @@ export class Finale {
     this.frontRows = []
     this.histories = []
     this.honours = []
+    this.section = undefined
     if (!side) {
       const metric = part.compare
+      if (metric === 'industry' || metric === 'construction' || metric === 'fuel' || metric === 'resources') {
+        this.section = economySection(this, metric)
+        return
+      }
+      if (metric === 'designs') {
+        this.section = designSection(this, part.series)
+        return
+      }
+      if (metric === 'naval') {
+        this.section = navalSection(this)
+        return
+      }
       if (metric === 'honours') {
         const h = this.stats.honours
         if (!h) throw Error('Missing combat statistics')
@@ -325,23 +260,14 @@ export class Finale {
       if (k === 'rest') return { ...row, name: text.otherCountries, color: '#acb5b6' }
       if (!colors.has(k))
         colors.set(k, colors.size === 0 ? this.accent[side] : pigments[(colors.size - 1) % pigments.length])
-      return {
-        ...row,
-        name: this.countries.get(k)!,
-        color: colors.get(k)!,
-        image: this.flag(k, side),
-      }
+      return { ...row, name: this.countries.get(k)!, color: colors.get(k)!, image: this.flag(k, side) }
     }
     const add = (time: number, spread: Spread) => this.pages.push({ time, spread })
     const output = rank(grouped(data.output, data.visible), 14).map(country),
       unit = 'IC'
     add(0, { rows: output, unit, kind: 'countries', title: text.byCountry })
     add(7.6, { rows: output, unit, kind: 'years', title: text.byYear })
-    const groupColor: Dict<string> = {
-      general: this.accent[side],
-      air: '#327e80',
-      tanks: '#b26c43',
-    }
+    const groupColor: Dict<string> = { general: this.accent[side], air: '#327e80', tanks: '#b26c43' }
     const equipment = rank(data.equipment).map((row) => ({
       ...row,
       name: groups[row.key],
@@ -373,59 +299,6 @@ export class Finale {
       kind: 'lost',
       title: text.lost,
     })
-  }
-  private layer(alpha: number, dx: number, dy: number, draw: () => void) {
-    if (alpha <= 0) return
-    const c = this.c
-    c.save()
-    c.globalAlpha *= alpha
-    c.translate(dx, dy)
-    draw()
-    c.restore()
-  }
-  private label(
-    label: string,
-    x: number,
-    y: number,
-    size: number,
-    weight = 620,
-    align: CanvasTextAlign = 'left',
-    color = ink,
-    max = W,
-    family = sans,
-    space = 0,
-  ) {
-    const c = this.c
-    c.font = `${weight} ${size}px ${family}`
-    c.fillStyle = color
-    c.textAlign = align
-    c.textBaseline = 'middle'
-    c.letterSpacing = `${space}px`
-    c.fillText(label, x, y, max)
-  }
-  private small(
-    label: string,
-    x: number,
-    y: number,
-    align: CanvasTextAlign = 'left',
-    color = muted,
-    max = W,
-  ) {
-    this.label(label.toUpperCase(), x, y, 22, 700, align, color, max, sans, 2)
-  }
-  private line(x: number, y: number, x2: number, y2: number, color = hair, width = 1) {
-    const c = this.c
-    c.strokeStyle = color
-    c.lineWidth = width
-    c.beginPath()
-    c.moveTo(x, y)
-    c.lineTo(x2, y2)
-    c.stroke()
-  }
-  private bar(x: number, y: number, w: number, h: number, color: string) {
-    const c = this.c
-    c.fillStyle = color
-    c.fillRect(x, y, w, h)
   }
   private page(time: number, tone: string) {
     const c = this.c
@@ -512,35 +385,14 @@ export class Finale {
       }
     })
   }
-  private flagMark(image: HTMLImageElement, x: number, y: number, width: number) {
-    const c = this.c,
-      h = width * 0.634
-    this.bar(x - 1, y - h / 2 - 1, width + 2, h + 2, '#16253233')
-    c.drawImage(image, x, y - h / 2, width, h)
-  }
-  private glyph(key: string, x: number, y: number, size: number, color: string) {
-    const c = this.c
-    c.save()
-    c.translate(x - size / 2, y - 0.3 * size)
-    c.scale(size / 100, size / 100)
-    c.fillStyle = color
-    c.fill(icon(key), 'evenodd')
-    c.restore()
-  }
   private yearColor(i: number) {
     return mix('#c4d2ce', '#203a4b', (i + 0.12) / this.stats.years.length)
   }
   private outer(page: Spread, row: Item, a: number, b: number, p: number, year: number, zoom = 0) {
     const annual = page.kind === 'years',
       parts = annual
-        ? this.stats.years.map((y, i) => ({
-            value: row.parts[y] ?? 0,
-            color: this.yearColor(i),
-          }))
-        : subtypes(row).map((r, i) => ({
-            value: r.value,
-            color: subtypeColor(row.color, i),
-          }))
+        ? this.stats.years.map((y, i) => ({ value: row.parts[y] ?? 0, color: this.yearColor(i) }))
+        : subtypes(row).map((r, i) => ({ value: r.value, color: subtypeColor(row.color, i) }))
     let from = a
     for (const [i, part] of parts.entries()) {
       const to = from + ((b - a) * part.value) / row.value,
@@ -767,7 +619,11 @@ export class Finale {
   }
   private report(t: number) {
     if (t >= 56) {
-      this.roll(t - 56)
+      const elapsed = t - 56
+      if (this.stats.naval && elapsed < 10) {
+        const q = enter(elapsed, 0, 0.6) * enter(10 - elapsed, 0, 0.55)
+        this.layer(q, 0, 14 * (1 - q), () => shipyards(this, this.focus!, elapsed))
+      } else this.roll(elapsed - (this.stats.naval ? 10 : 0))
       return
     }
     this.dial(t, enter(t, 0, 1.1) * enter(56 - t, 0, 0.55))
@@ -861,17 +717,6 @@ export class Finale {
         })
       }
     })
-  }
-  private comparisonTitle(k: Side, x: number, y: number, align: 'left' | 'right', value?: string) {
-    const swatch = this.accent[k],
-      d = align === 'left' ? 1 : -1
-    this.bar(x, y - 11, d * 53, 21, swatch)
-    const nameWidth = value == null ? 690 : 390
-    this.label(this.names[k], x + 70 * d, y, 35, 800, align, swatch, nameWidth, face)
-    if (value != null) {
-      const width = Math.min(nameWidth, this.c.measureText(this.names[k]).width)
-      this.label(value, x + (107 + width) * d, y, 36, 680, align, ink, 345)
-    }
   }
   private shade(side: Side, amount: number) {
     return mix(this.accent[side], '#f3f5ef', amount)
@@ -1088,7 +933,8 @@ export class Finale {
     const hue = this.focus ? this.accent[this.focus] : paper
     this.page(t, mix(paper, hue, enter(t, 0, 1.2) * enter(this.duration - t, 0, 1.2)))
     this.layer(fade, 0, 0, () => {
-      if (this.honours.length) {
+      if (this.section) this.section.draw(t)
+      else if (this.honours.length) {
         const page = this.honours[Math.floor(t / 10)],
           u = t % 10
         const show = enter(u, 0, 0.52) * (page === this.honours.at(-1) ? 1 : enter(10 - u, 0, 0.48))

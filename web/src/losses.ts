@@ -15,14 +15,27 @@ export type LossData = {
   regions: boolean
 }
 
+type NavalInventory = [fleet: number, unpriced: number, convoy: number, unpricedConvoy: number]
+export type NavalLedger = {
+  ships: boolean
+  convoys: boolean
+  lost: boolean
+  convoyLost: boolean
+  starts: number[]
+  assets: [frame: number, tag: string, faction: string, ...stock: NavalInventory][]
+  countries: LossData['countries']
+}
+
 export const mainCurves = [
   'est_mil_ic',
   'soldiers',
   'owned_ground_ic',
   'owned_aircraft',
+  'owned_naval_ic',
   'observed_casualties',
   'loss_ground_ic',
   'loss_aircraft',
+  'loss_naval_ic',
 ]
 
 const ground = {
@@ -59,15 +72,39 @@ const industry = {
   balance: msg.outputMinusLosses,
   share: msg.lossesOutput,
 }
-const coverage = { unpriced_ground: msg.unpricedEquipment, unpriced_air: msg.unpricedAircraft }
+const sea = { naval: msg.fleetLost, convoy: msg.convoysLost }
+const coverage = {
+  unpriced_ground: msg.unpricedEquipment,
+  unpriced_air: msg.unpricedAircraft,
+  unpriced_naval: msg.unpricedShipsLost,
+  unpriced_convoy: msg.unpricedConvoysLost,
+}
 const holdings: Dict<string> = {
   owned_ground_ic: msg.groundEquipmentTotal,
   owned_air_ic: msg.aircraftTotal,
   owned_aircraft: msg.aircraftCount,
   assets_unpriced: msg.unpricedInStockQueueAndUnits,
 }
-export const assetKey = (k: string) => Object.hasOwn(holdings, k)
-const components: Dict<string> = { ...ground, ...air, ...combined, ...industry, ...coverage }
+const navalHoldings: Dict<string> = {
+  owned_naval_ic: msg.fleetTotal,
+  owned_convoy_ic: msg.convoyTotal,
+  owned_unpriced_naval: msg.unpricedShips,
+  owned_unpriced_convoy: msg.unpricedConvoys,
+}
+export const assetKey = (k: string) => Object.hasOwn(holdings, k) || Object.hasOwn(navalHoldings, k)
+export function navalCoverage(key: string) {
+  if (key === 'owned_naval_ic') return 'owned_unpriced_naval'
+  if (key === 'owned_convoy_ic') return 'owned_unpriced_convoy'
+  if (/^(loss|week)_(naval|convoy)_ic$/.test(key)) return key.replace('_', '_unpriced_')
+}
+const components: Dict<string> = {
+  ...ground,
+  ...air,
+  ...sea,
+  ...combined,
+  ...industry,
+  ...coverage,
+}
 const weekly = (key: string) => key.startsWith('week_')
 const component = (key: string) => key.slice(5).replace(/_ic$/, '')
 const aircraftLoss = (key: string) => key === 'loss_aircraft' || key === 'week_aircraft'
@@ -110,8 +147,8 @@ export function ledgerMetric(key: string) {
     }
   if (assetKey(key))
     return {
-      group: key === 'assets_unpriced' ? costGroups[3] : costGroups[4],
-      name: holdings[key] + ' · ' + ledgerUnit(key),
+      group: key.includes('unpriced') ? costGroups[3] : costGroups[4],
+      name: (holdings[key] || navalHoldings[key]) + ' · ' + ledgerUnit(key),
     }
   const k = component(key),
     week = weekly(key)
@@ -122,6 +159,7 @@ export function ledgerMetric(key: string) {
 export function ledgerSource(key: string, front: boolean) {
   if (key === 'owned_aircraft') return msg.aircraftCountSource
   if (key === 'assets_unpriced') return msg.unpricedHint
+  if (key in navalHoldings) return key.includes('convoy') ? msg.convoyCostHint : msg.fleetCostHint
   if (assetKey(key)) {
     const source = key === 'owned_ground_ic' ? msg.groundCostHint : msg.airCostHint
     return source + msg.priceSource
@@ -133,6 +171,8 @@ export function ledgerSource(key: string, front: boolean) {
       ? msg.sinceTheFrontFormed
       : msg.sinceTheBranchBegan
   if (aircraftLoss(key)) return period + msg.aircraftLostSource + (front ? msg.sharedAirLosses : '')
+  if (k === 'naval' || k === 'unpriced_naval') return period + msg.fleetLostSource
+  if (k === 'convoy' || k === 'unpriced_convoy') return period + msg.convoyLostSource
   if (k in coverage) return period + msg.lostItemsWithNoAvailablePrice
   if (k in industry) return period + msg.outputLossesHint
   let text = period + msg.estimatedReplacementCostInIc
@@ -172,10 +212,10 @@ function amount(v: Amounts, k: string): number {
 const week = 7 * 24
 // A cumulative observation is stamped at the save that reveals it. The
 // left endpoint is excluded, including all saves sharing that timestamp.
-function lookback(frames: Stamp[]) {
+function lookback(frames: Stamp[], starts?: Set<number>) {
   let start = 0
   return frames.map((f, i) => {
-    if (!i || frames[i - 1].run !== f.run) start = i
+    if (!i || frames[i - 1].run !== f.run || starts?.has(f.frame)) start = i
     while (start < i && frames[start].hours <= f.hours - week) start++
     return start
   })
@@ -193,9 +233,25 @@ function reading(key: string, total: Amounts, prior: Amounts) {
   if (k === 'balance') return change('output') - change('total')
   if (k === 'share') return change('output') > 0 ? (100 * change('total')) / change('output') : null
   const n = change(k)
-  if (!n && ((k === 'ground' && change('unpriced_ground')) || (k === 'air' && change('unpriced_air'))))
-    return null
+  if (!n && change('unpriced_' + k)) return null
   return Math.abs(n) < 1e-6 ? 0 : n
+}
+
+// Inventory follows its current owner, never the previous save. Each source
+// has four numeric columns and can be available independently of the other.
+function inventory(stockRows: LossData['assets'] | NavalLedger['assets'], plan?: CampPlan) {
+  const assets = new Map<string, Map<number, number[]>>()
+  for (const [frame, tag, faction, ...stock] of stockRows || []) {
+    const side = plan ? campAt(plan, tag, frame) : faction
+    for (const code of side && side !== tag ? [tag, side] : [tag]) {
+      let rows = assets.get(code)
+      if (!rows) assets.set(code, (rows = new Map()))
+      const row = rows.get(frame)
+      if (row) for (let j = 0; j < stock.length; j++) row[j] += stock[j]
+      else rows.set(frame, code === tag ? stock : [...stock])
+    }
+  }
+  return assets
 }
 
 // Materialize only the selected national columns. A long campaign may have
@@ -203,7 +259,9 @@ function reading(key: string, total: Amounts, prior: Amounts) {
 export class CountryLosses {
   keys: string[]
   readonly missingQueue: boolean
-  private assets = new Map<string, Map<number, Inventory>>()
+  private assets: ReturnType<typeof inventory>
+  private navalAssets: ReturnType<typeof inventory>
+  private starts: Set<number>
   private days = new Map<string, Map<number, Amounts>>()
   private cache = new Map<string, (number | null)[]>()
   private start: number[]
@@ -212,33 +270,34 @@ export class CountryLosses {
     private series: Series,
     data: LossData | undefined,
     plan?: CampPlan,
+    navy?: NavalLedger,
   ) {
     this.missingQueue = !!data?.assets && !data.queue
-    this.start = lookback(meta.frames)
+    this.starts = new Set(navy?.starts)
+    this.start = lookback(meta.frames, this.starts)
     this.keys = ledgerFields(data, false)
     if (data?.assets && data.stores)
       this.keys.push(...Object.keys(holdings).filter((k) => k !== 'owned_aircraft' || data.aircraft))
     if (series.fields.includes('observed_casualties')) this.keys.unshift(weekPeople)
-    // Inventories follow their current owner. Unlike debits, they are never
-    // carried over from one save to another, even if the previous value was high.
-    for (const [frame, tag, faction, ...stock] of data?.assets || []) {
-      const side = plan ? campAt(plan, tag, frame) : faction
-      for (const code of side && side !== tag ? [tag, side] : [tag]) {
-        let rows = this.assets.get(code)
-        if (!rows) this.assets.set(code, (rows = new Map()))
-        const row = rows.get(frame)
-        if (row) for (let j = 0; j < stock.length; j++) row[j] += stock[j]
-        else rows.set(frame, code === tag ? stock : [...stock])
-      }
-    }
-    for (const [frame, tag, faction, amounts] of data?.countries || []) {
-      const side = plan ? campAt(plan, tag, frame) : faction
-      for (const code of side && side !== tag ? [tag, side] : [tag]) {
-        let rows = this.days.get(code)
-        if (!rows) this.days.set(code, (rows = new Map()))
-        const row = rows.get(frame)
-        if (row) add(row, amounts)
-        else rows.set(frame, { ...amounts })
+    if (navy?.ships) this.keys.push('owned_naval_ic', 'owned_unpriced_naval')
+    if (navy?.convoys) this.keys.push('owned_convoy_ic', 'owned_unpriced_convoy')
+    for (const key of ['naval', 'convoy'])
+      if (key === 'naval' ? navy?.lost : navy?.convoyLost)
+        for (const period of ['loss_', 'week_'])
+          this.keys.push(period + key + '_ic', period + 'unpriced_' + key + '_ic')
+    this.assets = inventory(data?.assets, plan)
+    this.navalAssets = inventory(navy?.assets, plan)
+    for (const source of [data, navy]) {
+      for (const [frame, tag, faction, amounts] of source?.countries || []) {
+        let side = plan ? campAt(plan, tag, frame) : faction
+        if (!side && plan && source === navy && !this.starts.has(frame)) side = campAt(plan, tag, frame - 1)
+        for (const code of side && side !== tag ? [tag, side] : [tag]) {
+          let rows = this.days.get(code)
+          if (!rows) this.days.set(code, (rows = new Map()))
+          const row = rows.get(frame)
+          if (row) add(row, amounts)
+          else rows.set(frame, { ...amounts })
+        }
       }
     }
   }
@@ -255,6 +314,17 @@ export class CountryLosses {
     const rows = this.series.values[code],
       days = this.days.get(code)
     if (!rows || !this.keys.includes(key)) return []
+    if (key in navalHoldings) {
+      const assets = this.navalAssets.get(code)
+      const slot = key.includes('convoy') ? 2 : 0
+      return this.meta.frames.map((f, i) => {
+        if (!rows[i]) return null
+        const row = assets?.get(f.frame)
+        if (!row) return 0
+        if (key.includes('unpriced')) return row[slot + 1]
+        return !row[slot] && row[slot + 1] ? null : row[slot]
+      })
+    }
     if (assetKey(key)) {
       const assets = this.assets.get(code)
       const slot =
@@ -264,10 +334,14 @@ export class CountryLosses {
     const people = this.series.fields.indexOf('observed_casualties'),
       output = this.series.fields.indexOf('est_mil_ic')
     const totals: Amounts[] = []
-    let total: Amounts = {}
+    let total: Amounts = {},
+      first = 0
     return this.meta.frames.map((f, i) => {
-      const fresh = !i || this.meta.frames[i - 1].run !== f.run
-      if (fresh) total = {}
+      const fresh = !i || this.meta.frames[i - 1].run !== f.run || this.starts.has(f.frame)
+      if (fresh) {
+        total = {}
+        first = i
+      }
       const delta = days?.get(f.frame)
       if (delta) {
         total = { ...total }
@@ -279,7 +353,7 @@ export class CountryLosses {
       totals.push(total)
       if (!row) return null
       const j = this.start[i] - 1
-      const prior = j >= 0 && this.meta.frames[j].run === f.run ? totals[j] : {}
+      const prior = j >= first ? totals[j] : {}
       if (key === weekPeople)
         return row[people] == null ? null : Math.max(0, total.people - (prior.people || 0))
       if (component(key) in industry && row[output] == null) return null

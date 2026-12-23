@@ -310,3 +310,36 @@ test('PvP cuts exclude bot days from the table, peaks, totals, weekly metrics, f
   expect(() => frontHistories(data, scene, [[2, 'Bot']], undefined, periods)).toThrow(/front/)
   expect(() => fronts(data, scene as Scene, [[2, 'Bot']], periods)).toThrow(/front/)
 })
+
+test('supply follows divisions and holds the final cross-section through the pause', () => {
+  const stock = (supply_need: number, supply_met: number) =>
+    side(0, { divisions: 1, supply_need, supply_met })
+  const full = stock(1, 1),
+    short = stock(3, 0)
+  const r = repo({
+    1: track(
+      line(1, full, short),
+      [2, 10, { 'F:A': short, 'F:B': full }],
+      line(3, stock(999, 999), stock(999, 0)),
+      line(4, full, short),
+      line(5, full, short),
+    ),
+  })
+  const periods = {
+    1: [
+      { from: 1, to: 2, players: [] },
+      { from: 4, to: 5, players: [] },
+    ],
+  }
+  const rows = frontHistories(r, scene, [[1, 'S']], undefined, periods)
+  expect(rows[0].samples.map((s) => s.n)).toEqual([1, 2, 4, 5])
+  const moving = frontHistories(r, { from: 1, to: 2 }, [[1, 'S']])
+  for (const v of historyAt(moving, (finish + 0.85) / 2).values.supply_ratio) expect(v.value).toBeCloseTo(25)
+  expect(historyAt(rows, finish).values.supply_ratio.map((v) => v.value)).toEqual([100, 0])
+  expect(historyAt(rows, 11).values.supply_ratio.map((v) => v.value)).toEqual([100, 0])
+  expect(rows[0].maxima.supply_ratio).toBe(100)
+  expect(fronts(r, scene as Scene, [[1, 'S']], periods)[0]).not.toHaveProperty('supply')
+  short.supply_gap = 1
+  const gaps = frontHistories(r, scene, [[1, 'S']], undefined, periods)
+  expect(historyAt(gaps, 11).values.supply_ratio.map((v) => v.value)).toEqual([100, null])
+})

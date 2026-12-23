@@ -1,7 +1,15 @@
+import { addSupply, mixSupply, supplyKey, supplyRatio, type SupplyData } from './supply'
 import { diagnostic } from './i18n/diagnostics'
 import { msg, language, locale } from './i18n'
 import { campAt, groupFrame, groupReplay, type CampPlan } from './camps'
-import { addFrontLosses, CountryLosses, ledgerKey, weekPeople, type LossData } from './losses'
+import {
+  addFrontLosses,
+  CountryLosses,
+  ledgerKey,
+  weekPeople,
+  type LossData,
+  type NavalLedger,
+} from './losses'
 
 // Units and times always come from one published, immutable campaign.
 // IDs on the wire and in links start at 1, offsets in series start at 0.
@@ -174,6 +182,7 @@ export type Series = {
   airKeys?: string[]
   frontKeys?: string[]
   postings: Posting[]
+  supply?: number[][]
   fields: string[]
   values: Dict<((number | null)[] | null)[]>
   fronts: Dict<Track>
@@ -504,6 +513,7 @@ function tally(n: Counts, v: Posting, keys: string[]) {
   equipment(n, v[12], keys)
 }
 export function readCount(n: Counts, k: string, fields: Series): number | null {
+  if (k === supplyKey) return supplyRatio(n)
   if (k === 'fill') return n.required ? (100 * n.soldiers) / n.required : null
   if (k === 'hardness' || k === 'mobile_share') {
     const value = k === 'hardness' ? n.hardness_sum : n.mobile_battalions
@@ -568,6 +578,12 @@ export class Snapshot {
       }
       return u
     })
+    // Match the historical posting index after the same radius and camp mapping.
+    if (repo.series.supply?.length) {
+      for (const f of this.data.fronts)
+        for (const code of [f.a, f.b]) repo.copySupply(f.totals[code], this.i, code, f.track)
+      for (const g of this.garrisons.values()) repo.copySupply(g.n, this.i, g.code, 0, g.district)
+    }
   }
   controller: Uint32Array
   owner: Uint32Array
@@ -663,14 +679,21 @@ export class Replay {
       for (const [, , totals] of f.points) {
         for (const side of Object.keys(totals)) totals[side] = groundless(totals[side], this.series)
       }
-    for (const v of this.series.postings) {
+    this.applyPostings(km, false)
+  }
+  private applyPostings(km: number, supplyOnly: boolean) {
+    for (const [j, v] of this.series.postings.entries()) {
+      const run = this.series.supply?.[j]
       const [from, to, , side, district, track, distance] = v
       const points = distance <= km && track ? this.#tracks.get(track) : null
       if (points) {
         for (let i = from; i < to; i++) {
           const totals = points.get(i)?.[2]
           const t = totals?.[side] ?? (this.plan && totals?.[campAt(this.plan, side, i + 1) ?? side])
-          if (t) tally(t, v, this.series.groundKeys || [])
+          if (t) {
+            if (!supplyOnly) tally(t, v, this.series.groundKeys || [])
+            addSupply(t, run, i - from)
+          }
         }
       } else {
         for (let i = from; i < to; i++) {
@@ -686,11 +709,23 @@ export class Replay {
             n = { ...empty }
             g.set(i, n)
           }
-          tally(n, v, this.series.groundKeys || [])
+          if (!supplyOnly) tally(n, v, this.series.groundKeys || [])
+          addSupply(n, run, i - from)
         }
       }
     }
-    for (const s of this.#cache.values()) s.regroup(this)
+    for (const s of this.#cache.values()) {
+      if (supplyOnly) s.radius = -1
+      s.regroup(this)
+    }
+  }
+  copySupply(target: Counts, i: number, code: string, track: number, district = 0) {
+    const n = track
+      ? this.#tracks.get(track)?.get(i)?.[2][code]
+      : this.#groups.get(garrisonKey(code, district))?.get(i)
+    if (n && n.divisions === target.divisions) {
+      for (const k of ['supply_need', 'supply_met', 'supply_gap']) if (n[k] != null) target[k] = n[k]
+    } else if (target.divisions) target.supply_gap = 1
   }
   garrison(code: string, district: number, k: string, i: number) {
     return readCount(this.#groups.get(garrisonKey(code, district))?.get(i) || empty, k, this.series)
@@ -708,10 +743,11 @@ export class Replay {
     readonly plan?: CampPlan,
     costs?: LossData,
     readonly frontLines: FrontLines = {},
+    navy?: NavalLedger,
   ) {
     addFrontLosses(meta, series, costs)
     if (plan) groupReplay(meta, series, plan, this.name(plan.anchor))
-    this.losses = new CountryLosses(meta, series, costs, plan)
+    this.losses = new CountryLosses(meta, series, costs, plan, navy)
     this.clock = runTime(meta.frames)
     this.duration = this.clock.at(-1)!
     for (const tag of meta.tags) this.index[tag] = this.codes.push(tag) - 1
@@ -737,7 +773,20 @@ export class Replay {
     this.setRadius(clamp(Math.round(Number(urlParams().get('km') ?? 1000)) || 1000, 1, 50000))
     this.#cache.set(initial.frame - 1, new Snapshot(initial, this))
   }
-  static async load(c: Campaign, signal: AbortSignal) {
+  async loadSupply(signal: AbortSignal) {
+    const data = await request<SupplyData>(api(this.c, 'supply?v=1'), signal).catch(() => undefined)
+    if (
+      this.series.supply?.length ||
+      !data?.runs?.length ||
+      data.runs.length !== this.series.postings.length ||
+      signal.aborted
+    )
+      return
+    this.series.supply = data.runs
+    // A late response must never retally the divisions or the loss ledger.
+    this.applyPostings(this.radius, true)
+  }
+  static async load(c: Campaign, signal: AbortSignal, deferSupply = false) {
     const get = <T>(k: string) => request<T>(api(c, k), signal)
     const raw = async () => {
       const res = await fetch(api(c, 'raster'), { signal })
@@ -768,8 +817,16 @@ export class Replay {
           signal.throwIfAborted()
           return undefined
         }),
+        get<NavalLedger>('naval?v=1').catch(() => {
+          signal.throwIfAborted()
+          return undefined
+        }),
       ])),
     )
+    // Interactive playback can start while an old recording is being indexed.
+    // Film exports wait so a given frame always shows the same values.
+    replay.series.supply = []
+    if (!deferSupply) await replay.loadSupply(signal)
     await replay.fetchWindow(frameAt(c) - 1)
     return replay
   }
@@ -891,6 +948,12 @@ export class Replay {
     return readCount(totals, k, this.series)
   }
   value(m: Moment, code: string, k: string, track?: number) {
+    if (track && k === supplyKey && m.t) {
+      if (m.left.stamp.run !== m.right.stamp.run) return this.atIndex(code, k, m.left.i, track)
+      const side = (i: number) =>
+        this.#tracks.get(track)?.get(i)?.[2][this.frontActor(track, code, i)] ?? empty
+      return mixSupply(side(m.left.i), side(m.right.i), m.t)
+    }
     const a = this.atIndex(code, k, m.left.i, track)
     return m.t ? blend(a, this.atIndex(code, k, m.right.i, track), m.t) : a
   }

@@ -1,5 +1,14 @@
 import { test, expect } from '@playwright/test'
-import { addFrontLosses, CountryLosses, triple, weekPeople, type LossData } from '../src/losses'
+import {
+  addFrontLosses,
+  CountryLosses,
+  mainCurves,
+  navalCoverage,
+  triple,
+  weekPeople,
+  type LossData,
+  type NavalLedger,
+} from '../src/losses'
 import type { Counts, Meta, Series } from '../src/data'
 import { frontDisplay, restoreDisplay, advantage, inverse } from '../src/frontDisplay'
 import { metric, unit } from '../src/metrics'
@@ -189,4 +198,81 @@ test('inventories are snapshots, leave the old camp immediately and never inflat
   for (const key of ['owned_aircraft', 'loss_aircraft', 'week_aircraft']) expect(unit(key)).toBe('шт.')
   expect(unit('owned_air_ic')).toBe('IC')
   expect(inverse('owned_ground_ic')).toBe(false)
+})
+
+test('fleet IC follows owners but sinking debits stay with the original faction and camp', () => {
+  const { series, ledger } = recording()
+  const plan: CampPlan = {
+    actors: ['A', 'B'],
+    anchor: 'A',
+    conflicts: [],
+    spans: {
+      A: [
+        [1, 3, 'F:A'],
+        [4, 8, 'F:B'],
+      ],
+      B: [[1, 8, 'F:A']],
+    },
+  }
+  const navy: NavalLedger = {
+    ships: true,
+    convoys: true,
+    lost: true,
+    convoyLost: true,
+    starts: [1, 7],
+    assets: [
+      [2, 'A', 'F:C', 300, 0, 70, 0],
+      [2, 'B', 'F:C', 20, 1, 0, 0],
+      [3, 'A', 'F:C', 0, 1, 0, 2],
+      [4, 'A', 'F:B', 500, 0, 35, 0],
+    ],
+    countries: [
+      [2, 'A', 'F:C', { naval: 110, convoy: 35 }],
+      [3, 'A', 'F:C', { unpriced_naval: 2 }],
+      [4, 'A', 'F:B', { naval: 30 }],
+      [7, 'A', 'F:B', { unpriced_naval: 1 }],
+    ],
+  }
+  expect(mainCurves).toEqual([
+    'est_mil_ic',
+    'soldiers',
+    'owned_ground_ic',
+    'owned_aircraft',
+    'owned_naval_ic',
+    'observed_casualties',
+    'loss_ground_ic',
+    'loss_aircraft',
+    'loss_naval_ic',
+  ])
+  const world = new CountryLosses(meta, series, ledger, plan, navy)
+  expect(world.value('F:A', 'owned_naval_ic', 1)).toBe(320)
+  expect(world.value('F:A', navalCoverage('owned_naval_ic')!, 1)).toBe(1)
+  expect(world.value('F:A', 'owned_naval_ic', 2)).toBeNull()
+  expect(world.value('F:A', 'owned_convoy_ic', 2)).toBeNull()
+  expect(world.value('F:A', 'owned_naval_ic', 3)).toBe(0)
+  expect(world.value('F:B', 'owned_naval_ic', 3)).toBe(500)
+  expect(world.value('F:B', 'owned_convoy_ic', 3)).toBe(35)
+  expect(world.value('F:A', 'loss_naval_ic', 5)).toBe(110)
+  expect(world.value('F:A', 'loss_convoy_ic', 5)).toBe(35)
+  expect(world.value('F:A', navalCoverage('loss_naval_ic')!, 5)).toBe(2)
+  expect(world.value('F:B', 'loss_naval_ic', 5)).toBe(30)
+  expect(world.value('A', 'loss_naval_ic', 5)).toBe(140)
+  expect(world.value('A', 'week_naval_ic', 4)).toBe(140)
+  expect(world.value('A', 'week_naval_ic', 5)).toBe(30)
+  expect(world.value('A', 'week_convoy_ic', 5)).toBe(0)
+  expect(world.value('A', 'loss_naval_ic', 7)).toBeNull()
+  expect(world.value('A', 'loss_total_ic', 5)).toBe(25)
+  const factions = new CountryLosses(meta, series, undefined, undefined, navy)
+  expect(factions.value('F:C', 'loss_naval_ic', 5)).toBe(110)
+  expect(factions.value('F:C', 'owned_naval_ic', 1)).toBe(320)
+  expect(factions.value('F:B', 'loss_naval_ic', 5)).toBe(30)
+  expect(factions.keys).not.toContain('loss_ground_ic')
+  expect(new CountryLosses(meta, series, ledger).keys).not.toContain('owned_naval_ic')
+  expect(unit('week_naval_ic')).toBe('IC')
+  expect(unit('owned_unpriced_convoy')).toBe('шт.')
+  expect(unit('loss_unpriced_naval_ic')).toBe('шт.')
+  expect(inverse('owned_naval_ic')).toBe(false)
+  expect(inverse('loss_naval_ic')).toBe(true)
+  addFrontLosses(meta, series, ledger)
+  expect(series.frontKeys).not.toContain('loss_naval_ic')
 })

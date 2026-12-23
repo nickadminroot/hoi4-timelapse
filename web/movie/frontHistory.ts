@@ -1,4 +1,5 @@
 import { blend, clamp, lerp, locate, type Counts, type Front, type Replay, type Track } from '../src/data'
+import { mixSupply, supplyKey, supplyRatio } from '../src/supply'
 import { campAt } from '../src/camps'
 import { defaultCurves as metrics, weeklyRows, weekPeople } from '../src/losses'
 import { wrap } from '../src/contours'
@@ -18,6 +19,7 @@ type Sample = {
   period?: PlayerPeriod
   values: Pairs
   codes: string[]
+  supply: Counts[]
   losses: Reading[][]
   battles: number | null
 }
@@ -92,7 +94,7 @@ function history(
     playHours: number[] = [],
     samples: Sample[] = [],
     peakMen = [0, 0],
-    maxima: Record<string, number> = {}
+    maxima: Record<string, number> = { [supplyKey]: 100 }
   let previous: string[] = [],
     bases: Counts[] = [],
     prior: Counts[] = [],
@@ -158,7 +160,8 @@ function history(
     })
     for (const key of ['soldiers', ...weeklyRows])
       maxima[key] = Math.max(maxima[key] ?? 0, ...values[key].map((v) => v.value ?? 0))
-    samples.push({ n, period, codes, values, losses, battles })
+    values[supplyKey] = sides.map((side) => ({ value: supplyRatio(side), sign: '' }))
+    samples.push({ n, period, codes, values, losses, battles, supply: sides })
     const total = (key: string) => values[key].reduce((sum, v) => sum + (v.value ?? 0), 0)
     peak = Math.max(peak, total('soldiers'))
     peakIC = Math.max(peakIC, total('issued_ic'))
@@ -285,6 +288,7 @@ export function historyAt(rows: History[], seconds: number) {
   const values = u
     ? Object.fromEntries(Object.entries(a.values).map(([k, pair]) => [k, tween(pair, b.values[k])]))
     : a.values
+  if (u) values[supplyKey] = a.supply.map((n, j) => ({ value: mixSupply(n, b.supply[j], u), sign: '' }))
   const battles = u ? blend(a.battles, b.battles, u) : a.battles
   const fade =
     smooth(elapsed / 0.55) * (index === rows.length - 1 ? 1 : smooth((secondsPerFront - elapsed) / 0.46))

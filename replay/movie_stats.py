@@ -252,10 +252,31 @@ if __name__ == "__main__":
             from .honours import prepare
 
             film = json.loads(Path(sys.argv[6]).read_text(encoding="utf-8"))
-            prepare(db, data, first, last, Path(sys.argv[5]), path, film)
-            history = any(
-                p.get("compare") == "frontHistory" for p in film.get("finale", [])
-            )
+            root = Path(sys.argv[5])
+            if len(sys.argv) > 7:
+                film["finale"] = [film["finale"][i] for i in json.loads(sys.argv[7])]
+            prepare(db, data, first, last, root, path, film)
+            parts = film.get("finale", [])
+            compare = {p.get("compare") for p in parts if not p.get("side")}
+            history = "frontHistory" in compare
+            if compare & {"industry", "construction", "fuel", "resources"}:
+                from . import movie_economy
+
+                movie_economy.prepare(db, data, first, last, root, plan, film)
+            if "designs" in compare:
+                from . import design_equipment, design_grid, movie_designs
+
+                movie_designs.prepare(db, data, first, last, root, film)
+                divisions = design_grid.enrich(db, data["designs"], root, film)
+                design_equipment.enrich(
+                    db, data["designs"], root, film, divisions=divisions or {}
+                )
+            if compare & {None, "navalProduction", "navalLoss", "naval"} or any(
+                p.get("side") for p in parts
+            ):
+                from . import movie_naval
+
+                movie_naval.prepare(db, data, first, last, root, plan)
         if history:
             from .movie_stock import front_stock
 

@@ -9,6 +9,7 @@ import {
   Replay,
   DEFAULT_OPTIONS,
   clamp,
+  lerp,
   fmt,
   faction,
   locate,
@@ -17,8 +18,8 @@ import {
   type Options,
   type Snapshot,
 } from '../src/data'
-import { incidentBadge } from './events'
-import { eventPulse } from '../src/eventPulse'
+import { incidentBadge, freeCaption, withPockets } from './events'
+import { eventPulse, placeEvent, type Point, type Box } from '../src/eventPulse'
 import { cityBadge, drawBadge, layoutBadge } from '../src/eventBadge'
 import { drawRivers } from '../src/rivers'
 import { frontCenter, visibleSection, Overlay, type Mark } from '../src/overlay'
@@ -37,6 +38,7 @@ import {
   camera,
   column,
   insetHeight,
+  lowerInset,
   insetAt,
   schedule,
   type Schedule,
@@ -59,7 +61,7 @@ const flagAt = (m: Moment) => (tag: string) => flags.get(repo.flag(tag, m.left) 
 let repo: Replay, scene: Scene, timeline: Schedule, sidebar: Sidebar, plan: Plan
 let finale: Finale | undefined
 let output: HTMLCanvasElement
-let main: MapLayer, inset: MapLayer | undefined
+let main: MapLayer, inset: MapLayer | undefined, lower: MapLayer | undefined
 // Keep cameras, collision tests and layout in 1920 × 1080 coordinates. Only
 // the backing stores (including the WebGL viewport) use physical pixels.
 let density = 1
@@ -137,6 +139,7 @@ export async function open(c: Campaign, p: Plan) {
   }
   ink = (k, snap) => swatches[k] ?? pigment(repo, k, snap)
   repo = await Replay.load(c, new AbortController().signal)
+  if (p.pocketEvents?.length) repo.meta.events = withPockets(repo.meta.events, p.pocketEvents)
   timeline = schedule(repo, scene)
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
@@ -180,7 +183,12 @@ export async function open(c: Campaign, p: Plan) {
     ),
   )
   main = new MapLayer(video, W, H)
-  if (timeline.insets.length) inset = new MapLayer(sideCanvas, column.width, insetHeight)
+  inset = timeline.insets.some((c) => c.spec.slot !== 'bottom')
+    ? new MapLayer(sideCanvas, column.width, insetHeight)
+    : undefined
+  lower = timeline.insets.some((c) => c.spec.slot === 'bottom')
+    ? new MapLayer(document.createElement('canvas'), column.width, lowerInset.height)
+    : undefined
   sidebar = new Sidebar(ctx, repo, scene, timeline, ink)
   const gl = main.ground.gl
   console.log(
@@ -263,11 +271,7 @@ async function prepare(s: Scene) {
       if (prior && ids.length)
         for (const id of captures(repo, prior, snap, ids)) {
           if (!taken.has(id)) taken.set(id, [])
-          taken.get(id)!.push({
-            i: n,
-            sec: timeline.second(n + 1),
-            tag: repo.codes[snap.controller[id]],
-          })
+          taken.get(id)!.push({ i: n, sec: timeline.second(n + 1), tag: repo.codes[snap.controller[id]] })
         }
       prior = snap
     }
@@ -427,7 +431,25 @@ function drawStrength(s: Scene, { sides }: Summary, camera: View, m: Moment) {
     ctx.restore()
   }
 }
-function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec: number) {
+function leader(c: CanvasRenderingContext2D, point: Point, box: Box, opacity: number) {
+  const x = clamp(point.x, box.x - box.w / 2, box.x + box.w / 2),
+    y = clamp(point.y, box.y - box.h / 2, box.y + box.h / 2)
+  const d = Math.hypot(x - point.x, y - point.y)
+  if (d < 36) return
+  c.save()
+  c.globalAlpha = opacity * 0.84
+  c.beginPath()
+  c.moveTo(lerp(point.x, x, 18 / d), lerp(point.y, y, 18 / d))
+  c.lineTo(lerp(x, point.x, 3 / d), lerp(y, point.y, 3 / d))
+  c.strokeStyle = '#20232580'
+  c.lineWidth = 3
+  c.stroke()
+  c.strokeStyle = '#fffef8'
+  c.lineWidth = 1.5
+  c.stroke()
+  c.restore()
+}
+function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec: number, paint: boolean) {
   const { ctx } = layer,
     scale = H / 992
   const visible: string[] = []
@@ -449,33 +471,40 @@ function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec:
     const closing = e?.episode?.end ? sec - end : -Infinity
     const opening = !e?.episode?.end || scene.seconds - end < 2.4 ? 2.75 : undefined
     const pulse = eventPulse(sec - start, Math.min(until, scene.seconds) - sec, closing, opening)
-    // A director chooses the province. Only credit a readable caption if the
-    // pin itself also clears the sidebar and the numbers on the front.
-    const clear = !event.marker || layer.fits(dot, 2)
+    const clear = layer.fits(dot, 2)
     active.push({ point, event, pulse, site, badge, clear })
   }
   layer.marks.push(...sites)
-  for (const { point, event, pulse, badge, site, clear } of active) {
+  // Pin every site before fitting any text. The older label keeps its
+  // position when several new pockets open on the same stretch of front.
+  active.sort((a, b) => a.event.start - b.event.start)
+  const fitted = active.map(({ point, event, pulse, badge, site, clear }) => {
     if (event !== latest.get(site)) pulse.ring = 0
-    const label = layoutBadge(
-      ctx,
-      point,
-      badge,
-      pulse,
-      scale,
-      layer.w,
-      (b) => layer.fits(b, 4),
-      sec,
-      event.placement,
-      event.spec.offset,
-    )
-    event.placement = label?.placement
-    if (label) {
-      layer.marks.push(label.box)
-      if (clear && !label.small && pulse.body >= 0.5) visible.push(event.spec.key)
+    const fits = (b: Box) => layer.fits(b, 4)
+    let label,
+      size = scale
+    for (const s of [scale, scale * 0.9, scale * 0.8]) {
+      size = s
+      label = layoutBadge(ctx, point, badge, pulse, s, layer.w, () => true, sec)
+      if (label && !label.small) break
     }
-    drawBadge(ctx, point, badge.icon, pulse, scale, flagAt(m), label)
-  }
+    if (label) {
+      const { w, h } = label.box
+      const near = placeEvent(point, { w, h }, size, layer.w, fits, sec, event.placement, event.spec.offset)
+      const box = near?.box ?? freeCaption(point, { w, h }, layer, layer.marks, fits)
+      if (box) {
+        event.placement = { ...box, x: box.x - point.x, y: box.y - point.y, time: sec }
+        label.box = box
+        layer.marks.push(box)
+        if (clear && !label.small && pulse.body >= 0.5) visible.push(event.spec.key)
+        if (paint) leader(ctx, point, box, pulse.body)
+      } else label = undefined
+    }
+    return { point, icon: badge.icon, pulse, size, label }
+  })
+  if (paint)
+    for (const { point, icon, pulse, size, label } of fitted)
+      drawBadge(ctx, point, icon, pulse, size, flagAt(m), label)
   return visible
 }
 // A local war does not contribute to the two totals. Identify only the
@@ -524,31 +553,36 @@ async function draw(t: number, paint = true) {
   main.begin(m, scene.view, paint)
   const reserved = column.x + column.width + 13
   main.marks.push({ x: reserved / 2, y: H / 2, w: reserved, h: H })
-  const summary = scene.front && frontSummary(repo, m, scene.front)
-  if (summary) drawStrength(scene, summary, scene.view, m)
-  else main.fronts(m, { kind: 'summary' }, options)
-  const visible = drawEvents(main, timeline.events, m, sec)
-  drawCities(main, scene.cities, m, sec)
-  const active = insetAt(timeline, sec)
+  const visible = drawEvents(main, timeline.events, m, sec, paint)
+  const active = insetAt(timeline, sec),
+    secondary = insetAt(timeline, sec, 'bottom')
   if (paint) {
+    const summary = scene.front && frontSummary(repo, m, scene.front)
+    if (summary) drawStrength(scene, summary, scene.view, m)
+    else main.fronts(m, { kind: 'summary' }, options)
+    drawCities(main, scene.cities, m, sec)
     drawIndustry(main, main.ground, m, options)
     localWar(m.left)
-    sidebar.draw(m, sec, active?.opacity ?? 0, summary, trends, regional)
+    sidebar.draw(m, sec, active?.opacity ?? 0, summary, trends, regional, secondary?.opacity)
   }
-  if (active && inset) {
-    const { cut, opacity } = active,
+  for (const [shot, layer, top] of [
+    [active, inset, column.top],
+    [secondary, lower, lowerInset.top],
+  ] as const) {
+    if (!shot || !layer) continue
+    const { cut, opacity } = shot,
       { spec } = cut
-    inset.begin(m, spec.view, paint)
-    inset.fronts(m, { kind: 'summary' }, options)
-    const badges = drawEvents(inset, cut.cues, m, sec)
+    layer.begin(m, spec.view, paint)
+    const badges = drawEvents(layer, cut.cues, m, sec, paint)
     if (opacity >= 0.5) visible.push(...badges)
-    drawCities(inset, spec.cities, m, sec)
     if (paint) {
-      drawIndustry(inset, inset.ground, m, options)
-      inset.compose()
+      layer.fronts(m, { kind: 'summary' }, options)
+      drawCities(layer, spec.cities, m, sec)
+      drawIndustry(layer, layer.ground, m, options)
+      layer.compose()
       ctx.save()
       ctx.globalAlpha = opacity
-      ctx.drawImage(sideCanvas, column.x - 16 * (1 - opacity), column.top, column.width, insetHeight)
+      ctx.drawImage(layer.canvas, column.x - 16 * (1 - opacity), top, column.width, layer.h)
       ctx.restore()
     }
   }
@@ -570,11 +604,18 @@ export async function audit(count: number) {
       else spans.push([j, j + 1])
     }
   }
-  return [...ranges].map(([key, spans]) => ({
-    key,
-    spans,
-    frames: spans.reduce((n, [a, b]) => n + b - a, 0),
-  }))
+  const frames = (spans: number[][]) => spans.reduce((n, [a, b]) => n + b - a, 0)
+  return all.map(({ spec: { key }, e, end }) => {
+    const spans = ranges.get(key)!
+    const result: { resultFrames?: number; resultSpans?: number[][] } = {}
+    // Reading an opening is not evidence that the final loss was seen.
+    if (e?.episode?.end && e.episode.end <= scene.to) {
+      const start = Math.ceil((end * (count - 1)) / scene.seconds)
+      result.resultSpans = spans.filter(([, b]) => b > start).map(([a, b]) => [Math.max(start, a), b])
+      result.resultFrames = frames(result.resultSpans)
+    }
+    return { key, spans, frames: frames(spans), ...result }
+  })
 }
 export async function prepareFinale(stats: Totals) {
   await loadFonts()
@@ -586,7 +627,16 @@ export async function prepareFinale(stats: Totals) {
   output = document.createElement('canvas')
   const print = output.getContext('2d', { alpha: false, willReadFrequently: true })!
   sizeCanvas(print, W, H)
-  finale = new Finale(print, repo, plan, stats, flags, last, (k) => hex(ink(k, snap)))
+  const images = new Map(flags)
+  await Promise.all(
+    Object.entries(stats.designs?.art ?? {}).map(async ([name, src]) => {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+      images.set('designer/' + name, image)
+    }),
+  )
+  finale = new Finale(print, repo, plan, stats, images, last, (k) => hex(ink(k, snap)))
 }
 export function chapter(i: number) {
   finale!.chapter(i)
@@ -673,12 +723,12 @@ async function send(body: Blob) {
   if (!response.ok) throw Error(await response.text())
 }
 
-export async function record(count: number, fps: number, from = 0, until = count) {
+export async function record(count: number, fps: number, from = 0, until = count, raw = density === 2) {
   let pending = Promise.resolve()
   const batch: Promise<Blob>[] = []
   for (let j = from; j < until; j++) {
     await paint(j / (count - 1))
-    if (density === 2) {
+    if (raw) {
       // One 4K NV12 frame is already 12 MB. Prepare it while the previous
       // upload completes, then submit in order, with no intermediate JPEG.
       readFrame ??= nv12Reader(output.width, output.height)

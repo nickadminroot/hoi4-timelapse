@@ -62,6 +62,8 @@ def _used(name, maps):
         return folder in {"gfx/flags", "gfx/flags/medium"}
     if _kind(name) or _formation(name):
         return True
+    if name.startswith("common/doctrines/") and filename.lower().endswith(".txt"):
+        return True
     if folder == "common/countries":
         return filename in {"colors.txt", "cosmetic.txt"}
     return folder in {
@@ -69,6 +71,13 @@ def _used(name, maps):
         "history/countries",
         "common/ideas",
         "common/technologies",
+        "common/units/equipment/upgrades",
+        "common/equipment_groups",
+        "common/dynamic_modifiers",
+        "common/country_leader",
+        "common/modifiers",
+        "common/decisions",
+        "common/continuous_focus",
         "common/national_focus",
         "common/ideologies",
         "common/factions/templates",

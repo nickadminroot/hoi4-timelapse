@@ -49,15 +49,15 @@ const scene: Scene = {
 }
 const view: [number, number, number] = [4800, 690, 1.25]
 
-test('Europe keeps Baku in frame, the sidebar west of Ireland and all three losses under an inset', () => {
+test('Europe keeps Baku in frame, the sidebar west of Ireland and all four losses under an inset', () => {
   const [x, y, z] = europe
   const project = (p: number) => W / 2 + (p - x) * z
   expect(project(3582)).toBeLessThan(W - 60)
   expect(project(3582)).toBeGreaterThan(W - 110)
   expect(project(2636)).toBeGreaterThan(column.x + column.width + 20)
   expect(H / 2 + (900 - y) * z).toBeLessThan(H - 30)
-  expect(insetHeight).toBeLessThan(4 * column.step)
-  expect(column.top + 7 * column.step).toBeLessThan(H)
+  expect(insetHeight).toBeLessThan(5 * column.step)
+  expect(column.top + 9 * column.step).toBeLessThan(H)
 })
 
 test('pace is in game hours, with exact saves, a hold and a single European camera', () => {
@@ -247,7 +247,7 @@ test('film-second offsets move only the commentary, independently of both map sp
   }
 })
 
-test('the seven alliance curves use the player fields, keep gaps, and never sum reserves twice', () => {
+test('the nine alliance curves use the player fields, keep gaps, and never sum reserves twice', () => {
   const r = {
     clock,
     atIndex: (code: string, k: string, i: number) =>
@@ -259,11 +259,13 @@ test('the seven alliance curves use the player fields, keep gaps, and never sum 
     'soldiers',
     'owned_ground_ic',
     'owned_aircraft',
+    'owned_naval_ic',
     'observed_casualties',
     'loss_ground_ic',
     'loss_aircraft',
+    'loss_naval_ic',
   ])
-  expect(plots.map((p) => p.rows[0].values[1])).toEqual([1, 101, 201, 301, 401, 501, 601])
+  expect(plots.map((p) => p.rows[0].values[1])).toEqual([1, 101, 201, 301, 401, 501, 601, 701, 801])
   expect(plots[6].rows[1].values.slice(0, 4)).toEqual([650, 651, null, 653])
   expect(plots[0].scale.mode).toBe('relative')
 })
@@ -495,4 +497,18 @@ test('ground loss bands subtract the cut baseline once, excluding causes and pre
   stats.ends[0] = null
   const sparse = comparison(film, scene, stats, 'equipment')
   expect(sparse.columns.map((pair) => pair[0].value)).toEqual([null, 30])
+})
+
+test('parallel insets have independent timelines and reserve each event exactly once', () => {
+  const top = { track: 15, view }
+  const lower = { event: 'sea-8-44-3', view, slot: 'bottom' as const }
+  const t = schedule(repo, { ...scene, insets: [top, lower] })
+  expect(insetAt(t, 7)?.cut.spec).toBe(top)
+  expect(insetAt(t, 7, 'bottom')?.cut.spec).toBe(lower)
+  expect(insetAt(t, 5, 'bottom')).toBeUndefined()
+  expect(() => schedule(repo, { ...scene, insets: [top, { ...lower, slot: 'top' }] })).toThrow(/Overlapping/)
+  expect(() => schedule(repo, { ...scene, events: [{ key: lower.event }], insets: [lower] })).toThrow(/Duplicate/)
+  expect(() => schedule(repo, {
+    ...scene, insets: [{ from: 4, to: 7, view, events: [{ key: lower.event }] }],
+  })).toThrow(/begins after/)
 })

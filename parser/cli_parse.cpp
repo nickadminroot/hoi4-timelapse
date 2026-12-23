@@ -1,4 +1,6 @@
 #include "export.hpp"
+#include "nation_reader.hpp"
+#include "supply.hpp"
 #include <chrono>
 #include <iostream>
 #ifdef _WIN32
@@ -6,10 +8,69 @@
 #include <io.h>
 #endif
 using namespace hoi4;
+namespace {
+// The index keeps battalion counts, not positions. Read just the designer
+// blocks from a verified save, using the same dictionary as at import.
+void division_grid(View bytes, const Names &names) {
+  struct Cell {
+    string group, type;
+    int64_t x = -1, y = -1;
+  };
+  Reader r(bytes);
+  NationReader reader{r, names};
+  r.each(
+      [&](Token root, Token value) {
+        if (!value.object() || reader.label(root) != "division_templates")
+          return;
+        r.each([&](Token key, Token entry) {
+          if (!entry.object() || reader.label(key) != "division_template")
+            return;
+          int id = 0;
+          bool hq = false;
+          vector<Cell> cells;
+          r.each([&](Token k, Token v) {
+            auto name = reader.label(k);
+            if (name == "id")
+              id = reader.id(v);
+            else if (name == "is_army_hq")
+              hq = v.num() != 0;
+            else if (name == "regiments" || name == "support" ||
+                     name == "regimental_support") {
+              if (!v.object())
+                r.fail("Invalid formation group");
+              r.each([&](Token unit, Token block) {
+                Cell cell{name, reader.label(unit)};
+                if (!block.object() ||
+                    cell.type.find_first_of("\t\r\n") != string::npos)
+                  r.fail("Invalid formation cell");
+                r.each([&](Token field, Token n) {
+                  auto axis = reader.label(field);
+                  if (axis == "x")
+                    cell.x = n.num();
+                  if (axis == "y")
+                    cell.y = n.num();
+                });
+                cells.push_back(std::move(cell));
+              });
+            }
+          });
+          // HQs have their own designer and limits. Keep missing coordinates
+          // distinct from the first row/column, which are both zero.
+          if (id && !hq)
+            for (const auto &c : cells)
+              std::cout << id << '\t' << c.group << '\t' << c.type << '\t'
+                        << c.x << '\t' << c.y << '\n';
+        });
+      },
+      true);
+}
+} // namespace
 int main(int argc, char **argv) try {
-  if (argc == 3 && std::string_view(argv[1]) == "--deployment-stock") {
-    // Read one uncompressed save supplied by the replay library. Output
-    // only occupied queues, as tag / model / raw amount, one per line.
+  bool grid = argc == 5 && View(argv[1]) == "--division-grid" &&
+              View(argv[3]) == "--tokens";
+  bool supply = argc == 3 && View(argv[1]) == "--division-supply";
+  if (grid || supply || (argc == 3 && View(argv[1]) == "--deployment-stock")) {
+    // Read one uncompressed save supplied by the replay library.
     auto size = std::stoul(argv[2]);
     if (!size || size > 512u << 20)
       throw std::runtime_error("Invalid save size");
@@ -20,6 +81,14 @@ int main(int argc, char **argv) try {
     string data(size, '\0');
     if (!std::cin.read(data.data(), size))
       throw std::runtime_error("Truncated save");
+    if (supply) {
+      division_supply(data, std::cout);
+      return 0;
+    }
+    if (grid) {
+      division_grid(data, load_tokens(argv[4]));
+      return 0;
+    }
     for (const auto &[tag, equipment] : deployment_stock(data))
       for (const auto &[model, amount] : equipment)
         std::cout << tag << '\t' << model << '\t' << amount << '\n';

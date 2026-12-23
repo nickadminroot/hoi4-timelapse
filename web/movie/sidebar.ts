@@ -1,7 +1,7 @@
-import { msg } from '../src/i18n'
+import { msg, language } from '../src/i18n'
 import { abbreviated, clamp, type Moment, type Replay, type Snapshot } from '../src/data'
 import { chartAxis, chartLines, chartScale, chartWindow, type ChartScale } from '../src/chartWindow'
-import { mainCurves, curveTitles } from '../src/losses'
+import { mainCurves, curveTitles, navalCoverage } from '../src/losses'
 import { hex, rgb } from '../src/style'
 import { advantage, chartLabel, frontNumber, rowLabel } from '../src/frontDisplay'
 import { filmDisplay, type FilmSide, type frontSummary } from './fronts'
@@ -20,9 +20,11 @@ export const movieTitles: Record<(typeof mainCurves)[number], string> = {
   soldiers: msg.manpower,
   owned_ground_ic: msg.equipmentIc,
   owned_aircraft: msg.aircraft,
+  owned_naval_ic: language === 'ru' ? 'Флот · морской IC' : 'Fleet · naval IC',
   observed_casualties: msg.dashboardCasualties,
   loss_ground_ic: msg.movieGroundLoss,
   loss_aircraft: msg.aircraftLost,
+  loss_naval_ic: language === 'ru' ? 'Потери флота · морской IC' : 'Ships lost · naval IC',
 }
 
 // Keep the in-game hue while giving the thin lines and numbers enough contrast on water.
@@ -63,9 +65,7 @@ export function alliancePlots(repo: Replay, codes: string[], scale: ChartScale):
   return mainCurves.map((key) => ({
     key,
     scale,
-    rows: codes.map((code) => ({
-      values: repo.clock.map((_, i) => repo.atIndex(code, key, i)),
-    })),
+    rows: codes.map((code) => ({ values: repo.clock.map((_, i) => repo.atIndex(code, key, i)) })),
   }))
 }
 
@@ -202,10 +202,12 @@ export class Sidebar {
     for (const [rank, label] of labels.entries()) {
       const { point, index } = label
       const value = lines[index].end
-      const text = value == null ? '—' : abbreviated(value)
+      const field = 'key' in plot ? navalCoverage(String(plot.key)) : undefined
+      const partial = field && (this.repo.atIndex(this.codes[index], field, m.left.i) ?? 0) > 0
+      const text = value == null ? '—' : (partial ? '≥' : field && value ? '≈' : '') + abbreviated(value)
       const color = colors[index]
       if (compact) {
-        // Three small loss plots only have room below. Keep the same vertical order.
+        // Four small loss plots only have room below. Keep the same vertical order.
         this.label(text, x, y + h + 22 + rank * 22, 19, 700, 'left', space, color)
         continue
       }
@@ -227,7 +229,7 @@ export class Sidebar {
   }
   private row(title: string, plot: Plot, m: Moment, colors: string[], y: number) {
     this.label(title, left, y + 12, 20, 590)
-    this.spark(plot, m, colors, left + 1, y + 33, width - 1, 61)
+    this.spark(plot, m, colors, left + 1, y + 31, width - 1, step - 50)
   }
   private comparison({ title, sides }: Summary, m: Moment, trends: Trend[]) {
     const { primary, rows } = filmDisplay(this.repo, this.scene.front!)
@@ -247,7 +249,10 @@ export class Sidebar {
       this.label(rowLabel(key), left + width / 2, y, 18, 580, 'center', 125)
       this.label(amount(b, key), right, y, i ? 20 : 24, 720, 'right', 87, colors[1])
       const share = advantage(key, a.values[key], b.values[key])
-      if (share != null) {
+      if (key === 'supply_ratio') {
+        if (a.values[key]) this.line(left, y + 18, ((width / 2 - 1) * a.values[key]) / 100, colors[0])
+        if (b.values[key]) this.line(right, y + 18, ((1 - width / 2) * b.values[key]) / 100, colors[1])
+      } else if (share != null) {
         this.line(left, y + 18, Math.max(0, width * share - 1), colors[0])
         this.line(right, y + 18, -Math.max(0, width * (1 - share) - 1), colors[1])
       }
@@ -279,6 +284,7 @@ export class Sidebar {
     summary: Summary | null | undefined,
     trends: Trend[],
     regional?: Plot,
+    lowerOpacity = 0,
   ) {
     const c = this.ctx,
       scene = this.scene
@@ -296,9 +302,10 @@ export class Sidebar {
       this.row(msg.movieArea(scene.plotArea || msg.movieEurope), regional!, m, codes.map(color), y)
     }
     // Front and alliance labels share coordinates. Fade one out before the other enters.
-    const graphOpacity = summary ? smooth(2 * opacity - 1) : 1
-    if (summary && opacity < 0.5) {
-      c.globalAlpha = smooth(1 - 2 * opacity)
+    const covered = Math.max(opacity, lowerOpacity)
+    const graphOpacity = summary ? smooth(2 * covered - 1) : 1
+    if (summary && covered < 0.5) {
+      c.globalAlpha = smooth(1 - 2 * covered)
       this.comparison(summary, m, trends)
       if (regional) area(954)
     }
@@ -312,7 +319,7 @@ export class Sidebar {
       )
       for (const [i, plot] of this.plots.entries()) {
         const y = top + i * step
-        c.globalAlpha = i < 4 ? (summary ? 0 : 1 - opacity) : graphOpacity
+        c.globalAlpha = graphOpacity * (1 - (i < 5 ? opacity : lowerOpacity))
         if (!c.globalAlpha) continue
         if (i === 0 && regional) area(y)
         else this.row(movieTitles[plot.key], plot, m, colors, y)

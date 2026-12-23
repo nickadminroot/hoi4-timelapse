@@ -434,7 +434,7 @@ export function Analysis({ mapFoot }: { mapFoot: HTMLDivElement | null }) {
             }
           })
         : series(p, s, key, mode, base, denom),
-    [p, r.radius, key, keys, multi, s, mode, base, denom, side, palette],
+    [p, r.radius, r.series.supply, key, keys, multi, s, mode, base, denom, side, palette],
   )
   const visible = useMemo(() => rows.filter((x) => !hide.includes(x.key)), [rows, hide])
   const mixedUnits = multi && keys.some((k) => unit(k) !== unit(key)),

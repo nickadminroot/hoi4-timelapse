@@ -304,6 +304,18 @@
 .dash-report.dash-small .dash-caption button:first-child {
   font-size: 12px;
 }
+.dash-small .dash-cell.dash-narrow {
+  padding-inline: 2px;
+}
+.dash-small .dash-narrow .dash-caption button:first-child {
+  font-family: var(--digits);
+  font-size: 11px;
+  letter-spacing: -0.03em;
+}
+.dash-narrow .dash-values:has(b + b) {
+  font-size: 12px;
+  column-gap: 2px;
+}
 .dash-map .dash-matrix {
   grid-auto-rows: minmax(74px, 1fr);
 }

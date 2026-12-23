@@ -252,10 +252,24 @@ test('studio names the whole coalition and front unless the author supplies a la
   const result = frontSummary(
     r,
     { left, right: left, t: 0, clock: 0 },
-    {
-      tracks: [10],
-      sides: [{ tag: 'AAA' }, spec.sides[1]],
-    },
+    { tracks: [10], sides: [{ tag: 'AAA' }, spec.sides[1]] },
   )
   expect(result).toMatchObject({ title: 'North', sides: [{ label: 'Side F:A' }, { label: 'Second' }] })
+})
+
+test('combined supply sums demand first, respects local swaps, missing coverage and forks', () => {
+  const a = front(2, 10, 'AAA', 'BBB', 1, 2),
+    b = front(3, 11, 'BBB', 'AAA', 4, 3)
+  const data = { ...repo, series: { supply: [] } } as unknown as Replay
+  const at = (left: Snapshot, right = left, t = 0) =>
+    frontSummary(data, { left, right, t, clock: 0 }, spec)?.sides.map((s) => s.values.supply_ratio)
+  Object.assign(a.totals.AAA, { divisions: 1, supply_need: 1, supply_met: 1 })
+  Object.assign(b.totals.AAA, { divisions: 1, supply_need: 3, supply_met: 0 })
+  const first = snapshot([a]),
+    both = snapshot([a, b])
+  expect(at(both)).toEqual([25, null])
+  expect(at(first, both, 0.5)).toEqual([40, null])
+  expect(at(first, snapshot([b], 'AAA', [], 2), 0.5)).toEqual([100, null])
+  b.totals.AAA.supply_gap = 1
+  expect(at(both)).toEqual([null, null])
 })

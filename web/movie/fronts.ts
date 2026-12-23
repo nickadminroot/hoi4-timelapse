@@ -7,6 +7,7 @@ import {
   type Replay,
   type Snapshot,
 } from '../src/data'
+import { mixSupply, supplyKey } from '../src/supply'
 import type { ChartScale } from '../src/chartWindow'
 import { frontDisplay } from '../src/frontDisplay'
 import { ledgerKey, defaultCurves, triple } from '../src/losses'
@@ -38,6 +39,7 @@ export type FilmSide = {
   x: number
   y: number
   men: number
+  supply?: Partial<Counts>
   values: Record<string, number | null>
 }
 
@@ -98,6 +100,7 @@ function totals(repo: Replay, list: Contribution[], keys: Set<string>) {
       const last = recent.sort(([a], [b]) => a - b).slice(-10)
       values[key] = last.length ? last.reduce((sum, [, v]) => sum + v, 0) / last.length : null
     } else if (
+      key !== supplyKey &&
       key !== 'fill' &&
       key !== 'hardness' &&
       key !== 'mobile_share' &&
@@ -106,7 +109,14 @@ function totals(repo: Replay, list: Contribution[], keys: Set<string>) {
       values[key] = null
     } else values[key] = readCount(raw, key, repo.series)
   }
-  return values
+  if (keys.has(supplyKey) && list.some(({ n }) => n.divisions && n.supply_need == null)) {
+    values[supplyKey] = null
+    raw.supply_gap = 1
+  }
+  return {
+    values,
+    supply: { supply_need: raw.supply_need, supply_met: raw.supply_met, supply_gap: raw.supply_gap },
+  }
 }
 
 type Pair = [FilmSide, FilmSide]
@@ -181,7 +191,8 @@ function sample(repo: Replay, snap: Snapshot, spec: FrontSpec): Pair | null {
   for (const i of [0, 1]) {
     if (!positions[i].length) return null
     const [x, y] = anchor(positions[i], repo.atlas.width, spec.sides[i].near)
-    const values = totals(repo, contributions[i], keys)
+    const { values, supply } = totals(repo, contributions[i], keys)
+    if (keys.has(supplyKey)) sides[i].supply = supply
     for (const k of keys) {
       if (
         !['reported_losses', 'estimated_losses', 'front_losses', 'front_battles'].includes(k) &&
@@ -231,7 +242,12 @@ export function frontSummary(
         a.men += (b.men - a.men) * t
         for (const [k, x] of Object.entries(a.values)) {
           const y = b.values[k]
-          a.values[k] = x === null || y === null ? null : x + (y - x) * t
+          a.values[k] =
+            k === supplyKey
+              ? mixSupply(a.supply!, b.supply!, t)
+              : x === null || y === null
+                ? null
+                : x + (y - x) * t
         }
       }
     }

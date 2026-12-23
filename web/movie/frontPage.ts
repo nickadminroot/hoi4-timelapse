@@ -1,5 +1,5 @@
 import { dateLabel, fmt, lerp, type Replay } from '../src/data'
-import { advantage } from '../src/frontDisplay'
+import { advantage, supplyText } from '../src/frontDisplay'
 import { msg } from '../src/i18n'
 import { defaultCurves, weeklyRows } from '../src/losses'
 import { signs, type Sign } from '../src/symbols'
@@ -298,7 +298,21 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
       )
     }
   }
-  forces.slice(1).forEach((key, i) => compare(key, 297 + 56 * i))
+  forces.slice(1).forEach((key, i) => compare(key, 282 + 43 * i))
+  // A stop freezes the same cross-section of divisions as the final point.
+  const supply = values.supply_ratio.map((v) => v.value)
+  const ySupply = 473
+  line(left, 438, right, 438)
+  for (const [j, value] of supply.entries()) {
+    const x = j ? middle + 144 : left + 163
+    const w = 208,
+      h = 46
+    label(supplyText(value), j ? right : left, ySupply, 32, 730, sides[j].color, j ? 'right' : 'left', 150)
+    line(x, ySupply - h / 2, x + w, ySupply - h / 2, '#26384938')
+    trend('supply_ratio', x, ySupply - h / 2, w, h, j)
+  }
+  label(msg.supply, middle, ySupply - 11, 27, 705, ink, 'center', 245)
+  label(text.supplyCurrent, middle, ySupply + 15, 22, 585, muted, 'center', 248)
   const heading = (str: string, x: number, end: number, y: number) => {
     const mid = (x + end) / 2
     label(str, mid, y, 29, 760, ink, 'center', end - x - 62, face)
