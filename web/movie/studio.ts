@@ -411,8 +411,8 @@ function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec:
   const latest = new Map<Mark, (typeof events)[number]>()
   for (const event of events) {
     const { spec, e, start, end, until } = event
-    if (sec < start || sec >= until || m.left.i + 1 < e.frame) continue
-    const info = incidentBadge(repo, m, e, spec)
+    if (sec < start || sec >= until || m.left.i + 1 < event.frame) continue
+    const info = e ? incidentBadge(repo, m, e, spec) : event.marker
     if (!info) continue
     const { id, badge } = info,
       point = layer.project(id),
@@ -421,13 +421,16 @@ function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec:
     const site = sites.find((b) => Math.abs(dot.x - b.x) < 1 && Math.abs(dot.y - b.y) < 1) ?? dot
     if (site === dot) sites.push(dot)
     if (start > (latest.get(site)?.start ?? -Infinity)) latest.set(site, event)
-    const closing = e.episode!.end ? sec - end : -Infinity
-    const opening = !e.episode!.end || scene.seconds - end < 2.4 ? 2.75 : undefined
+    const closing = e?.episode?.end ? sec - end : -Infinity
+    const opening = !e?.episode?.end || scene.seconds - end < 2.4 ? 2.75 : undefined
     const pulse = eventPulse(sec - start, Math.min(until, scene.seconds) - sec, closing, opening)
-    active.push({ point, event, pulse, site, badge })
+    // A director chooses the province. Only credit a readable caption if the
+    // pin itself also clears the sidebar and the numbers on the front.
+    const clear = !event.marker || layer.fits(dot, 2)
+    active.push({ point, event, pulse, site, badge, clear })
   }
   layer.marks.push(...sites)
-  for (const { point, event, pulse, badge, site } of active) {
+  for (const { point, event, pulse, badge, site, clear } of active) {
     if (event !== latest.get(site)) pulse.ring = 0
     const label = layoutBadge(
       ctx,
@@ -444,7 +447,7 @@ function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec:
     event.placement = label?.placement
     if (label) {
       layer.marks.push(label.box)
-      if (!label.small && pulse.body >= 0.5) visible.push(event.spec.key)
+      if (clear && !label.small && pulse.body >= 0.5) visible.push(event.spec.key)
     }
     drawBadge(ctx, point, badge.icon, pulse, scale, flagAt(m), label)
   }

@@ -35,7 +35,8 @@ const naval = {
 } as Occurrence
 const repo = {
   clock,
-  meta: { events: [naval], frames: clock.map(() => ({ run: 1 })) },
+  prov: { 44: [44, 100, 200, 2] },
+  meta: { tags: ['AAA'], events: [naval], frames: clock.map(() => ({ run: 1 })) },
   series: { fronts: { 15: { points: [[2], [3], [4]] } } },
 } as unknown as Replay
 const scene: Scene = {
@@ -112,6 +113,54 @@ test('a naval result remains on its own map, using a single copy of the customis
   expect(insetAt(t, 11)?.opacity).toEqual(1)
   expect(insetAt(t, 12.1)).toBeUndefined()
   expect(schedule(repo, { ...scene, insets: [{ event, view }] }).insets[0].cues[0].e).toBe(naval)
+})
+
+test('director markers follow the save clock and never modify the battle journal', () => {
+  const marker = {
+    frame: 3,
+    province: 44,
+    tag: 'AAA',
+    icon: 'plane' as const,
+    text: 'На логистику',
+  }
+  const cue = { key: 'cue-air', marker, hold: 5 }
+  const t = schedule(repo, {
+    ...scene,
+    pace: [
+      [0.25, 3],
+      [0.5, 3],
+    ],
+    events: [cue],
+  })
+  const event = t.events[0]
+  expect(event.start).toBeCloseTo(7)
+  expect(event.until).toBeCloseTo(12)
+  expect(event.marker?.badge.rows).toEqual([[{ flags: ['AAA'] }, marker.text]])
+  expect(event.e).toBeUndefined()
+  expect(repo.meta.events).toEqual([naval])
+  const inset = schedule(repo, {
+    ...scene,
+    insets: [{ event: cue.key, view, events: [cue] }],
+  }).insets[0]
+  expect(inset.start).toBeCloseTo(6)
+  expect(inset.until).toBeCloseTo(11)
+  for (const bad of [
+    { frame: 10 },
+    { province: 1 },
+    { tag: 'XYZ' },
+    { text: ' ' },
+    { icon: 'constructor' as 'plane' },
+  ]) {
+    expect(() =>
+      schedule(repo, {
+        ...scene,
+        events: [{ ...cue, marker: { ...marker, ...bad } }],
+      }),
+    ).toThrow(/marker/)
+  }
+  for (const bad of [{ key: 'sea-8-44-3' }, { hold: 0 }, { marker: { ...marker, frame: 9 } }]) {
+    expect(() => schedule(repo, { ...scene, events: [{ ...cue, ...bad }] })).toThrow(/marker/)
+  }
 })
 
 test('a continued engagement uses the held final save instead of disappearing at its timestamp', () => {

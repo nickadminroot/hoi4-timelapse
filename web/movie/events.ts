@@ -1,10 +1,29 @@
 import { type Moment, type Occurrence, type Replay } from '../src/data'
 import { episodeKey, lastFrame, stage } from '../src/episodes'
-import { episodeBadge } from '../src/eventBadge'
+import { episodeBadge, type Badge } from '../src/eventBadge'
+import { signs, type Sign } from '../src/symbols'
 import type { Placement } from '../src/eventPulse'
 
-export type Feature = { key: string; sides?: string[]; offset?: [number, number]; hold?: number }
-export type Cut = { from: number; to: number; seconds: number; events?: Feature[] }
+type Marker = {
+  frame: number
+  province: number
+  tag: string
+  icon: Sign
+  text: string
+}
+export type Feature = {
+  key: string
+  sides?: string[]
+  offset?: [number, number]
+  hold?: number
+  marker?: Marker
+}
+export type Cut = {
+  from: number
+  to: number
+  seconds: number
+  events?: Feature[]
+}
 export function shotTime(r: Replay, cut: Cut, clockAt: (t: number) => number, n: number) {
   // Invert the scene's pacing curve once, so even a battle shorter than
   // one film frame gets a readable result without stretching the game clock.
@@ -22,6 +41,43 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
   return (cut.events ?? []).map((spec) => {
     if (spec.hold != null && !(Number.isFinite(spec.hold) && spec.hold >= 0))
       throw Error('Invalid event duration: ' + spec.key)
+    if (spec.marker) {
+      const { frame, province, tag, icon, text } = spec.marker
+      if (
+        !/^cue-.+/.test(spec.key) ||
+        spec.sides ||
+        !Number.isInteger(frame) ||
+        frame < cut.from ||
+        frame > cut.to ||
+        !Number.isInteger(province) ||
+        !r.prov[province] ||
+        !r.meta.tags.includes(tag) ||
+        !Object.hasOwn(signs, icon) ||
+        typeof text !== 'string' ||
+        !text.trim() ||
+        /[\r\n]/.test(text) ||
+        spec.hold === 0
+      )
+        throw Error('Check director marker: ' + spec.key)
+      const start = second(frame),
+        until = Math.min(cut.seconds, start + (spec.hold ?? 4))
+      if (until <= start) throw Error('No screen time for marker: ' + spec.key)
+      const badge: Badge = {
+        icon,
+        title: '',
+        rows: [[{ flags: [tag] }, text]],
+        small: [{ flags: [tag] }],
+      }
+      return {
+        spec,
+        frame,
+        start,
+        end: until,
+        until,
+        marker: { id: province, badge },
+        placement: undefined as Placement | undefined,
+      }
+    }
     const items = r.meta.events.filter(
       (e) =>
         episodeKey(e) === spec.key &&
@@ -41,7 +97,15 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
       : lastFrame(e) >= cut.to
         ? cut.seconds
         : end
-    return { spec, e, start, end, until, placement: undefined as Placement | undefined }
+    return {
+      spec,
+      e,
+      frame: e.frame,
+      start,
+      end,
+      until,
+      placement: undefined as Placement | undefined,
+    }
   })
 }
 export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature) {

@@ -4,7 +4,6 @@
 #include <future>
 #include <openssl/sha.h>
 namespace hoi4 {
-namespace {
 string digest(const string &bytes) {
   unsigned char out[32];
   if (!SHA256(reinterpret_cast<const unsigned char *>(bytes.data()),
@@ -18,7 +17,6 @@ string digest(const string &bytes) {
   }
   return s;
 }
-} // namespace
 void analyze(const Path &input, const Names &dict, const Map &m,
              const Options &o, const FrameCallback &consume) {
   if (o.jobs < 1 || o.jobs > 32)

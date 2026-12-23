@@ -76,7 +76,8 @@ const server = createServer(async (req, res) => {
   try {
     const path = req.url.split('?')[0]
     if (req.headers.host !== new URL(origin).host) throw Error('Unknown host')
-    if (path === `/${token}` && req.method === 'GET') return res.end('<!doctype html><body></body>')
+    if (path === `/${token}` && req.method === 'GET')
+      return res.end('<!doctype html><link rel="icon" href="data:,"><body></body>')
     if (req.headers.referer !== `${origin}${entry}`) throw Error('Invalid source')
     const camps = path === `/api/${c.id}/camps` && c.camps
     if (path === `/api/${c.id}/labels` && language !== 'ru') {

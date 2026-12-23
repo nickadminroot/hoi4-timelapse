@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 from replay.core import store
 from replay.loss_cost import ledger, replacement
+from replay.movie_matchups import matchups
 
 
 def frame(_):
@@ -103,6 +104,33 @@ class LossTest(unittest.TestCase):
         self.assertEqual(fronts[2, 41, "west"]["ground"], 6)
         self.assertEqual(fronts[2, 41, "east"]["ground"], 6)
         self.assertNotIn((2, 42, "west"), fronts)
+
+    def test_matchups_reject_partial_prices_mixed_sides_and_cross_branch_totals(self):
+        db = self.db
+        for b in range(4):
+            db.execute(
+                "INSERT INTO battles(frame,battle,hours,province) VALUES(2,?,?,5)",
+                (b, 21 if b < 2 else 22),
+            )
+            for side, tag in enumerate(("B", "A")):
+                db.execute("INSERT INTO battle_sides VALUES(2,?,?,1,10,0)", (b, side))
+                db.execute(
+                    "INSERT INTO battle_countries VALUES(2,?,?,?)", (b, side, tag)
+                )
+            # The first two are copies. Ignore recovered gear and aircraft.
+            db.executemany(
+                "INSERT INTO battle_equipment VALUES(2,?,?,?,?,100000)",
+                [(b, 0, 0, 21), (b, 1, 0, 22), (b, 0, 1, 22), (b, 0, 0, 23)],
+            )
+        db.execute("INSERT INTO battle_countries VALUES(2,2,1,'C')")
+        db.execute("INSERT INTO battle_equipment VALUES(2,3,0,0,99,1)")
+        self.assertEqual(
+            matchups(db, self.rules, 1, 3),
+            [{"reports": 1, "unpriced": 1, "ground_ic": {"A": 15, "B": 2}}],
+        )
+        self.assertEqual(matchups(db, self.rules, 2, 3), [])
+        with self.assertRaises(ValueError):
+            matchups(db, self.rules, 2, 4)
 
     def test_all_causes_original_precision_and_units_outside_the_front(self):
         self.db.executemany(

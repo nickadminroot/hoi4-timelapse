@@ -1,6 +1,7 @@
 #pragma once
 #include "hoi4.hpp"
 namespace hoi4 {
+string digest(const string &bytes);
 struct Source {
   string name, sha256;
   size_t bytes;

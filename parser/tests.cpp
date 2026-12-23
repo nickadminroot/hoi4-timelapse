@@ -2,6 +2,7 @@
 #include "export.hpp"
 #include "hoi4.hpp"
 #include "keys.hpp"
+#include "roster.hpp"
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -215,6 +216,30 @@ string save(int day, bool complete, bool divisions = false) {
                          field(k::name, str(complete ? "after" : "before")))));
 }
 } // namespace sample
+void multiplayer() {
+  using namespace sample;
+  auto seats = entry("AAA", field(226, str("One")) +
+                                field(key::country_leader, num(1))) +
+               entry("AAA", field(226, str("Two")) +
+                                field(key::country_leader, num(0))) +
+               entry("---", "");
+  auto orders = obj(12462, obj(13815, "") + obj(13815, "") + obj(13959, ""));
+  auto army = obj(12217, obj(12058, orders) + obj(12058, obj(12462, ""))) +
+              obj(11079, obj(11171, ""));
+  auto r = roster("HOI4bin" + obj(13671, seats) +
+                  obj(key::countries, entry("AAA", army) + entry("BBB", "")));
+  check(r.present && r.seats.size() == 3 && r.seats[0].leader == 1 &&
+            r.seats[1].leader == 0 && r.seats[1].tag == "AAA" &&
+            r.seats[1].user == "Two" && r.seats[2].tag == "---",
+        "co-op and unassigned lobby entries");
+  auto a = r.armies.at("AAA");
+  check(a.groups == 2 && a.orders == 2 && a.templates == 1 && a.targets == 1 &&
+            !r.armies.at("BBB").groups,
+        "army signals survive a stale lobby");
+  check(!roster("HOI4bin").present &&
+            roster("HOI4bin" + obj(13671, "")).present,
+        "distinguish missing and empty lobbies");
+}
 void archive_windows(const Path &dir) {
   // A single streaming Zstd frame containing a synthetic tar member
   // one.hoi4 (seven bytes, "HOI4bin"). Byte 5 is the window descriptor.
@@ -568,6 +593,7 @@ void history() {
 } // namespace
 int main() try {
   tokens();
+  multiplayer();
   national_data();
   geography();
   economics();
