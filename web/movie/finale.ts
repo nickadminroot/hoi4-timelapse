@@ -276,7 +276,7 @@ export class Finale {
     if (!side) {
       const metric = part.compare
       if (metric === 'frontHistory') {
-        this.histories = frontHistories(this.repo, this.plan.scene, part.fronts)
+        this.histories = frontHistories(this.repo, this.plan.scene, part.fronts, this.stats.frontStock)
         if (!this.histories.length) throw Error('No major fronts in the selected scene')
         return
       }

@@ -1,8 +1,10 @@
 import { dateLabel, fmt, lerp, type Replay } from '../src/data'
+import { advantage } from '../src/frontDisplay'
 import { msg } from '../src/i18n'
-import { signs } from '../src/symbols'
+import { defaultCurves, weeklyRows } from '../src/losses'
+import { signs, type Sign } from '../src/symbols'
 import { face, sans } from './sidebar'
-import { diameter, finish, type FrontPage } from './frontHistory'
+import { damage, forces, mapWidth, finish, type FrontPage, type Reading } from './frontHistory'
 import { smooth } from './scene'
 
 export type FrontFrame = {
@@ -15,35 +17,54 @@ const ink = '#162630',
   muted = '#4d6068',
   hair = '#2d435539',
   paper = '#f5f5ed'
-const center = 431,
-  middle = 554,
-  r = diameter / 2,
-  turn = 2 * Math.PI
-const left = 866,
-  end = 1804,
-  columns = [1333, 1664]
-const paths = ['soldier', 'tank', 'plane', 'battle'] as const
-const labels = [msg.manpower, msg.equipmentIc, msg.aircraft]
+const margin = 76,
+  mapRight = margin + mapWidth,
+  left = 814,
+  right = 1920 - margin,
+  middle = (left + right) / 2
+const text = msg.finale
+const rows: Record<string, [Sign, string]> = {
+  soldiers: ['soldier', msg.manpower],
+  issued_ic: ['crate', msg.equipmentIc],
+  field_artillery: ['gun', msg.companiesGuns],
+  tanks: ['tank', msg.tanks],
+  planes: ['plane', msg.aircraft],
+  org_damage: ['battle', text.toOrg],
+  str_damage: ['shield', text.toStrength],
+  week_casualties: ['soldier', msg.lossesManpower],
+  week_ground_ic: ['crate', msg.equipmentIc],
+  week_aircraft: ['plane', msg.aircraft],
+}
+function amount({ value, sign }: Reading, digits = 0) {
+  if (value == null) return '—'
+  if (value > 0 && value < 0.005) return sign === '≥' ? '—' : '<' + fmt(0.01, 2)
+  const places = value < 1 ? 2 : digits
+  return sign + fmt(sign === '≥' ? Math.floor(value * 10 ** places) / 10 ** places : value, places)
+}
 
-// A chart has one fixed scale for its two lines. Keep the two value
-// columns fixed as the lines overtake one another.
+// Both values always refer to the column's own side. The longer bar favours
+// the stronger army, higher inflicted damage or lower weekly losses.
+function fraction(key: string, [a, b]: Reading[]) {
+  if (a.sign === '≥' || b.sign === '≥' || (!a.value && !b.value)) return null
+  return advantage(key, a.value, b.value)
+}
+
 export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: FrontFrame) {
   const { page, map, title, sides } = frame
-  const { row, progress, elapsed, hour } = page
-  const stroke = (color: string, width: number) => {
-    c.strokeStyle = color
-    c.lineWidth = width
-    c.stroke()
-  }
+  const { row, progress, hour, values } = page
+  const first = row.hours[0],
+    last = row.hours.at(-1)!
   const line = (x: number, y: number, a: number, b: number, color = hair, width = 1) => {
     c.beginPath()
     c.moveTo(x, y)
     c.lineTo(a, b)
-    stroke(color, width)
+    c.strokeStyle = color
+    c.lineWidth = width
+    c.stroke()
   }
-  const circle = (x: number, y: number, rad: number) => {
-    c.beginPath()
-    c.arc(x, y, rad, 0, turn)
+  const bar = (x: number, y: number, w: number, h: number, color: string) => {
+    c.fillStyle = color
+    c.fillRect(x, y, w, h)
   }
   const label = (
     str: string,
@@ -52,8 +73,8 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     size: number,
     weight: number,
     color = ink,
-    align: CanvasTextAlign = 'left',
-    max = 900,
+    align: CanvasTextAlign = 'center',
+    max = 800,
     font = sans,
   ) => {
     c.textAlign = align
@@ -62,194 +83,288 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     c.font = `${weight} ${size}px ${font}`
     c.fillText(str, x, y, max)
   }
-  const icon = (index: number, x: number, y: number) => {
+  const icon = (key: Sign, x: number, y: number, size: number, color = muted) => {
     c.save()
     c.translate(x, y)
-    c.scale(1.6, 1.6)
-    c.fillStyle = muted
-    c.fill(new Path2D(signs[paths[index]]), 'evenodd')
+    c.scale(size / 24, size / 24)
+    c.translate(-12, -10)
+    c.fillStyle = color
+    c.fill(new Path2D(signs[key]), 'evenodd')
+    c.restore()
+  }
+  const caption = (key: string, x: number, y: number, size: number) => {
+    const [glyph, name] = rows[key]
+    c.font = `660 ${size}px ${sans}`
+    const width = Math.min(6.7 * size, c.measureText(name).width)
+    icon(glyph, x - width / 2 - 6, y, size + 1)
+    label(name, x + size * 0.5 + 6, y, size, 660, ink, 'center', width)
+  }
+  // All plots share the same game clock. Compare magnitudes on a fixed
+  // scale for the two sides, including the two weekly profiles further apart.
+  const trend = (metric: number | string, x: number, top: number, w: number, h: number, side?: number) => {
+    const bottom = top + h,
+      cursor = x + w * progress
+    const max = Math.max(1, row.maxima[typeof metric === 'string' ? metric : defaultCurves[metric]])
+    const weekly = side != null
+    const pairAt = (sample: (typeof row.samples)[number] | FrontPage) =>
+      typeof metric === 'string' ? sample.values[metric] : sample.losses[metric]
+    if (!weekly) {
+      for (let i = 0; i <= 4; i++) line(x + (w * i) / 4, top, x + (w * i) / 4, bottom, '#26384920')
+      line(x, top, x + w, top, '#26384920')
+      if (typeof metric === 'number') line(x, top + h / 2, x + w, top + h / 2, '#26384920')
+    }
+    line(x, bottom, x + w, bottom, '#26384958', 1.5)
+    if (last !== first) line(cursor, top - 2, cursor, bottom + 3, '#31495a70', 1.5)
+    c.save()
+    c.lineJoin = 'round'
+    c.lineCap = 'round'
+    for (const [j, { color }] of sides.entries()) {
+      if (weekly && side !== j) continue
+      const path = new Path2D(),
+        fill = new Path2D()
+      let down = false,
+        end = x,
+        y = 0
+      const close = () => {
+        if (!down) return
+        fill.lineTo(end, bottom)
+        fill.closePath()
+        down = false
+      }
+      const add = (pos: number, pair: Reading[]) => {
+        const value = pair[j].value
+        if (value == null) {
+          close()
+          return
+        }
+        y = bottom - (value / max) * h
+        if (!down) {
+          path.moveTo(pos, y)
+          fill.moveTo(pos, bottom)
+        } else path.lineTo(pos, y)
+        fill.lineTo(pos, y)
+        down = true
+        end = pos
+      }
+      for (let n = 0; n <= page.i && last !== first; n++)
+        add(x + (w * (row.hours[n] - first)) / (last - first), pairAt(row.samples[n]))
+      add(cursor, pairAt(page))
+      const dot = down
+      close()
+      const wash = c.createLinearGradient(0, top, 0, bottom)
+      wash.addColorStop(0, color + (weekly ? '98' : '41'))
+      wash.addColorStop(1, color + (weekly ? '37' : '09'))
+      c.fillStyle = wash
+      c.fill(fill)
+      c.strokeStyle = color
+      c.lineWidth = weekly ? 2.5 : typeof metric === 'string' ? 3.5 : 4.5
+      c.stroke(path)
+      if (dot) {
+        c.save()
+        c.translate(cursor, y)
+        if (j) c.rotate(Math.PI / 4)
+        const r = weekly ? 4 : 7
+        bar(-r, -r, r * 2, r * 2, paper)
+        bar(1.5 - r, 1.5 - r, r * 2 - 3, r * 2 - 3, color)
+        c.restore()
+      }
+    }
     c.restore()
   }
   c.save()
   c.globalAlpha *= page.fade
-  c.translate(0, 14 * (1 - page.fade))
-  label(title, center, 122, 58, 800, ink, 'center', 710, face)
-  label(msg.losses, left, 122, 47, 800, ink, 'left', 225, face)
-  const first = row.hours[0],
-    last = row.hours.at(-1)!,
-    cursor = lerp(left, end, progress)
-  const at = (h: number) => (first === last ? end : lerp(left, end, (h - first) / (last - first)))
-  const marker = (j: number, x: number, y: number) => {
-    const size = j === 0 ? 7 : 9
-    if (j === 0) circle(x, y, size)
-    else {
-      c.beginPath()
-      c.moveTo(x, y - size)
-      c.lineTo(x + size, y)
-      c.lineTo(x, y + size)
-      c.lineTo(x - size, y)
-      c.closePath()
-    }
-    c.fillStyle = sides[j].color
-    c.fill()
-    stroke(paper, 2)
-  }
-  sides.forEach(({ name, color, flags }, j) => {
-    const x = columns[j]
-    c.font = `730 34px ${sans}`
-    const w = Math.min(264, c.measureText(name).width)
-    line(x - w / 2 - 50, 94, x - w / 2 - 8, 94, color, 5)
-    marker(j, x - w / 2 - 29, 94)
-    label(name, x + 25, 94, 34, 730, color, 'center', 264)
-    const opening = flags.map(({ first: entry }) =>
-      entry === first ? 1 : smooth((hour - entry) / Math.max(1, 0.047 * (last - first))),
-    )
-    const width = opening.reduce((n, u) => n + u, 0)
-    for (const [i, { image }] of flags.entries()) {
-      c.save()
-      const u = opening[i]
-      c.globalAlpha *= u
-      const fx = x - 26 + 62 * (i - (width - 1) * 0.5),
-        fy = 125 + 7 * (1 - u)
-      c.drawImage(image, fx, fy, 52, 34)
-      c.strokeStyle = '#17263556'
-      c.lineWidth = 1.5
-      c.strokeRect(fx, fy, 52, 34)
-      c.restore()
-    }
-  })
-  line(left, 184, end, 184)
-
-  // The rim and the chart cursor are two readings of the same clock.
-  c.save()
-  c.translate(center, middle)
-  const zoom = 0.965 + 0.035 * smooth(elapsed / 0.78)
-  c.scale(zoom, zoom)
-  circle(0, 0, r + 4)
-  c.shadowBlur = 28
-  c.shadowOffsetY = 8
-  c.shadowColor = '#27374630'
-  c.fillStyle = paper
-  c.fill()
-  c.shadowColor = 'transparent'
-  circle(0, 0, r)
-  c.save()
-  c.clip()
-  c.drawImage(map, -r, -r, diameter, diameter)
-  c.restore()
-  stroke('#20394675', 1.4)
-  circle(0, 0, r + 11)
-  stroke(hair, 2)
-  for (let i = 0; i < 120; i++) {
-    const thick = i % 10 === 0
-    line(0, -r - 18, 0, -r - (thick ? 31 : 23), thick ? muted : hair, thick ? 2 : 1.5)
-    c.rotate(turn / 120)
-  }
-  const angle = turn * (progress - 0.25)
-  c.beginPath()
-  c.arc(0, 0, r + 11, -turn / 4, angle)
-  stroke('#496674', 5)
-  circle(Math.cos(angle) * (r + 11), Math.sin(angle) * (r + 11), 7)
-  c.fillStyle = ink
-  c.fill()
-  stroke(paper, 2)
-  c.restore()
-  const final = smooth((elapsed - finish) / 0.45),
-    x = center - (page.battles != null ? 110 : 0) * final
+  c.translate(0, 10 * (1 - page.fade))
+  label(title, margin, 65, 51, 810, ink, 'left', mapWidth, face)
+  c.drawImage(map, margin, 113)
+  const date = (h: number) => dateLabel(repo.date(h), 'numbers')
+  const moving = progress > 0 && progress < 1
+  label((moving ? '≈ ' : '') + date(hour), margin, 536, 32, 740, ink, 'left')
   if (page.battles != null) {
-    icon(3, x - 132, 959)
-    label(msg.battles, x - 80, 976, 28, 600, muted, 'left', 90)
-    label(fmt(page.battles), x + 125, 976, 36, 760, ink, 'right', 97)
+    icon('battle', mapRight - 163, 536, 29)
+    label(msg.battles, mapRight - 139, 536, 25, 620, muted, 'left', 62)
+    label(fmt(page.battles), mapRight, 536, 30, 740, ink, 'right', 80)
   }
+  const final = row.first === row.last ? 1 : smooth((page.elapsed - finish) / 0.4)
   if (final) {
     c.save()
     c.globalAlpha *= final
-    const x = center + (page.battles == null ? 0 : 128)
-    if (page.battles != null) line(x - 85, 957, x - 85, 994, hair, 2)
-    label(row.active ? msg.finale.ongoing : msg.finale.closed, x + 12, 976, 28, 650, muted, 'center', 207)
+    label(row.active ? text.ongoing : text.closed, (mapRight + margin) / 2, 536, 26, 650, muted)
     c.restore()
   }
-  for (const [metric, pair] of page.losses.entries()) {
-    c.save()
-    c.globalAlpha *= smooth((elapsed - 0.12 * metric) / 0.55)
-    const top = 287 + 246 * metric,
-      bottom = top + 132
-    const height = (v: number | null) =>
-      v == null ? null : bottom - (v / Math.max(1, row.max[metric])) * (bottom - top)
-    icon(metric, left, top - 66)
-    label(labels[metric], left + 55, top - 48, 35, 700)
-    line(left, bottom, end, bottom, '#31495a60', 1.5)
-    for (let i = 0; i <= 4; i++) {
-      const x = lerp(left, end, i / 4)
-      line(x, top, x, bottom, '#31495a1f')
-    }
-    line(left, top, end, top, '#31495a1f')
-    line(left, (top + bottom) / 2, end, (top + bottom) / 2, '#31495a1f')
-    if (first !== last) line(cursor, top - 5, cursor, bottom + 7, '#31495a93', 1.6)
-    const points = pair.map((v) => height(v.value))
-    c.lineJoin = 'round'
-    c.lineCap = 'round'
-    for (const [j, side] of sides.entries()) {
-      const { value, sign } = pair[j]
-      const amount =
-        sign === '≥' && value != null ? (value < 1 ? fmt(value, 2) : fmt(Math.floor(value))) : fmt(value)
-      label(sign + amount, columns[j], top - 48, 43, 780, side.color, 'center', 278)
-      const line = new Path2D(),
-        area = new Path2D()
-      let pen = false,
-        start = 0,
-        x = left
-      const close = () => {
-        if (!pen) return
-        area.lineTo(x, bottom)
-        area.lineTo(start, bottom)
-        area.closePath()
-        pen = false
-      }
-      const plot = (next: number, y: number | null) => {
-        if (y == null) {
-          close()
-          return
-        }
-        x = next
-        if (!pen) {
-          line.moveTo(x, y)
-          area.moveTo(x, y)
-          start = x
-        } else {
-          line.lineTo(x, y)
-          area.lineTo(x, y)
-        }
-        pen = true
-      }
-      for (let n = 0; n <= page.i; n++) plot(at(row.hours[n]), height(row.samples[n].losses[metric][j].value))
-      plot(cursor, points[j])
-      close()
-      const wash = c.createLinearGradient(0, top, 0, bottom)
-      wash.addColorStop(0, side.color + '42')
-      wash.addColorStop(1, side.color + '08')
-      c.fillStyle = wash
-      c.fill(area)
-      c.lineWidth = 4.5
-      c.strokeStyle = side.color
-      c.stroke(line)
-    }
-    points.forEach((p, j) => {
-      if (p != null) marker(j, cursor, p)
-    })
-    c.restore()
-  }
-  const date = (h: number) => dateLabel(repo.date(h), 'numbers')
-  if (first !== last) {
-    const ticks = last - first >= 48 ? [first, lerp(first, last, 0.5), last] : [first, last]
-    for (const h of ticks) {
+  // Keep the flags on the inner edge of the name to leave both value
+  // columns stationary when a new contributor joins the line.
+  for (const [j, { name, color, flags }] of sides.entries()) {
+    const x = j ? right : left,
+      dir = j ? -1 : 1
+    const room = 344 - flags.length * 51
+    label(name, x, 67, 37, 770, color, j ? 'right' : 'left', room, face)
+    const width = Math.min(room, c.measureText(name).width)
+    for (const [n, { image, first: entry }] of flags.entries()) {
       c.save()
-      c.globalAlpha *= smooth((Math.abs(at(h) - cursor) - 129) / 50)
-      label(date(h), at(h), 972, 25, 550, muted, 'center')
+      c.globalAlpha *= entry <= first ? 1 : smooth((hour - entry) / Math.max(1, 0.035 * (last - first)))
+      const fx = x + dir * (width + 41 + 51 * n) - 22
+      c.drawImage(image, fx, 52, 44, 29)
+      c.strokeStyle = '#17263550'
+      c.lineWidth = 1
+      c.strokeRect(fx, 52, 44, 29)
       c.restore()
     }
   }
-  const moving = progress > 0 && progress < 1
-  label((moving ? '≈ ' : '') + date(hour), cursor, 972, 32, 780, ink, 'center')
+  label(text.strength, middle, 67, 31, 750, ink, 'center', 285, face)
+  line(left, 100, right, 100)
+  caption('soldiers', middle, 133, 28)
+  const men = values.soldiers,
+    share = fraction('soldiers', men)
+  for (let j = 0; j < 2; j++) {
+    const x = j ? right : left,
+      align = j ? 'right' : 'left'
+    label(amount(men[j]), x, 147, 54, 790, sides[j].color, align, 272)
+    label(
+      share == null ? '—' : fmt(100 * (j ? 1 - share : share), 1) + '%',
+      x,
+      202,
+      34,
+      710,
+      sides[j].color,
+      align,
+    )
+    // A front often closes after one army has already withdrawn. Show
+    // its earlier high-water mark only once the clock has reached the end.
+    if (final && row.first !== row.last && row.peakMen[j] > 0) {
+      c.save()
+      c.globalAlpha *= final
+      label(
+        `${text.peak} ${fmt(row.peakMen[j])}`,
+        j ? middle + 239 : middle - 239,
+        204,
+        24,
+        580,
+        muted,
+        j ? 'left' : 'right',
+        155,
+      )
+      c.restore()
+    }
+  }
+  trend('soldiers', middle - 211, 163, 422, 62)
+  const split = (x: number, y: number, w: number, h: number, q: number | null) => {
+    if (q == null) {
+      bar(x, y, w, h, '#2d435514')
+      return
+    }
+    if (q) bar(x, y, w * q, h, sides[0].color)
+    if (q < 1) bar(x + w * q, y, w * (1 - q), h, sides[1].color)
+    if (q && q < 1) bar(x + w * q - 1.5, y, 3, h, paper)
+  }
+  split(left, 244, right - left, 11, share)
+  function compare(key: string, y: number, x = left, end = right) {
+    const pair = values[key],
+      small = x === margin,
+      q = fraction(key, pair),
+      mid = (x + end) / 2
+    const gap = small ? 108 : 126,
+      span = small ? 107 : 207
+    caption(key, mid, y, small ? 23 : 27)
+    for (const j of [0, 1]) {
+      const color = sides[j].color,
+        dir = j ? 1 : -1,
+        edge = mid + dir * gap
+      const part = q == null ? 0 : (j ? 1 - q : q) / Math.max(q, 1 - q)
+      bar(edge, y - 13, dir * span, 26, '#374b5816')
+      if (part) bar(edge, y - 13, dir * span * part, 26, color)
+      const ratio = pair[0].value && pair[1].value ? pair[j].value! / pair[1 - j].value! : 1
+      if (part === 1 && ratio >= 1.005)
+        label(
+          '×' + fmt(ratio, ratio < 10 ? 2 : 1),
+          edge + (dir * span) / 2,
+          y + 1,
+          22,
+          720,
+          paper,
+          'center',
+          span - 8,
+        )
+      label(
+        amount(pair[j], small ? 1 : 0),
+        j ? end : x,
+        y + 1,
+        small ? 28 : 32,
+        730,
+        color,
+        j ? 'right' : 'left',
+        small ? 110 : 164,
+      )
+    }
+  }
+  forces.slice(1).forEach((key, i) => compare(key, 297 + 56 * i))
+  const heading = (str: string, x: number, end: number, y: number) => {
+    const mid = (x + end) / 2
+    label(str, mid, y, 29, 760, ink, 'center', end - x - 62, face)
+    const gap = Math.min((end - x - 62) / 2, c.measureText(str).width / 2) + 25
+    line(x, y, mid - gap, y)
+    line(mid + gap, y, end, y)
+  }
+  heading(text.inflictedDamage, margin, mapRight, 592)
+  damage.forEach((key, i) => compare(key, 645 + 53 * i, margin, mapRight))
+  heading(text.recentLosses, left, right, 536)
+  weeklyRows.forEach((key, i) => {
+    const y = 591 + 54 * i,
+      pair = values[key]
+    for (const j of [0, 1]) {
+      const digits = key === 'week_aircraft' && (pair[j].value ?? 0) < 10 ? 2 : 0
+      label(
+        amount(pair[j], digits),
+        j ? right : left,
+        y + 1,
+        32,
+        730,
+        sides[j].color,
+        j ? 'right' : 'left',
+        150,
+      )
+      trend(key, j ? middle + 144 : left + 163, y - 19, 208, 35, j)
+    }
+    caption(key, middle, y - 7, 26)
+    split(middle - 111, y + 12, 222, 8, fraction(key, pair))
+  })
+  heading(text.frontLosses, margin, right, 765)
+  const width = 540
+  for (const [metric, pair] of page.losses.entries()) {
+    const x = lerp(margin, right - width, metric / 2)
+    caption(weeklyRows[metric], x + width / 2, 819, 27)
+    for (const j of [0, 1]) {
+      const { value, sign } = pair[j]
+      // Fronts sharing an air region can receive fractions of a loss. Avoid
+      // displaying two identical small integers next to a very different ratio.
+      const fractional = metric === 2 && value != null && !Number.isInteger(value)
+      const estimate = !!value && (fractional || metric === 1)
+      const digits = fractional && value < 100 ? 2 : 0
+      const total = amount({ value, sign: sign || (estimate ? '≈' : '') }, digits)
+      label(total, j ? x + width : x, 819, 35, 770, sides[j].color, j ? 'right' : 'left', 166)
+    }
+    trend(metric, x, 859, width, 128)
+    const [a, b] = pair.map((v) => v.value)
+    if (a && b && Math.min(a, b) >= 0.005 && !pair.some((v) => v.sign === '≥')) {
+      const centre = x + width / 2
+      label('∶', centre, 1018, 26, 650, muted)
+      for (const j of [0, 1]) {
+        const ratio = (j ? b : a) / Math.min(a, b)
+        label(
+          fmt(ratio, ratio < 10 ? 2 : 1),
+          centre + (j ? 13 : -13),
+          1019,
+          29,
+          740,
+          sides[j].color,
+          j ? 'left' : 'right',
+          115,
+        )
+      }
+    }
+    if (first !== last) {
+      label(date(first), x, 1018, 22, 550, muted, 'left')
+      label(date(last), x + width, 1018, 22, 550, muted, 'right')
+    }
+  }
   c.restore()
 }

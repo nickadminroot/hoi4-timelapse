@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test'
-import { frontHistories, historyAt, participants, secondsPerFront, theatre } from '../movie/frontHistory'
+import {
+  finish,
+  frontHistories,
+  historyAt,
+  participants,
+  secondsPerFront,
+  theatre,
+} from '../movie/frontHistory'
 import type { Counts, Replay, Track } from '../src/data'
 
 const scene = { from: 1, to: 5 }
@@ -14,24 +21,28 @@ const repo = (fronts: Record<number, Track>) =>
     series: { fronts },
   }) as Replay
 
-test('select earlier and ongoing fronts from the whole interval, including a short mobilisation and independent wars', () => {
+test('pick large fronts by peak simultaneous forces and by cumulative human and ground IC losses', () => {
   const troops = (soldiers: number) => side(0, { soldiers })
   const r = repo({
-    1: track(line(5, side(970, { soldiers: 1000 }), side(10, { soldiers: 1000 }))),
+    1: track(line(5, side(970), side(10))),
     2: track([2, 2, { X: side(10), Y: side() }]),
-    3: track(line(3, side(5, { loss_aircraft: 1 }), side())),
+    3: track(line(3, side(5, { loss_aircraft: 2000 }), side())),
     4: track(line(4, side(1, { loss_ground_ic: 800 }), side())),
-    5: track(line(2, side(1, { front_battles: 10 }), side(1, { front_battles: 10 }))),
-    6: track(line(3, troops(20), troops(0)), line(4, troops(0), troops(0))),
-    7: track(line(4, troops(50), troops(70))),
-    8: track(line(3, side(1, { soldiers: 100000 }), side(1, { soldiers: 49 }))),
+    5: track(line(2, side(1, { front_battles: 100 }), side(1, { front_battles: 100 }))),
+    6: track(line(3, troops(3000), troops(0)), line(4, troops(0), troops(3000))),
+    7: track(line(4, troops(2500), troops(2500))),
+    8: track(line(3, troops(99951), troops(49)), line(4, troops(10), troops(30))),
     9: track(line(6, side(999999), side(999999))),
   })
-  const rows = frontHistories(r, scene)
-  expect(rows.map((r) => r.track)).toEqual([5, 2, 3, 6, 7, 4, 1])
+  const rows = frontHistories(r, scene, undefined, { 2: { 2: { X: [500, 0], Y: [400, 0] } } })
+  // A large IC commitment qualifies even in a short independent war. Front 7
+  // is exactly at 5% of the peak. Separate peaks on 6 must never be added.
+  expect(rows.map((r) => r.track)).toEqual([2, 7, 8, 4, 1])
   expect(rows.filter((r) => r.active).map((r) => r.track)).toEqual([1])
-  expect(rows[1].samples[0].codes).toEqual(['X', 'Y'])
-  expect(historyAt(rows, secondsPerFront).hour).toBe(24)
+  expect(rows[0].samples[0].codes).toEqual(['X', 'Y'])
+  expect(rows[2].peakMen).toEqual([99951, 49])
+  expect(historyAt(rows, secondsPerFront).hour).toBe(168)
+  expect(frontHistories(r, scene, [[5, 'Small']])[0].title).toBe('Small')
   expect(historyAt(rows, secondsPerFront * rows.length).row.track).toBe(1)
   expect(() => frontHistories(r, { from: 2, to: 6 })).toThrow(/fork/)
   expect(() => frontHistories(r, scene, [[9, 'other']])).toThrow(/front/)
@@ -41,6 +52,57 @@ test('select earlier and ongoing fronts from the whole interval, including a sho
       [1, 'b'],
     ]),
   ).toThrow(/duplicate/)
+})
+
+test('select at most five per metric with deterministic ties, even when a scene has many small lines', () => {
+  const fronts = Object.fromEntries(
+    Array.from({ length: 8 }, (_, i) => [i + 1, track(line(2, side(100), side()))]),
+  )
+  expect(frontHistories(repo(fronts), scene).map((r) => r.track)).toEqual([1, 2, 3, 4, 5])
+  expect(frontHistories(repo({ 1: track(line(2, side(), side())) }), scene)).toEqual([])
+})
+
+test('read the player’s weekly numbers directly, price both armies and interpolate without mixing sides', () => {
+  const west = (n: number) =>
+    side(n, {
+      soldiers: n * 10,
+      org_damage: n / 2,
+      str_damage: n / 4,
+      week_casualties: n,
+      week_ground_ic: n * 2,
+      week_aircraft: n / 10,
+    })
+  const r = repo({
+    1: track(
+      line(2, west(10), side(0)),
+      line(4, west(30), side(1, { week_unpriced_ground_ic: 2, week_ground_ic: 25 })),
+    ),
+  })
+  r.plan = { spans: { AA: [[1, 5, 'F:A']], BB: [[1, 5, 'F:B']] } } as Replay['plan']
+  const rows = frontHistories(r, { from: 2, to: 4 }, undefined, {
+    1: { 2: { BB: [0, 1], AA: [10, 0] }, 4: { AA: [50, 0], BB: [25, 5] } },
+  })
+  const start = historyAt(rows, 0)
+  expect(start.values.week_casualties[0].value).toBe(10)
+  expect(start.losses[0][0].value).toBe(0)
+  expect(start.values.issued_ic[1].value).toBeNull()
+  const middle = historyAt(rows, (finish + 0.85) / 2)
+  expect(middle.values.issued_ic[0].value).toBeCloseTo(30)
+  expect(middle.values.issued_ic[0].sign).toBe('≈')
+  expect(middle.values.issued_ic[1].value).toBeNull()
+  expect(middle.values.str_damage[0].value).toBeCloseTo(5)
+  expect(middle.values.org_damage[0].value).toBeCloseTo(10)
+  expect(middle.values.week_aircraft[0].value).toBeCloseTo(2)
+  expect(middle.row.maxima).toMatchObject({
+    soldiers: 300,
+    week_casualties: 30,
+    week_ground_ic: 60,
+    week_aircraft: 3,
+  })
+  const end = historyAt(rows, finish)
+  expect(end.values.issued_ic[1]).toEqual({ value: 25, sign: '≥' })
+  expect(end.values.week_ground_ic[1]).toEqual({ value: 25, sign: '≥' })
+  expect(end.values.tanks[0].value).toBeNull()
 })
 
 test('a cut subtracts its left endpoint once and keeps a closed line at its last real save', () => {
@@ -61,7 +123,7 @@ test('a cut subtracts its left endpoint once and keeps a closed line at its last
   ])
   expect(rows.map((d) => d.title)).toEqual(['South', 'North'])
   expect(rows[0].samples[0].losses[0][1].value).toBe(50)
-  const end = historyAt(rows, 17)
+  const end = historyAt(rows, secondsPerFront + finish + 1)
   expect(end.hour).toBe(168)
   expect(end.battles).toBe(30)
   expect(end.codes).toEqual(['F:A', 'F:B'])
@@ -71,11 +133,12 @@ test('a cut subtracts its left endpoint once and keeps a closed line at its last
     [15, 7],
   ])
   expect(end.losses[0][0].sign).toBe('')
-  const halfway = historyAt(rows, secondsPerFront + 3.475)
+  const halfwayTime = secondsPerFront + (0.85 + finish) / 2
+  const halfway = historyAt(rows, halfwayTime)
   expect(halfway.hour).toBeCloseTo(96)
   expect(halfway.losses[0][0].value).toBeCloseTo(25.5)
-  expect(historyAt(rows, 16)).toMatchObject({ hour: 168, losses: end.losses, fade: 1 })
-  expect(historyAt(rows, secondsPerFront + 3.475)).toEqual(halfway)
+  expect(historyAt(rows, secondsPerFront + finish)).toMatchObject({ hour: 168, losses: end.losses, fade: 1 })
+  expect(historyAt(rows, halfwayTime)).toEqual(halfway)
 })
 
 test('renamed sides retain their counters, missing prices and gaps never become observed zeros', () => {
@@ -150,8 +213,7 @@ test('theatre framing uses the inherited shape, wraps across the seam and exclud
   expect(title).toBe('West · East')
   expect(view[0]).toBe(0)
   expect(view[1]).toBe(225)
-  expect(view[2]).toBeGreaterThan(3)
-  expect(view[2]).toBeLessThan(4)
+  expect(view[2]).toBeCloseTo((670 - 92) / 140)
   geo.frontLines = {}
   expect(theatre(geo, row, [[0, 1, 2]]).title).toBe('West')
 })

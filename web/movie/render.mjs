@@ -158,7 +158,16 @@ try {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
       const { stdout } = await promisify(execFile)(
         process.env.PYTHON || 'python3',
-        ['-B', '-m', 'replay.movie_stats', db, c.camps, String(scene.from), String(scene.to)],
+        [
+          '-B',
+          '-m',
+          'replay.movie_stats',
+          db,
+          c.camps,
+          String(scene.from),
+          String(scene.to),
+          ...(parts.some((p) => p.compare === 'frontHistory') ? [resolve(repo)] : []),
+        ],
         { cwd: resolve(root, '..'), maxBuffer: 16 * 1024 * 1024 },
       )
       await page.evaluate((stats) => studio.prepareFinale(stats), JSON.parse(stdout))

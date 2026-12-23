@@ -1,14 +1,19 @@
-import { clamp, lerp, locate, type Counts, type Front, type Replay, type Track } from '../src/data'
+import { blend, clamp, lerp, locate, type Counts, type Front, type Replay, type Track } from '../src/data'
 import { campAt } from '../src/camps'
-import { defaultCurves as metrics } from '../src/losses'
+import { defaultCurves as metrics, weeklyRows, weekPeople } from '../src/losses'
 import { wrap } from '../src/contours'
 import { smooth, type Scene, type View } from './scene'
 
 // Front history is measured on the selected run. The campaign-level war
 // counters include actions that cannot be attributed to any one front.
 const coverage = ['estimated_losses', 'loss_unpriced_ground_ic', 'air_gaps']
-type Reading = { value: number | null; sign: string }
-type Sample = { codes: string[]; losses: Reading[][]; battles: number | null }
+// Track → save → original combat side → [priced equipment in IC, units without a price].
+export type FrontStock = Record<number, Record<number, Record<string, [number, number]>>>
+export const forces = ['soldiers', 'issued_ic', 'field_artillery', 'tanks', 'planes']
+export const damage = ['org_damage', 'str_damage']
+export type Reading = { value: number | null; sign: string }
+type Pairs = Record<string, Reading[]>
+type Sample = { values: Pairs; codes: string[]; losses: Reading[][]; battles: number | null }
 export type History = {
   track: number
   title?: string
@@ -17,7 +22,8 @@ export type History = {
   active: boolean
   hours: number[]
   samples: Sample[]
-  max: number[]
+  peakMen: number[]
+  maxima: Record<string, number>
 }
 type Range = Pick<Scene, 'from' | 'to'>
 
@@ -42,18 +48,37 @@ function reading(side: Counts, base: Counts | undefined, index: number): Reading
   if (value == null || (!value && partial)) return { value: null, sign: '' }
   return { value, sign: !partial ? '' : index === 0 ? '≈' : '≥' }
 }
-function history(track: number, series: Track, clock: number[], { from, to }: Range) {
+function current(side: Counts, key: string, stock?: [number, number]): Reading {
+  if (key === 'issued_ic') {
+    if (!stock || (!stock[0] && stock[1])) return { value: null, sign: '' }
+    return { value: stock[0], sign: stock[1] ? '≥' : stock[0] ? '≈' : '' }
+  }
+  const value = side[key] ?? null
+  const estimate =
+    key === weekPeople ? side.estimated_losses > 0 : key === 'week_ground_ic' || key === 'week_aircraft'
+  const partial = key === 'week_ground_ic' && side.week_unpriced_ground_ic > 0
+  return { value, sign: !value ? '' : partial ? '≥' : estimate ? '≈' : '' }
+}
+function history(
+  track: number,
+  series: Track,
+  repo: Pick<Replay, 'clock' | 'plan'>,
+  { from, to }: Range,
+  stock?: FrontStock[number],
+) {
+  const { clock } = repo
   const points = series.points.filter(([n]) => n >= from && n <= to)
   if (!points.length) return
   const first = points[0][0],
     last = points.at(-1)![0]
   const hours: number[] = [],
     samples: Sample[] = [],
-    max = metrics.map(() => 0)
+    peakMen = [0, 0],
+    maxima: Record<string, number> = {}
   let previous: string[] = [],
     bases: Counts[] = [],
     peak = 0,
-    strength = 0
+    peakIC = 0
   for (const [n, , totals] of points) {
     const codes = Object.keys(totals)
     if (codes.length !== 2) throw Error(`Expected two sides on front ${track} at frame ${n}`)
@@ -66,38 +91,53 @@ function history(track: number, series: Track, clock: number[], { from, to }: Ra
       codes.reverse()
     const sides = codes.map((k) => totals[k])
     if (n === from) bases = sides
-    const losses = metrics.map((_, i) =>
+    const losses = metrics.map((key, i) =>
       sides.map((v, j) => {
         const row = reading(v, bases[j], i)
-        max[i] = Math.max(max[i], row.value ?? 0)
+        maxima[key] = Math.max(maxima[key] ?? 0, row.value ?? 0)
         return row
       }),
     )
     // The same engagement is written to both participants.
     const battles = change(sides[0], bases[0], 'front_battles')
     hours.push(clock[n - 1])
-    samples.push({ codes, losses, battles })
-    peak = Math.max(peak, Math.min(...sides.map((v) => v.soldiers || 0)))
-    if (n < last) strength += (clock[n] - clock[n - 1]) * sides.reduce((s, v) => s + (v.soldiers || 0), 0)
+    const issued = new Map<string, [number, number]>()
+    for (const [key, amount] of Object.entries(stock?.[n] ?? {})) {
+      const code = repo.plan && !codes.includes(key) ? campAt(repo.plan, key, n) : key
+      if (code && codes.includes(code)) issued.set(code, amount)
+    }
+    const values: Pairs = {}
+    for (const key of [...forces, ...damage, ...weeklyRows])
+      values[key] = sides.map((side, j) => current(side, key, issued.get(codes[j])))
+    values.soldiers.forEach(({ value }, j) => {
+      peakMen[j] = Math.max(peakMen[j], value ?? 0)
+    })
+    for (const key of ['soldiers', ...weeklyRows])
+      maxima[key] = Math.max(maxima[key] ?? 0, ...values[key].map((v) => v.value ?? 0))
+    samples.push({ codes, values, losses, battles })
+    const total = (key: string) => values[key].reduce((sum, v) => sum + (v.value ?? 0), 0)
+    peak = Math.max(peak, total('soldiers'))
+    peakIC = Math.max(peakIC, total('issued_ic'))
     previous = codes
   }
   const end = samples.at(-1)!
-  const weights = end.losses.map((pair) => pair.reduce((sum, v) => sum + (v.value ?? 0), 0))
-  weights.push(end.battles ?? 0, strength)
-  return { track, first, last, active: last === to, hours, samples, max, weights, peak }
+  const losses = end.losses.slice(0, 2).map((pair) => pair.reduce((sum, v) => sum + (v.value ?? 0), 0))
+  const weights = [peak, peakIC, ...losses]
+  return { track, first, last, active: last === to, hours, samples, peakMen, weights, maxima }
 }
 
 // A geographically short but costly line can matter just as much as one
 // that tied down a large army for months. Never rank by the final save alone.
 export function frontHistories(
-  repo: Pick<Replay, 'series' | 'meta' | 'clock'>,
+  repo: Pick<Replay, 'series' | 'meta' | 'clock' | 'plan'>,
   scene: Range,
   selected?: [number, string][],
+  stock?: FrontStock,
 ): History[] {
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
   const rows = Object.entries(repo.series.fronts).flatMap(
-    ([key, v]) => history(+key, v, repo.clock, scene) ?? [],
+    ([key, v]) => history(+key, v, repo, scene, stock?.[+key]) ?? [],
   )
   if (selected) {
     const byTrack = new Map(rows.map((row) => [row.track, row]))
@@ -108,17 +148,17 @@ export function frontHistories(
       return { ...row, title }
     })
   }
-  const totals = rows[0]?.weights.map((_, i) => rows.reduce((s, r) => s + r.weights[i], 0))
-  // Include a short mobilisation like Poland even with only two saves.
-  // Use the smaller army to avoid selecting tiny pockets near a large reserve.
-  const peak = rows.reduce((n, r) => Math.max(n, r.peak), 0)
+  // Take the leaders of each category separately so IC and head counts
+  // never share a denominator. Ignore the long tail even on quiet branches.
+  const selectedTracks = new Set<number>()
+  for (const i of rows[0]?.weights.keys() ?? []) {
+    const leaders = [...rows].sort((a, b) => b.weights[i] - a.weights[i] || a.track - b.track).slice(0, 5)
+    for (const row of leaders)
+      if (row.weights[i] > 0 && row.weights[i] >= 0.05 * leaders[0].weights[i]) selectedTracks.add(row.track)
+  }
   return rows
-    .filter(
-      (row) =>
-        (row.peak > 0 && row.peak >= 0.05 * peak) ||
-        row.weights.some((w, i) => w > 0 && 100 * w >= totals[i]),
-    )
-    .sort((a, b) => a.last - b.last || a.weights[0] - b.weights[0] || a.track - b.track)
+    .filter((row) => selectedTracks.has(row.track))
+    .sort((a, b) => a.last - b.last || a.weights[2] - b.weights[2] || a.track - b.track)
 }
 
 // Flag selection is based on the units assigned to this line (including
@@ -152,8 +192,8 @@ export function participants(repo: Pick<Replay, 'series' | 'clock' | 'radius' | 
   })
 }
 
-export const secondsPerFront = 9
-export const finish = 6.1
+export const secondsPerFront = 12
+export const finish = 8.1
 export function historyAt(rows: History[], seconds: number) {
   const index = clamp(Math.floor(seconds / secondsPerFront), 0, rows.length - 1),
     row = rows[index]
@@ -167,25 +207,30 @@ export function historyAt(rows: History[], seconds: number) {
     a = row.samples[i],
     b = row.samples[i + 1]
   const u = b ? (hour - row.hours[i]) / (row.hours[i + 1] - row.hours[i]) : 0
-  const between = (x: number | null, y: number | null) => (x == null || y == null ? x : lerp(x, y, u))
-  const losses = !u
-    ? a.losses
-    : a.losses.map((pair, j) =>
-        pair.map(({ value, sign }, k) => {
-          const next = b.losses[j][k]
-          return { value: between(value, next.value), sign: next.sign || sign }
-        }),
-      )
-  const battles = u ? between(a.battles, b.battles) : a.battles
+  const tween = (pair: Reading[], next: Reading[]) =>
+    pair.map(({ value, sign }, j) => {
+      const other = next[j]
+      const partial = sign === '≥' || other.sign === '≥'
+      return {
+        value: blend(value, other.value, u),
+        sign: value == null || other.value == null ? sign : partial ? '≥' : sign || other.sign,
+      }
+    })
+  const losses = u ? a.losses.map((pair, j) => tween(pair, b.losses[j])) : a.losses
+  const values = u
+    ? Object.fromEntries(Object.entries(a.values).map(([k, pair]) => [k, tween(pair, b.values[k])]))
+    : a.values
+  const battles = u ? blend(a.battles, b.battles, u) : a.battles
   const fade =
     smooth(elapsed / 0.55) * (index === rows.length - 1 ? 1 : smooth((secondsPerFront - elapsed) / 0.46))
-  return { row, elapsed, progress, hour, i, losses, battles, codes: a.codes, fade }
+  return { row, elapsed, progress, hour, i, values, losses, battles, codes: a.codes, fade }
 }
 export type FrontPage = ReturnType<typeof historyAt>
 
-// Use a single circular crop for the whole advance. The sparse history may
+// Frame the entire advance once. The sparse history may
 // start before the film, and a date-line crossing must not show the whole map.
-export const diameter = 648
+export const mapWidth = 670,
+  mapHeight = 388
 export function theatre(
   repo: Pick<Replay, 'atlas' | 'prov' | 'labels' | 'frontLines'>,
   row: History,
@@ -210,13 +255,15 @@ export function theatre(
     ys = points.map((p) => p[2])
   const x = (Math.min(...xs) + Math.max(...xs)) / 2,
     y = (Math.min(...ys) + Math.max(...ys)) / 2
-  let radius = 0
-  for (const [i, p] of points.entries()) {
-    radius = Math.max(radius, Math.hypot(xs[i] - x, p[2] - y))
+  for (const p of points) {
     if (repo.labels.states[p[3]]) states.set(p[3], (states.get(p[3]) ?? 0) + 1)
   }
-  const scale = Math.min(7, (diameter * 0.425) / Math.max(radius, 1)),
-    half = (diameter * 0.5) / scale
+  const scale = Math.min(
+    7,
+    (mapWidth - 92) / Math.max(1, Math.max(...xs) - Math.min(...xs)),
+    (mapHeight - 80) / Math.max(1, Math.max(...ys) - Math.min(...ys)),
+  )
+  const half = mapHeight / (2 * scale)
   const view: View = [wrap(x, width), half * 2 > height ? height / 2 : clamp(y, half, height - half), scale]
   const names = [...states]
     .sort((a, b) => b[1] - a[1])

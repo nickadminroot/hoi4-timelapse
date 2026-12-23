@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 from replay.core import store
 from replay.loss_cost import ledger, replacement
+from replay.movie_stock import front_stock, inventory
 
 
 def frame(_):
@@ -71,6 +72,68 @@ class LossTest(unittest.TestCase):
         countries = {(i, tag): v for i, tag, _, v in res["countries"]}
         fronts = {(i, t, side): v for i, t, side, v in res["fronts"]}
         return countries, fronts
+
+    def test_front_inventory_uses_combat_side_range_and_price_history(self):
+        db = self.db
+        db.executemany(
+            """INSERT INTO units(frame,kind,unit,tag,side,front,distance_px)
+               VALUES(?,?,?,'A',?,?,?)""",
+            [
+                (2, "D", 1, "east", 1, 500),  # exactly 1,000 km
+                (2, "D", 2, "east", 1, 500.01),
+                (2, "D", 3, "west", 2, 3),
+                (2, "D", 4, "west", None, None),
+                (2, "W", 1, "east", 1, 10),
+                (5, "D", 1, "east", 1, 0),
+            ],
+        )
+        db.executemany(
+            "INSERT INTO stock VALUES(?,?,?,?,?,?)",
+            [
+                (2, "D", 1, 0, 22, 250000),
+                (2, "D", 1, 1, 21, 106000),
+                (2, "D", 2, 0, 22, 100000),
+                (2, "D", 3, 0, 99, 25000),
+                (2, "D", 4, 0, 21, 300000),
+                (2, "W", 1, 0, 23, 100000),
+                (5, "D", 1, 0, 52, 100000),
+            ],
+        )
+        db.execute("INSERT INTO stockpiles VALUES(2,'A',21,100000,0)")
+        db.execute("INSERT INTO deployment_stock VALUES(2,'A',21,100000)")
+        values = inventory(
+            db, self.rules, 2, lambda i: frame(i)["fronts"] if i > 1 else []
+        )
+        self.assertNotIn(1, values[41])
+        self.assertEqual(values[41][2], {"west": [0, 0], "east": [39.62, 0]})
+        self.assertEqual(values[42][2], {"west": [0, 0.25], "east": [0, 0]})
+        # The tank design has no price yet on the new timeline.
+        self.assertEqual(values[41][5]["east"], [0, 1])
+
+    def test_movie_front_stock_uses_archived_rules_and_caches_the_original_sides(self):
+        db = self.db
+        db.execute("DELETE FROM production")
+        db.execute(
+            "INSERT INTO units(frame,kind,unit,tag,side,front) VALUES(2,'D',1,'A','east',1)"
+        )
+        db.execute("INSERT INTO stock VALUES(2,'D',1,0,21,80000)")
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            store(folder / "meta.gz", {"scale": 2})
+            store(
+                folder / "rules.gz",
+                {
+                    "equipment": {
+                        "infantry_equipment_1": {"cost_kind": "base", "cost": 3}
+                    }
+                },
+            )
+            (folder / "frames").mkdir()
+            for i in range(1, 6):
+                store(folder / "frames" / f"{i}.gz", frame(i))
+            original = json.loads(json.dumps(front_stock(db, folder)))
+            self.assertEqual(original["41"]["2"]["east"], [2.4, 0])
+            self.assertEqual(front_stock(None, folder), original)
 
     def test_report_duplicates_equipment_log_and_unique_opponent(self):
         db = self.db

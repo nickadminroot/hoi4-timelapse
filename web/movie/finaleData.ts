@@ -1,6 +1,7 @@
 import { camps } from '../src/camps'
 import { dateLabel, parts, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
+import type { FrontStock } from './frontHistory'
 import type { AnnualMetric, Scene } from './scene'
 
 export type Side = (typeof camps)[number]
@@ -8,6 +9,7 @@ export type Matrix = Dict<Dict<number>>
 export type National = 'output' | 'inflicted' | 'lost'
 type Report = Record<National | 'equipment', Matrix> & { flags: Dict<[string, string, string]> }
 export type Totals = {
+  frontStock?: FrontStock
   years: number[]
   partial: number[]
   ends: (number | null)[]
