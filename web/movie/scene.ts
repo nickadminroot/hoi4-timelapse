@@ -17,7 +17,7 @@ export type Scene = Cut & {
   cities?: City[]
   industry?: boolean
   notes?: [fraction: number, name: string, text: string][]
-  comments?: [frame: number, text: string, seconds?: number][]
+  comments?: [frame: number, text: string, seconds?: number, offset?: number][]
   plot?: string[]
   plotArea?: string
   plotScale?: Partial<ChartScale>
@@ -134,9 +134,13 @@ export function schedule(repo: Replay, scene: Scene) {
   }
   const comments = [
     ...(scene.notes ?? []).map(([t, , text]) => ({ start: t * scene.seconds, text, seconds: undefined })),
-    ...(scene.comments ?? []).map(([n, text, seconds]) => {
+    ...(scene.comments ?? []).map(([n, text, seconds, offset = 0]) => {
       if (!Number.isInteger(n) || n < scene.from || n > scene.to) throw Error(`Comment outside scene: ${n}`)
-      return { start: second(n), text, seconds }
+      // An offset moves only the caption. Battles and map labels keep their game dates.
+      const start = second(n) + offset
+      if (!Number.isFinite(offset) || start < 0 || start >= scene.seconds)
+        throw Error(`Invalid comment timing: ${text}`)
+      return { start, text, seconds }
     }),
   ].sort((a, b) => a.start - b.start)
   const captions = comments.map(({ start, text, seconds }, i) => {

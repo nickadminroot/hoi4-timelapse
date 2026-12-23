@@ -219,6 +219,34 @@ test('short commentary follows pacing, clears on its own and keeps short preposi
   expect(() => schedule(repo, { ...scene, comments: [[12, 'Минск']] })).toThrow(/outside/)
 })
 
+test('film-second offsets move only the commentary, independently of both map speeds', () => {
+  const cut: Scene = {
+    ...scene,
+    pace: [[0.25, 5]],
+    events: [{ key: 'sea-8-44-3' }],
+  }
+  const original = schedule(repo, cut)
+  const shifted = schedule(repo, {
+    ...cut,
+    comments: [
+      [3, 'После боя', 2, 1.5],
+      [3, 'Перед боем', 2, -1.5],
+      [7, 'Следующий этап', 3, -1.5],
+    ],
+  })
+  expect(shifted.captions.map((c) => c.text)).toEqual(['Перед боем', 'После боя', 'Следующий этап'])
+  expect(shifted.captions[0].start).toBeCloseTo(2)
+  expect(shifted.captions[1].start).toBeCloseTo(5)
+  expect(shifted.captions[2].start).toBeCloseTo(16)
+  expect(shifted.events[0].start).toBeCloseTo(3.5)
+  expect(shifted.events).toEqual(original.events)
+  for (let i = 0; i <= 28; i++)
+    expect(shifted.clockAt(i / 28)).toBeCloseTo(i <= 7 ? (144 * i) / 7 : 144 + (192 * (i - 7)) / 21)
+  for (const offset of [-4, 25, Infinity, NaN]) {
+    expect(() => schedule(repo, { ...cut, comments: [[3, 'Проверка', 2, offset]] })).toThrow(/timing/)
+  }
+})
+
 test('the seven alliance curves use the player fields, keep gaps, and never sum reserves twice', () => {
   const r = {
     clock,
