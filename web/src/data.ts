@@ -742,7 +742,7 @@ export class Replay {
         get<Labels>(language === 'ru' ? 'labels' : `labels?lang=${language}`),
         get<Series>('series?combat=2'),
         raw(),
-        get<Flags>('flags'),
+        get<Flags>('flags?display=1'),
         get<Frame>(`frame/${frameAt(c)}?combat=2`),
         get<ClashData>('clashes').catch(() => {
           signal.throwIfAborted()

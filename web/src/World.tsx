@@ -39,7 +39,7 @@ import { forces, Layers, toggleLayer } from './MapLayers'
 import { showStrength, counterSign, DIVISION_ZOOM } from './frontStats'
 import { Ground, hit, worldX } from './renderer'
 import { atProvince, frontCenter, Overlay, pathPos, regionName, type Mark } from './overlay'
-import { landscapes, lenses, maxima, heatStops, hex, pigment } from './style'
+import { belligerentsOnly, landscapes, lenses, maxima, heatStops, hex, pigment } from './style'
 import { stage } from './episodes'
 import { loadFonts } from './fonts'
 import { Actor, ActorList, Button, Unit, short, usePopup } from './common'
@@ -555,7 +555,8 @@ function Toolbar({ p, scale }: { p: Player; scale: number }) {
             ) : (
               <div className="lensgrid">
                 {(Object.keys(lenses) as Lens[]).map((k) => {
-                  const [title, hint] = lenses[k],
+                  const [title, description] = lenses[k],
+                    hint = p.repo.plan && k === 'alliances' ? msg.campWarColors : description,
                     Icon = lensIcon[k]
                   return (
                     <button
@@ -682,12 +683,13 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
     k = Math.pow(10, Math.floor(Math.log10(v))),
     value = k * (v / k >= 5 ? 5 : v / k >= 2 ? 2 : 1),
     heat = maxima[lens],
+    warOnly = belligerentsOnly(r, o),
     paper = o.theme === 'paper'
   const sides = Object.keys(p.s.data.coalitions)
     .filter(
       (k) =>
         p.s.data.coalitions[k] &&
-        Object.values(p.s.data.nations).some((n) => n[0] === k && (r.plan || n[1] || lens === 'alliances')),
+        Object.values(p.s.data.nations).some((n) => n[0] === k && (!warOnly || n[1])),
     )
     .sort((a, b) => a.localeCompare(b))
     .slice(0, 3)
@@ -722,7 +724,7 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
               </button>
             ))}
             {!!p.s.localSides?.size && <LocalWars p={p} />}
-            {lens === 'fronts' && (
+            {warOnly && (
               <span>
                 <i className="square" style={{ background: paper ? '#eeeece' : '#828f9f' }} />
                 {msg.worldNeutral}

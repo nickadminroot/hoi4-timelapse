@@ -92,25 +92,29 @@ const server = createServer(async (req, res) => {
       return res.end(await readFile(resolve(repo, name)))
     }
     const costs = path === `/api/${c.id}/replacement`
-    if (camps || costs || path === `/api/${c.id}/clashes`) {
+    const flags = path === `/api/${c.id}/flags`
+    if (camps || costs || flags || path === `/api/${c.id}/clashes`) {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
-      const { stdout } = await promisify(execFile)(
-        process.env.PYTHON || 'python3',
-        costs
-          ? ['-B', '-m', 'replay.loss_cost', resolve(repo), db]
+      const args = flags
+        ? ['replay.flags', resolve(repo)]
+        : costs
+          ? ['replay.loss_cost', resolve(repo), db]
           : camps
-            ? ['-B', '-m', 'replay.camps', db, c.camps]
-            : ['-B', '-m', 'replay.clashes', db],
-        { cwd: resolve(root, '..'), encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 },
-      )
-      if (costs) res.setHeader('Content-Encoding', 'gzip')
+            ? ['replay.camps', db, c.camps]
+            : ['replay.clashes', db]
+      const { stdout } = await promisify(execFile)(process.env.PYTHON || 'python3', ['-B', '-m', ...args], {
+        cwd: resolve(root, '..'),
+        encoding: 'buffer',
+        maxBuffer: 32 * 1024 * 1024,
+      })
+      if (costs || flags) res.setHeader('Content-Encoding', 'gzip')
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
       return res.end(stdout)
     }
     const name = path.slice(`/api/${c.id}/`.length)
     if (
       path.startsWith(`/api/${c.id}/`) &&
-      /^(meta|series|atlas|raster|labels|flags|frame\/[1-9]\d*)$/.test(name)
+      /^(meta|series|atlas|raster|labels|frame\/[1-9]\d*)$/.test(name)
     ) {
       const bytes = await readFile(resolve(repo, name.replace('frame/', 'frames/') + '.gz'))
       res.writeHead(200, { 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' })

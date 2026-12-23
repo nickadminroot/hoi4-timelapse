@@ -612,8 +612,9 @@ export const en: typeof ru = {
   // CampSettings
   inGameFactions: 'In-game factions',
   twoCamps: 'Two camps',
+  campWarColors: 'Camp colours only for countries at war',
   campsHint:
-    'The player traces wars and alliances across the campaign. Future members appear from the start or when their country emerges. A side switch takes effect at the first save that confirms it. Participants in separate wars have their own colours during combat.',
+    'The player traces wars and alliances. Statistics include future members from the start or when their country emerges. Only countries at war receive a colour on the map, regardless of their opponent. A side switch takes effect at the first save that confirms it.',
   factionsHint:
     'Membership changes as countries join and leave in-game factions. Two camps lets you compare future allies and opponents from the start of the campaign.',
   anchorCountry: 'Anchor country',

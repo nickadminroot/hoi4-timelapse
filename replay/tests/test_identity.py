@@ -1,6 +1,7 @@
 """Synthetic flags, mod layers, templates and ships. No game files needed."""
 
 import base64
+import gzip
 import json
 import sqlite3
 import struct
@@ -9,7 +10,9 @@ import unittest
 import zlib
 from pathlib import Path
 
-from replay.identity import identity
+from replay.core import store
+from replay.flags import display_flags
+from replay.identity import _png, identity
 
 _SCHEMA = Path(__file__).resolve().parents[2] / "parser" / "schema.sql"
 _RED = b"\x00\x00\xff"
@@ -157,6 +160,82 @@ class IdentityTest(unittest.TestCase):
         for url in result["flags"].values():
             self.assertEqual(_read_png(url), (1, 1, b"\0" + _BLUE_RGBA))
         self.assertEqual(sum("пропущен" in s for s in result["warnings"]), 3)
+
+    def test_display_flags_use_vanilla_even_after_replace_path_and_preserve_archive(
+        self,
+    ):
+        self.db.executescript("""
+            INSERT INTO states VALUES(1,1,'GER','AAA');
+            INSERT INTO countries(frame,tag) VALUES(1,'GER'),(1,'AAA'),(2,'GER');
+            INSERT INTO nations(frame,tag,ruling_party) VALUES
+                (1,'GER','fascism'),(1,'AAA','fascism'),(2,'GER','democratic');
+        """)
+        name = "gfx/flags/GER_fascism.tga"
+        self.write(name, _tga(_GREEN))
+        self.write("descriptor.mod", 'replace_path="gfx/flags"', root=self.mod)
+        self.write(name, _tga(), root=self.mod)
+        self.write("gfx/flags/GER_democratic.tga", _tga(_BLUE), root=self.mod)
+        self.write("gfx/flags/AAA_fascism.tga", _tga(_BLUE), root=self.mod)
+        catalog = self.catalog(self.mod)
+        self.assertEqual(catalog["flags"]["GER_fascism"], _png(_tga()))
+        folder = self.game.parent
+        original = folder / "flags.gz"
+        store(original, catalog)
+        before = original.read_bytes()
+        shown = display_flags(folder, self.game)
+        catalog["flags"]["GER_fascism"] = _png(_tga(_GREEN))
+        self.assertEqual(json.loads(gzip.decompress(shown)), catalog)
+        self.assertEqual(original.read_bytes(), before)
+        self.write(name, _tga(_BLUE))
+        self.assertEqual(display_flags(folder, self.game), shown)
+
+    def test_display_flags_work_offline_and_retry_medium_when_restored(self):
+        folder = self.game.parent
+        self.assertEqual(json.loads(gzip.decompress(display_flags(folder, None))), {})
+        flags = {"GER_fascism": _png(_tga()), "CUSTOM": _png(_tga())}
+        store(folder / "flags.gz", {"flags": flags, "ships": {"key": "Ship"}})
+        offline = json.loads(gzip.decompress(display_flags(folder, None)))
+        self.assertEqual(offline["ships"], {"key": "Ship"})
+        self.assertTrue(
+            offline["flags"]["GER_fascism"].startswith("data:image/svg+xml;")
+        )
+        self.write("gfx/flags/GER_fascism.tga", b"broken")
+        self.write("gfx/flags/medium/GER_fascism.tga", _tga(_GREEN))
+        restored = json.loads(gzip.decompress(display_flags(folder, self.game)))
+        self.assertEqual(restored["flags"], dict.fromkeys(flags, _png(_tga(_GREEN))))
+
+    def test_disc_under_a_custom_tag_and_similar_unrelated_colours(self):
+        def thumbnail(scale, bent):
+            # Synthetic red field, off-centre white disc and four dark strokes.
+            def pixel(x, y):
+                x = (x + 0.5 - 18 * scale) / (10 * scale)
+                y = (y + 0.5 - 13 * scale) / (10 * scale)
+                if x * x + y * y > 1:
+                    return _RED
+                for _ in range(4):
+                    if abs(x - y) < 0.19 and 0 <= x < 0.5:
+                        return bytes(3)
+                    if bent and abs(x - y - 0.69) < 0.17 and 0.24 < x < 0.78:
+                        return bytes(3)
+                    x, y = -y, x
+                return b"\xff" * 3
+
+            w, h = 41 * scale, 26 * scale
+            data = b"".join(pixel(x, y) for y in range(h) for x in range(w))
+            return _png(_tga(data, w=w, h=h, mode=32))
+
+        folder = self.game.parent
+        self.write("gfx/flags/GER_fascism.tga", _tga(_GREEN))
+        flags = {
+            "OLD": thumbnail(1, True),
+            "NEW": thumbnail(2, True),
+            "OTHER": thumbnail(2, False),
+        }
+        store(folder / "flags.gz", {"flags": flags})
+        shown = json.loads(gzip.decompress(display_flags(folder, self.game)))["flags"]
+        for tag in ("OLD", "NEW"):
+            self.assertEqual(shown[tag], _png(_tga(_GREEN)))
+        self.assertEqual(shown["OTHER"], flags["OTHER"])
 
     def test_tga_origin_alpha_rle_and_16_bit(self):
         self.db.execute("INSERT INTO states VALUES(1,1,'AAA','AAA')")

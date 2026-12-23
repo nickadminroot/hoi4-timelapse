@@ -127,6 +127,11 @@ export function heat(score: number) {
 export function include(filter: string, tag: string, side: string) {
   return !filter || filter === tag || filter === side
 }
+// The studio keeps national borders with the political lens, but uses the
+// camp palette for its map and insets. Membership alone never implies war.
+export function belligerentsOnly(repo: Replay, o: Options) {
+  return o.lens === 'fronts' || (!!repo.plan && (o.lens === 'alliances' || !!o.paperColors))
+}
 export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selection) {
   const n = repo.prov.length,
     attrs = new Uint32Array(n),
@@ -136,6 +141,7 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
   const paper = o.theme === 'paper',
     lens = o.lens,
     mixed = lens === 'fronts' || lens === 'alliances',
+    warOnly = belligerentsOnly(repo, o),
     limit = maxima[lens],
     values = new Float32Array(n)
   if (limit)
@@ -148,7 +154,7 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
       side = a?.[0] || tag,
       local = s.localSides?.get(tag),
       group = mixed ? (local ?? side) : tag
-    const inactive = !a || (repo.plan && mixed ? !local && !faction(side) : lens === 'fronts' && !a[1])
+    const inactive = !a || (warOnly && !a[1])
     groups[i] = inactive ? i : repo.index[group] || i
     const matches = include(o.filter, tag, side)
     if (paper) {
@@ -157,7 +163,8 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
       else c = pigment(repo, o.paperColors ? (local ?? group) : group, s)
       // In the studio an explicit ink wins, but the default background for
       // unnamed countries should not hide an independent war.
-      if (o.paperColors) {
+      if (o.paperColors && warOnly && inactive) c = o.paperColors['*'] ?? c
+      else if (o.paperColors) {
         const chosen = o.paperColors[group] ?? o.paperColors[local ?? side]
         c = chosen ?? (local ? c : (o.paperColors['*'] ?? c))
       }

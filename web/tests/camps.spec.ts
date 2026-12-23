@@ -173,8 +173,8 @@ function localWar() {
     const data = {
       frame,
       nations: {
-        AAA: ['AAA', 0],
-        CCC: ['CCC', 0],
+        AAA: ['AAA', fight],
+        CCC: ['CCC', Number(frame === 2)],
         NNN: ['NNN', 0],
         XXX: ['F:3', fight],
         WWW: ['F:3', fight],
@@ -203,14 +203,20 @@ test('independent opponents have stable map and legend colours only while fighti
         const { shades, attrs } = fields(repo, s, { ...DEFAULT_OPTIONS, theme, lens }, { kind: 'summary' })
         expect(Object.keys(s.data.coalitions)).toEqual([...camps])
         if (s.localSides!.size) expect(attrs[3] >>> 16).toBe(repo.index['F:3'])
+        for (const tag of ['AAA', 'CCC']) {
+          const [camp, fighting] = s.data.nations[tag]
+          expect(attrs[repo.index[tag]] >>> 16).toBe(repo.index[fighting ? camp : tag])
+        }
         return Array.from(shades.slice(1), (c) => c & 0xffffff)
       }
       const peace = colours(1),
         war = colours(2)
       expect(war.slice(0, 5)).toEqual([0x666057, 0x7d0d18, 0xc8641f, 0xf2cd5e, 0xcc0000])
+      expect(peace[0]).not.toBe(war[0])
+      expect(peace[1]).not.toBe(war[1])
       expect(new Set(war).size).toBe(6)
       expect(war[5]).toBe(war[2])
-      expect(colours(3)).toEqual(war.map((c, i) => (i === 4 ? peace[i] : c)))
+      expect(colours(3)).toEqual(war.map((c, i) => (i === 1 || i === 4 ? peace[i] : c)))
       expect(colours(4)).toEqual(peace)
       expect(colours(2)).toEqual(war)
     }
@@ -254,4 +260,36 @@ test('the studio keeps local fronts visible with a background colour and honours
   expect(shades[3] & 0xffffff).toBe(pigment(repo, 'F:3'))
   expect(shades[4] & 0xffffff).toBe(0x112233)
   expect(shades[7] & 0xffffff).toBe(0xededed)
+})
+
+test('the studio leaves peaceful members neutral even with explicit camp and country inks', () => {
+  const { repo, snapshot } = localWar()
+  const options = {
+    ...DEFAULT_OPTIONS,
+    lens: 'political' as const,
+    paperColors: { '*': 0xededed, CCC: 0x776655, [a]: 0x123456, [b]: 0xabcdef },
+  }
+  const colours = (i: number) => {
+    const s = snapshot(i)
+    expect(s.data.nations.AAA[0]).toBe(a)
+    expect(s.data.nations.CCC[0]).toBe(b)
+    const { shades } = fields(repo, s, options, { kind: 'summary' })
+    return [shades[1] & 0xffffff, shades[2] & 0xffffff]
+  }
+  expect(colours(1)).toEqual([0xededed, 0xededed])
+  expect(colours(2)).toEqual([0x123456, 0x776655])
+  // Only the first country remains at war. No shared front is required.
+  expect(colours(3)).toEqual([0x123456, 0xededed])
+  expect(colours(4)).toEqual(colours(1))
+})
+
+test('peace does not suppress political colours or ordinary in-game alliances', () => {
+  const { repo, snapshot } = localWar()
+  const s = snapshot(1)
+  const political = fields(repo, s, { ...DEFAULT_OPTIONS, lens: 'political' }, { kind: 'summary' })
+  expect(political.shades[1] & 0xffffff).toBe(repo.atlas.colors.AAA)
+  const game = { ...repo, plan: undefined } as unknown as Replay
+  s.data.nations.AAA[0] = 'F:3'
+  const alliances = fields(game, s, { ...DEFAULT_OPTIONS, lens: 'alliances' }, { kind: 'summary' })
+  expect(alliances.shades[1] & 0xffffff).toBe(repo.atlas.colors.XXX)
 })

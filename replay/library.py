@@ -21,6 +21,7 @@ from parser.refresh_tokens import write_tokens
 
 from .atlas import build_atlas
 from .core import ROOT, packed, snapshot, store
+from .flags import display_flags
 from .identity import identity
 from .localize import LANGUAGES, localize, translated_labels
 from .loss_cost import replacement
@@ -255,6 +256,7 @@ def _build(dest, ident, params, report):
         catalog = identity(db, game, mods)
         profile["warnings"].extend(catalog.pop("warnings", []))
         store(dest / "flags.gz", catalog)
+        display_flags(dest, game)
         report("Сопоставление фронтов")
         info = build_timeline(
             db,

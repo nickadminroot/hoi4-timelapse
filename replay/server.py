@@ -15,6 +15,7 @@ from .camps import camps
 from .clashes import clashes
 from .core import packed, snapshot
 from .details import detail
+from .flags import display_flags
 from .library import DIST, Library, profile_paths
 from .loss_cost import replacement
 from .postings import DEFAULT_RADIUS
@@ -212,6 +213,10 @@ class Player(BaseHTTPRequestHandler):
                     dict(json.loads(gzip.decompress(path.read_bytes())), fallback=True)
                 )
             return self.send_data(path.read_bytes(), compressed=True, cache=CACHE)
+        if len(parts) == 2 and what == "flags":
+            with self.server.slots:
+                data = display_flags(c.folder, c.item.get("game"))
+            return self.send_data(data, compressed=True)
         if len(parts) == 2 and what == "replacement":
             with c.replacement_lock, self.server.slots:
                 data = replacement(c.folder, c.database)
@@ -229,11 +234,8 @@ class Player(BaseHTTPRequestHandler):
             "raster",
             "rules",
             "series",
-            "flags",
         ):
             file = c.folder / f"{what}.gz"
-            if what == "flags" and not file.is_file():
-                return self.send_json({})
             return self.send_data(
                 file.read_bytes(),
                 BIN if what == "raster" else JSON,
