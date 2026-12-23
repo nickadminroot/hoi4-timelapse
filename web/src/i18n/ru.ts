@@ -1645,6 +1645,13 @@ export const ru = {
   sharedAirLosses:
     ' Потери общего воздушного региона распределяются между фронтами. Число на фронте приблизительное.',
   finale: {
+    peak: 'пик',
+    strength: 'Силы на фронте',
+    inflictedDamage: 'Нанесённый урон · 7 суток',
+    toOrg: 'По организации',
+    toStrength: 'По прочности',
+    recentLosses: 'Потери за 7 суток ↓',
+    frontLosses: 'Потери за всё время',
     ongoing: 'Действует',
     closed: 'Завершён',
     byCountry: 'Производство по странам',
@@ -1656,6 +1663,8 @@ export const ru = {
     columns: 'Потери врага',
     own: 'Свои потери',
     otherCountries: 'Другие страны',
+    byPlayerFront: 'Потери людей на фронтах между игроками',
+    periodLosses: 'Потери за период',
     byFront: 'Потери людей на фронтах',
     fromDate: (date: string) => `с ${date}`,
     untilDate: (date: string) => `до ${date}`,

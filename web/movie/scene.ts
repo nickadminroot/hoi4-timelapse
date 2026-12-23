@@ -31,7 +31,9 @@ export type FinalePart = { title: string; seconds: number } & (
   | { side: 'F:A' | 'F:B' }
   | { side?: never; compare?: AnnualMetric | 'fronts' | 'frontHistory'; fronts?: [number, string][] }
 )
+export type PlayerPeriod = { from: number; to: number; players: string[] }
 export type Plan = {
+  playerFronts?: Record<number, PlayerPeriod[]>
   finale?: FinalePart[]
   language?: import('../src/i18n').Language
   scene: Scene

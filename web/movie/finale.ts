@@ -276,12 +276,18 @@ export class Finale {
     if (!side) {
       const metric = part.compare
       if (metric === 'frontHistory') {
-        this.histories = frontHistories(this.repo, this.plan.scene, part.fronts)
+        this.histories = frontHistories(
+          this.repo,
+          this.plan.scene,
+          part.fronts,
+          this.stats.frontStock,
+          this.plan.playerFronts,
+        )
         if (!this.histories.length) throw Error('No major fronts in the selected scene')
         return
       }
       if (metric == null || metric === 'fronts')
-        this.frontRows = fronts(this.repo, this.plan.scene, part.fronts ?? [])
+        this.frontRows = fronts(this.repo, this.plan.scene, part.fronts ?? [], this.plan.playerFronts)
       const requested = metric == null ? comparisons : comparisons.filter((k) => metric === k)
       this.annualCharts = requested.map((key) => comparison(this.repo, this.plan.scene, this.stats, key))
       if (!this.duration) throw Error('Missing or invalid comparison: ' + metric)
@@ -1029,7 +1035,7 @@ export class Finale {
       elapsed = t - index * 14
     const last = (index + 1) * 14 >= this.duration
     const q = enter(elapsed, 0, 0.72) * (last ? 1 : enter(14 - elapsed, 0, 0.57))
-    this.title(chart ? titles[chart.metric] : text.byFront, q)
+    this.title(chart ? titles[chart.metric] : this.plan.playerFronts ? text.byPlayerFront : text.byFront, q)
     this.layer(q, 0, 17 * (1 - q), () => {
       if (chart) this.compareYears(elapsed, chart)
       else this.compareRows(elapsed, this.frontRows)

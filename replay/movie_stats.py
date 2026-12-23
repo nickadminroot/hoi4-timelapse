@@ -239,6 +239,9 @@ if __name__ == "__main__":
     path = Path(sys.argv[1])
     plan = camps(path, sys.argv[2])
     with snapshot(path) as db:
-        sys.stdout.buffer.write(
-            packed(breakdown(db, plan, int(sys.argv[3]), int(sys.argv[4])))
-        )
+        data = breakdown(db, plan, int(sys.argv[3]), int(sys.argv[4]))
+        if len(sys.argv) > 5:
+            from .movie_stock import front_stock
+
+            data["frontStock"] = front_stock(db, Path(sys.argv[5]))
+        sys.stdout.buffer.write(packed(data))

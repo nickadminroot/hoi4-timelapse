@@ -43,6 +43,15 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       }
       const { Finale } = (window as any).report
       const f = (n: number) => ({
+        soldiers: n === 13 ? 300 : 100,
+        tanks: n === 13 ? 2 : 8,
+        planes: 0,
+        field_artillery: 7,
+        org_damage: n === 13 ? 60 : 10,
+        str_damage: n === 13 ? 10 : 20,
+        week_casualties: n === 13 ? 15 : 5,
+        week_ground_ic: 30,
+        week_aircraft: 0,
         front_losses: n,
         loss_ground_ic: n * 2,
         loss_aircraft: n * 3,
@@ -62,7 +71,13 @@ for (const [lang, { messages }] of Object.entries(languages)) {
           scene: { from: 1, to: 2, legend: { 'F:A': 'West', 'F:B': 'East' } },
           finale: [{ side: 'F:A' }, { compare: 'production' }, { compare: 'frontHistory' }],
         },
-        { years: [1940], ends: [2], partial: [], sides: { 'F:A': side, 'F:B': side } },
+        {
+          frontStock: { 3: { 2: { 'F:A': [99, 0], 'F:B': [11, 0] } } },
+          years: [1940],
+          ends: [2],
+          partial: [],
+          sides: { 'F:A': side, 'F:B': side },
+        },
         flags,
         canvas,
         (key: string) => (key === 'F:A' ? '#73734c' : '#6791da'),
@@ -109,8 +124,21 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         ],
       })
       const history = strings.splice(0)
+      // The left army loses three times as many people. Its 75% share of the troops
+      // and 25% of the inverse loss bar should put the centres on opposite sides.
+      const splits = [249, 605].map((y) => Array.from(c.getImageData(1329, y, 1, 1).data))
       movie.chapter(1)
-      return { pages, chart, colors, producers, opening, icons, history, reset: movie.frontAt(0.5) == null }
+      return {
+        pages,
+        chart,
+        colors,
+        producers,
+        opening,
+        icons,
+        history,
+        splits,
+        reset: movie.frontAt(0.5) == null,
+      }
     })
     const { pages, chart, colors } = frames
     expect(frames.reset).toBe(true)
@@ -118,21 +146,36 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(entries).toEqual(
       expect.arrayContaining([
         'North',
-        messages.losses,
+        messages.finale.strength,
+        messages.finale.inflictedDamage,
+        messages.finale.toOrg,
+        messages.finale.toStrength,
+        messages.finale.recentLosses,
+        messages.finale.frontLosses,
+        messages.companiesGuns,
+        messages.tanks,
+        messages.lossesManpower,
+        '75%',
+        '25%',
+        '×4',
+        '×6',
+        '×2',
+        '×9',
+        '≈99',
+        '≈11',
         messages.manpower,
         messages.equipmentIc,
         messages.aircraft,
         messages.finale.ongoing,
       ]),
     )
-    for (const [label, values] of [
-      ['West', ['13', '26', '39']],
-      ['East', ['19', '38', '57']],
-    ] as const) {
-      const x = frames.history.find((s) => s.label === label)!.x
-      for (const v of values)
-        expect(Math.abs(frames.history.find((s) => s.label === v)!.x - x)).toBeLessThan(40)
-    }
+    const [troops, losses] = frames.splits
+    expect(troops[0]).toBeGreaterThan(troops[2])
+    expect(losses[0]).toBeLessThan(losses[2])
+    expect(entries.filter((t) => t === '∶')).toHaveLength(3)
+    // Every chart keeps its own side on the same edge even if the lead changes.
+    const sums = frames.history.filter((s) => s.y === 819 && /^≈?\d/.test(s.label)).sort((a, b) => a.x - b.x)
+    expect(sums.map((s) => s.label)).toEqual(['13', '19', '≈26', '≈38', '39', '57'])
     expect(entries.filter((t) => t.includes('1941'))).toHaveLength(1)
     for (const page of [...pages, chart]) {
       expect(page.filter(({ x, y }) => y > 970 || (y < 200 && x > 1000))).toEqual([])

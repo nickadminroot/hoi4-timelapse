@@ -1647,6 +1647,13 @@ export const en: typeof ru = {
   sharedAirLosses:
     ' Losses in shared air regions are split between fronts. Figures for each front are estimates.',
   finale: {
+    peak: 'peak',
+    strength: 'Forces',
+    inflictedDamage: 'Damage dealt in 7 days',
+    toOrg: 'Organization',
+    toStrength: 'Strength',
+    recentLosses: 'Losses in 7 days ↓',
+    frontLosses: 'Cumulative losses',
     ongoing: 'Ongoing',
     closed: 'Closed',
     byCountry: 'Production by country',
@@ -1658,6 +1665,8 @@ export const en: typeof ru = {
     columns: 'Enemy losses',
     own: 'Own losses',
     otherCountries: 'Other countries',
+    byPlayerFront: 'Casualties on player vs. player fronts',
+    periodLosses: 'Losses during this period',
     byFront: 'Casualties by front',
     fromDate: (date) => `from ${date}`,
     untilDate: (date) => `to ${date}`,

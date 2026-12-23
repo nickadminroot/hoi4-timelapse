@@ -1,7 +1,7 @@
 import { language, msg } from '../src/i18n'
 import { loadFonts } from '../src/fonts'
 import { Finale, type Totals } from './finale'
-import { diameter, theatre, participants, type FrontPage } from './frontHistory'
+import { mapWidth, mapHeight, theatre, participants, type FrontPage } from './frontHistory'
 import type { FrontFrame } from './frontPage'
 import { chartScale, type ChartScale } from '../src/chartWindow'
 import {
@@ -564,19 +564,13 @@ export function chapter(i: number) {
   finale!.chapter(i)
 }
 // Once the last map frame has been captured the full-size GPU buffer can
-// serve the circular front views. Keep town labels inside the clipped disc.
+// serve the smaller front maps.
 class FrontMap extends MapLayer {
   readonly views = new WeakMap<
     FrontPage['row'],
     ReturnType<typeof theatre> & { countries: ReturnType<typeof participants> }
   >()
   private last?: FrontFrame
-  override fits(b: Mark, margin = 4) {
-    const r = diameter / 2
-    return (
-      Math.hypot(Math.abs(b.x - r) + b.w / 2, Math.abs(b.y - r) + b.h / 2) < r - 17 && super.fits(b, margin)
-    )
-  }
   async frame(page: FrontPage): Promise<FrontFrame> {
     const { row, hour, codes } = page
     if (this.last?.page.row === row && this.last.page.hour === hour) return { ...this.last, page }
@@ -601,19 +595,25 @@ class FrontMap extends MapLayer {
       return {
         name: scene.legend[code] || repo.name(code, left),
         color: printColor(colors[code]),
-        flags: (faction(code) ? countries[j] : [{ tag: code, first: row.hours[0] }]).flatMap(
-          ({ tag, first }) => {
-            const image = flagAt(m)(tag)
-            return image && hour >= first ? [{ image, first }] : []
-          },
-        ),
+        flags: (faction(code) || row.samples[0].period
+          ? countries[j]
+          : [{ tag: code, first: row.hours[0] }]
+        ).flatMap(({ tag, first }) => {
+          const image = flagAt(m)(tag)
+          return image && hour >= first ? [{ image, first }] : []
+        }),
       }
     })
     this.begin(m, place.view, true, row.track)
-    const r = diameter / 2
     for (const id of repo.cities) {
       const { x, y } = this.project(id)
-      if (Math.hypot(x - r, y - r) > r - 42 || this.marks.some((b) => Math.hypot(x - b.x, y - b.y) < 112))
+      if (
+        x < 16 ||
+        x > mapWidth - 16 ||
+        y < 16 ||
+        y > mapHeight - 16 ||
+        this.marks.some((b) => Math.hypot(x - b.x, y - b.y) < 112)
+      )
         continue
       drawCities(this, [[id]], m, Infinity)
       if (this.marks.length >= 8) break
@@ -634,7 +634,7 @@ async function paint(t: number) {
   }
   const front = finale.frontAt(t)
   if (!front) return finale.draw(t)
-  lens ??= new FrontMap(document.createElement('canvas'), diameter, diameter, main.ground)
+  lens ??= new FrontMap(document.createElement('canvas'), mapWidth, mapHeight, main.ground)
   finale.draw(t, await lens.frame(front))
 }
 export async function preview(t: number) {
