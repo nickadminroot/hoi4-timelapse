@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from .design_output import Output, record
 from .naval_events import EN_ROUTE
 
 
@@ -97,6 +98,8 @@ class Evidence:
     factories: Counter = field(default_factory=Counter)
     roles: set = field(default_factory=set)
     ic: float = 0.0
+    output: Output = field(default_factory=Output)
+    hulls_known: bool = False
 
     def absorb(self, other):
         # Variants with the same visible configuration can fight simultaneously.
@@ -109,6 +112,8 @@ class Evidence:
         self.factories.update(other.factories)
         self.roles.update(other.roles)
         self.ic += other.ic
+        self.output.add(other.output)
+        self.hulls_known |= other.hulls_known
 
     @property
     def first(self):
@@ -153,7 +158,7 @@ _LAND = """
 """
 
 
-def observations(db, first, last, hours, period):
+def observations(db, first, last, hours, period, root):
     templates, gear = _designs(db)
     tables = {
         t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -163,7 +168,9 @@ def observations(db, first, last, hours, period):
     def see(i, tag, design):
         group = groups[tag, period(tag, i), design.kind]
         if design.revision not in group:
-            group[design.revision] = Evidence(design)
+            group[design.revision] = Evidence(
+                design, hulls_known="ship_changes" in tables
+            )
         row = group[design.revision]
         row.frames.add(i)
         return row
@@ -232,19 +239,5 @@ def observations(db, first, last, hours, period):
             if rev in gear and gear[rev].kind == "ship":
                 see(i, tag, gear[rev]).hulls.add(ship)
 
-    # Rate is IC/day. Use the left endpoint's owner/camp and exclude repairs.
-    # The last snapshot still confirms activity and factory count but adds no IC.
-    for i, tag, rev, kind, active, speed in db.execute(
-        """
-        SELECT p.frame,p.tag,m.revision,p.kind,p.active,p.speed FROM production p
-        CROSS JOIN models m USING(frame,model)
-        WHERE p.frame BETWEEN ? AND ? AND p.kind IN ('M','N') AND p.speed>0
-          AND p.active>0 AND p.repair=0""",
-        (first, last),
-    ):
-        elapsed = hours[i + 1] - hours[i] if i < last else 0
-        if rev in gear and (gear[rev].kind == "ship") == (kind == "N"):
-            row = see(i, tag, gear[rev])
-            row.factories[i] += active
-            row.ic += speed * elapsed / 24
+    record(db, first, last, hours, gear, root, see)
     return groups, gear

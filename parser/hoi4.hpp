@@ -25,6 +25,7 @@ constexpr int scale = 100000;
 Names load_tokens(const Path &file);
 using DeploymentStock = map<string, map<int, int64_t>>;
 DeploymentStock deployment_stock(std::string_view bytes);
+map<string, vector<Pair>> equipment_conversions(std::string_view bytes);
 string game_date(int hours);
 struct State {
   string owner, controller;

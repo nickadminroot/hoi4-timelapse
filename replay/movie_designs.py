@@ -301,6 +301,14 @@ def _stage(row, prior, dates, name):
                     "label": name(t, "module"),
                 }
             )
+    output = row.output
+    measured = d.kind in ("tank", "air") and row.ic > 0 and not output.missing
+    hulls = (
+        len(row.hulls)
+        if d.kind == "ship" and row.hulls_known and (row.ic or row.hulls)
+        else None
+    )
+    built = output.produced if output.classified else output.produced + output.converted
     return {
         "revision": d.revision,
         "model": d.model,
@@ -317,7 +325,10 @@ def _stage(row, prior, dates, name):
         "shared": _shared(prior, row) if prior and d.kind == "division" else None,
         "ic": round(row.ic, 5) if row.ic else None,
         "factories": max(row.factories.values(), default=None),
-        "hulls": len(row.hulls) or None,
+        "hulls": hulls,
+        "produced": built if measured else hulls,
+        "converted": output.converted if measured and output.classified else None,
+        "estimatedProduction": measured and output.estimated,
     }
 
 
@@ -389,7 +400,7 @@ def prepare(db, data, first, last, root, film):
     periods = film.get("playerPeriods")
     players = set(periods) if periods is not None else roster(db, film, first, last)
     eligible = set()
-    groups, gear = observations(db, first, last, hours, _periods(plan, start))
+    groups, gear = observations(db, first, last, hours, _periods(plan, start), root)
     name = _labels(db, root, film.get("language", "ru"))
     candidates = {}
     for (tag, (side, since), kind), group in groups.items():

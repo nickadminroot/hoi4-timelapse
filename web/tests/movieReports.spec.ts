@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Replay } from '../src/data'
-import { layout, selectedSeries, statGroups } from '../movie/designPage'
-import type { DesignSeries, FormationGroup } from '../movie/designData'
+import { facts, layout, selectedSeries, statGroups } from '../movie/designPage'
+import type { DesignSeries, DesignStage, FormationGroup } from '../movie/designData'
 import { affectedCountries, coverage, ratioText, sample } from '../movie/economyPage'
 import type { EconomyData, ResourceSeries } from '../movie/economyData'
 import { comparison, type Totals } from '../movie/finaleData'
@@ -99,4 +99,35 @@ test('designer columns use their own keys and do not infer zero from unknown val
     { label: 'Цена · IC', values: ['4,25', '0'] },
     { label: 'Скорость · км/ч', values: ['—', '5'] },
   ])
+})
+
+test('designer shows completed units right after IC, before peak employment and combat', () => {
+  const stage = {
+    ic: 500,
+    factories: 7,
+    produced: 43,
+    converted: 0,
+    combat: 8,
+  } as DesignStage
+  const tank = { kind: 'tank' } as DesignSeries
+  expect(facts(tank, stage)).toEqual([
+    ['Выработка · IC', '≈ 500'],
+    ['Выпущено · шт.', '43'],
+    ['Заводы · пик', '7'],
+    ['В боях · пик машин', '8'],
+  ])
+  expect(
+    facts(tank, {
+      ...stage,
+      produced: 0,
+      converted: 12,
+      estimatedProduction: true,
+    }).slice(1, 3),
+  ).toEqual([
+    ['Новых · шт.', '≈ 0'],
+    ['Переделано · шт.', '≈ 12'],
+  ])
+  expect(facts({ ...tank, kind: 'air' }, { ...stage, produced: null })[1][1]).toBe('—')
+  expect(facts({ ...tank, kind: 'ship' }, { ...stage, hulls: 0 })[1]).toEqual(['Построено · шт.', '0'])
+  expect(facts({ ...tank, kind: 'division' }, stage)).toEqual([['Дивизии в боях', '8']])
 })

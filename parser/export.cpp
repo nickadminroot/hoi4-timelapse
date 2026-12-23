@@ -127,6 +127,7 @@ struct Writer {
            "cache_size=-65536; BEGIN;");
     db.sql(schema);
     auto mode = opt.mode;
+    db.row("metadata", "equipment_conversions", "1");
     db.row("metadata", "km_per_pixel", std::to_string(opt.geography.km_per_px));
     db.row("metadata", "pocket_distance",
            std::to_string(opt.geography.max_gap));

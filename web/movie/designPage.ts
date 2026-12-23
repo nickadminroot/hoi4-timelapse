@@ -76,7 +76,7 @@ function timeline(a: PageArt, s: DesignSeries, active: number, t: number, color:
     )
   }
 }
-function facts(s: DesignSeries, d: DesignStage) {
+export function facts(s: DesignSeries, d: DesignStage) {
   const rows: [string, string][] = []
   if (s.kind === 'division') {
     rows.push([tr('Дивизии в боях', 'Divisions in combat'), fmt(d.combat)])
@@ -92,12 +92,24 @@ function facts(s: DesignSeries, d: DesignStage) {
       s.kind === 'ship' ? tr('Морской IC', 'Naval IC') : tr('Выработка · IC', 'Output · IC'),
       '≈ ' + fmt(d.ic, d.ic < 1 ? 2 : 0),
     ])
+  if (s.kind === 'ship') {
+    if (d.hulls != null || d.ic) rows.push([tr('Построено · шт.', 'New ships'), fmt(d.hulls)])
+  } else if (d.ic || d.produced != null) {
+    const count = (v: number | null) => (d.estimatedProduction && v != null ? '≈ ' : '') + fmt(v)
+    if (d.converted) {
+      rows.push([tr('Новых · шт.', 'New builds'), count(d.produced)])
+      rows.push([tr('Переделано · шт.', 'Converted'), count(d.converted)])
+    } else {
+      const label =
+        d.converted == null ? tr('Готово · шт.', 'Completed') : tr('Выпущено · шт.', 'Units built')
+      rows.push([label, count(d.produced)])
+    }
+  }
   if (d.factories)
     rows.push([
       s.kind === 'ship' ? tr('Верфи · пик', 'Peak dockyards') : tr('Заводы · пик', 'Peak factories'),
       fmt(d.factories),
     ])
-  if (d.hulls) rows.push([tr('Новые корабли', 'New ships'), fmt(d.hulls)])
   if (d.combat)
     rows.push([
       s.kind === 'air'

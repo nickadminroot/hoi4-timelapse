@@ -85,7 +85,13 @@ string save(int day, bool complete, bool divisions = false) {
   auto supply = [](int x) { return field(str("coal"), fp(x * scale)); };
   string country =
       obj(k::production,
-          obj(k::equipments, eq(150000) + eq(-20000)) +
+          obj(k::military_lines, obj(k::id, field(k::id, num(30))) +
+                                     obj(k::equipment_variant_index,
+                                         field(k::id, num(77))) +
+                                     field(k::is_converting, num(1))) +
+              obj(k::military_lines, obj(k::id, field(k::id, num(31))) +
+                                         field(k::is_converting, num(0))) +
+              obj(k::equipments, eq(150000) + eq(-20000)) +
               obj(k::energy_production_cost, field(k::resource, str("coal")) +
                                                  field(k::amount, fp(300000)) +
                                                  field(k::need, fp(50000))));
@@ -316,6 +322,9 @@ void national_data() {
   check(!parse_save(no_pool, {}).nations.at("A").manpower(),
         "unavailable state pool makes the reserve unknown");
   auto f = parse_save(sample::save(1, false), {});
+  check(equipment_conversions(sample::save(1, false)) ==
+            map<string, vector<Pair>>{{"A", {{30, 77}}}},
+        "recover converting military lines on old imports");
   check(f.deploying == DeploymentStock{{"A", {{77, 625000}}}} &&
             deployment_stock(sample::save(1, false)) == f.deploying,
         "count issued deployment equipment once across active lines");
@@ -431,6 +440,10 @@ void national_data() {
   expect("SELECT count(*) FROM industry_variables WHERE name='unrelated'", 0);
   expect("SELECT count(*) FROM player_seats WHERE tag='A' AND seats=2", 3);
   expect("SELECT count(*) FROM player_seats WHERE tag!='A'", 0);
+  expect("SELECT count(*) FROM production WHERE tag='A' AND kind='M' AND "
+         "line=30 AND model=77 AND conversion=1",
+         3);
+  expect("SELECT count(*) FROM production WHERE line=31 AND conversion=0", 3);
   expect("SELECT count(*) FROM deployment_stock WHERE tag='A' AND model=77 AND "
          "amount_raw=625000",
          3);

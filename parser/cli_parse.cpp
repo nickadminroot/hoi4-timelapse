@@ -69,7 +69,9 @@ int main(int argc, char **argv) try {
   bool grid = argc == 5 && View(argv[1]) == "--division-grid" &&
               View(argv[3]) == "--tokens";
   bool supply = argc == 3 && View(argv[1]) == "--division-supply";
-  if (grid || supply || (argc == 3 && View(argv[1]) == "--deployment-stock")) {
+  bool conversions = argc == 3 && View(argv[1]) == "--equipment-conversions";
+  if (grid || supply || conversions ||
+      (argc == 3 && View(argv[1]) == "--deployment-stock")) {
     // Read one uncompressed save supplied by the replay library.
     auto size = std::stoul(argv[2]);
     if (!size || size > 512u << 20)
@@ -81,6 +83,15 @@ int main(int argc, char **argv) try {
     string data(size, '\0');
     if (!std::cin.read(data.data(), size))
       throw std::runtime_error("Truncated save");
+    if (conversions) {
+      for (const auto &[tag, lines] : equipment_conversions(data)) {
+        if (tag.find_first_of("\t\r\n") != string::npos)
+          throw std::runtime_error("Invalid production tag");
+        for (const auto &[line, model] : lines)
+          std::cout << tag << '\t' << line << '\t' << model << '\n';
+      }
+      return 0;
+    }
     if (supply) {
       division_supply(data, std::cout);
       return 0;

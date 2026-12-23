@@ -396,7 +396,8 @@ struct Decoder {
         line.repair = v.num();
         break;
       case key::conversion:
-        line.conversion = v.num();
+      case key::is_converting:
+        line.conversion |= v.num() != 0;
         break;
       case key::allied_build:
         line.allied = v.num();
@@ -977,5 +978,33 @@ DeploymentStock deployment_stock(View bytes) {
       },
       true);
   return std::move(d.frame.deploying);
+}
+// Older imports recorded building conversions but missed is_converting on
+// military lines. Reuse the import decoder without requiring the mod profile.
+map<string, vector<Pair>> equipment_conversions(View bytes) {
+  const Names names;
+  Decoder d(bytes, names);
+  map<string, vector<Pair>> result;
+  d.r.each(
+      [&](Token root, Token) {
+        if (root.code != key::countries)
+          return;
+        d.r.each([&](Token tag, Token) {
+          d.r.each([&](Token k, Token v) {
+            if (k.code != key::production || !v.object())
+              return;
+            Industry ind;
+            d.r.each([&](Token field, Token block) {
+              if (field.code == key::military_lines && block.object())
+                d.production_line(ind, 'M');
+            });
+            for (const auto &line : ind.lines)
+              if (line.conversion)
+                result[string(tag.str())].emplace_back(line.id, line.model);
+          });
+        });
+      },
+      true);
+  return result;
 }
 } // namespace hoi4

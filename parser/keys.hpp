@@ -112,6 +112,7 @@ enum : unsigned short {
   building = 10319,
   to_repair = 12570,
   conversion = 13609,
+  is_converting = 14304,
   rail_way = 19649,
   industrial_manufacturer = 19160,
   efficiency_due_to_lost_convoys = 15592,

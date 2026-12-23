@@ -67,6 +67,11 @@ export type DesignStage = {
   shared: number | null
   // IC integrated over observed intervals, peak occupied factories or dockyards.
   ic: number | null
+  // Completed items over the same period. A null split on legacy exports
+  // means new builds and conversions could not be distinguished.
+  produced: number | null
+  converted: number | null
+  estimatedProduction: boolean
   factories: number | null
   // New hulls first seen during this interval, excluding refits.
   hulls: number | null

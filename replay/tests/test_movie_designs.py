@@ -387,3 +387,138 @@ class Designs(unittest.TestCase):
             (stage["first"], stage["last"], stage["ic"], stage["factories"]),
             (9, 10, 10, 12),
         )
+
+    def test_production_uses_class_increase_per_version_and_counts_conversions_apart(
+        self,
+    ):
+        self.model(1, category="aircraft", chassis="modded_airframe_1")
+        self.model(
+            2,
+            category="aircraft",
+            chassis="modded_airframe_1",
+            parent=1,
+            parts=("sensor",),
+        )
+        self.line(1, [1, 2])
+        self.line(2, [3, 4, 5])
+        self.line(2, [1, 2, 3, 4, 5], line=2, speed=500, repair=1)
+        self.db.executescript("""
+          INSERT INTO metadata VALUES ('equipment_conversions','1');
+          UPDATE production SET cost=3, conversion=(frame=3);
+          INSERT INTO reports(frame,tag,kind,category,total) VALUES
+            (1,'A','equipment','bomber',46),(2,'A','equipment','bomber',50),
+            (3,'A','equipment','bomber',51),(4,'A','equipment','bomber',57),
+            (5,'A','equipment','bomber',58),(6,'A','equipment','bomber',72);
+        """)
+        (self.root / "rules.gz").write_bytes(
+            gzip.compress(
+                json.dumps(
+                    {"equipment": {"modded_airframe_1": {"role": "bomber"}}}
+                ).encode()
+            )
+        )
+        before, after = self.collect(1, 5)["series"][0]["stages"]
+        self.assertEqual(
+            (before["ic"], before["produced"], before["converted"]), (20, 5, 0)
+        )
+        self.assertEqual(
+            (after["ic"], after["produced"], after["converted"]), (20, 1, 6)
+        )
+        self.assertFalse(after["estimatedProduction"])
+
+    def test_multirole_and_non_designer_items_share_the_report_without_duplicate_credit(
+        self,
+    ):
+        self.model(1, chassis="tank")
+        self.model(2, chassis="flame")
+        self.model(3, category="other", chassis="auxiliary")
+        for model in (1, 2, 3):
+            self.line(model, [1, 2], speed=model * 10, line=model)
+        self.db.executescript("""
+          UPDATE production SET cost=10, progress=0;
+          INSERT INTO reports(frame,tag,kind,category,total) VALUES
+            (1,'A','equipment','armor',120),(2,'A','equipment','armor',126),
+            (1,'A','equipment','flame',12),(2,'A','equipment','flame',14);
+        """)
+        (self.root / "rules.gz").write_bytes(
+            gzip.compress(
+                json.dumps(
+                    {
+                        "equipment": {
+                            "tank": {"role": "armor"},
+                            "auxiliary": {"role": "armor"},
+                            "flame": {"role": "flame", "roles": ["armor", "flame"]},
+                        }
+                    }
+                ).encode()
+            )
+        )
+        result = {
+            s["stages"][0]["model"]: s["stages"][0]
+            for s in self.collect(1, 2)["series"]
+        }
+        self.assertEqual({m: d["produced"] for m, d in result.items()}, {1: 1, 2: 2})
+        self.assertTrue(result[1]["estimatedProduction"])
+        self.assertFalse(result[2]["estimatedProduction"])
+
+    def test_unfinished_items_do_not_pool_and_missing_cost_is_unknown(self):
+        self.model(1)
+        self.line(1, [1, 2], speed=6)
+        self.line(1, [1, 2], speed=6, line=2)
+        self.db.execute("UPDATE production SET cost=10,progress=6*(frame-1)")
+        stage = self.collect(1, 2)["series"][0]["stages"][0]
+        self.assertEqual((stage["produced"], stage["ic"]), (0, 12))
+        self.assertTrue(stage["estimatedProduction"])
+        self.db.execute("UPDATE production SET cost=0 WHERE line=2")
+        self.assertIsNone(self.collect(1, 2)["series"][0]["stages"][0]["produced"])
+
+    def test_same_layout_sums_finished_units_after_applying_individual_costs(self):
+        self.model(1)
+        self.model(2, parent=1)
+        self.line(1, [1, 2], speed=7)
+        self.line(2, [2, 3], line=2, speed=12)
+        self.db.executescript("""
+          UPDATE production SET cost=10,progress=CASE frame WHEN 1 THEN 8 ELSE 5 END WHERE line=1;
+          UPDATE production SET cost=3,progress=0 WHERE line=2;
+        """)
+        with patch("replay.design_output.conversions", return_value={(2, "A", 2, 2)}):
+            s = self.collect(1, 3)["series"][0]["stages"][0]
+        self.assertEqual((s["ic"], s["produced"], s["converted"]), (26, 2, 4))
+
+    def test_ship_construction_without_a_launch_is_distinct_from_an_absent_log(self):
+        self.model(1, category="ship", chassis="ship_hull_light_1")
+        self.line(1, [1, 2], kind="N")
+        self.db.executescript("""
+          INSERT INTO ship_changes VALUES (1,'A',66,NULL,1),(2,'A',67,4,1);
+        """)
+        self.assertEqual(self.collect(1, 2)["series"][0]["stages"][0]["produced"], 0)
+        self.db.execute("DROP TABLE ship_changes")
+        self.assertIsNone(self.collect(1, 2)["series"][0]["stages"][0]["produced"])
+
+    def test_report_can_confirm_one_tick_between_monthly_and_daily_autosaves(self):
+        self.model(1, chassis="tank")
+        self.model(2, chassis="tank")
+        self.line(1, [1, 2, 3], line=1, speed=60)
+        self.line(2, [1, 2, 3], line=2, speed=10)
+        self.db.executescript("""
+          UPDATE frames SET hours=24 WHERE frame=2;
+          UPDATE production SET cost=10, progress=0;
+          INSERT INTO reports(frame,tag,kind,category,total) VALUES
+            (1,'A','equipment','armor',10),(2,'A','equipment','armor',17),
+            (3,'A','equipment','armor',17);
+        """)
+        (self.root / "rules.gz").write_bytes(
+            gzip.compress(b'{"equipment":{"tank":{"role":"armor"}}}')
+        )
+        result = [s["stages"][0] for s in self.collect(1, 3)["series"]]
+        self.assertEqual(
+            sorted((d["produced"], d["ic"]) for d in result), [(1, 20), (6, 120)]
+        )
+
+    def test_credits_unfinished_work_and_caps_a_finite_queue_at_the_last_order(self):
+        self.model(1)
+        self.line(1, [1, 2], speed=15)
+        self.db.execute("UPDATE production SET cost=10, progress=8, remaining=1")
+        self.db.execute("UPDATE frames SET hours=120 WHERE frame=2")
+        result = self.collect(1, 2)["series"][0]["stages"][0]
+        self.assertEqual((result["ic"], result["produced"]), (60, 1))
