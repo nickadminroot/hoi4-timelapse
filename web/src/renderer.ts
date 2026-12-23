@@ -345,7 +345,7 @@ export class Ground {
     gl.uniform4f(loc.view, cam.x - (w * 0.5) / cam.scale, cam.y - (h * 0.5) / cam.scale, cam.scale * dpr, ht)
     gl.uniform4f(loc.show, +o.relief, +o.borders, +o.contacts, +o.grid)
     gl.uniform1i(loc.paper, +(o.theme === 'paper'))
-    gl.uniform2f(loc.selected, sel.kind === 'province' ? sel.id : -1, hover)
+    gl.uniform3f(loc.selected, sel.kind === 'province' ? sel.id : -1, hover, +(sel.kind === 'front'))
     gl.uniform3fv(loc.hours, this.#hours)
     gl.uniform3fv(loc.phaseTime, phaseTime(this.#hours, m.t))
     gl.uniform1f(loc.t, m.t)

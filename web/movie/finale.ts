@@ -5,6 +5,8 @@ import { clamp, fmt, lerp, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
 import { comparisons, H, smooth, W, type Plan } from './scene'
 import { face, sans } from './sidebar'
+import { frontHistories, historyAt, secondsPerFront, type History } from './frontHistory'
+import { drawFrontPage, type FrontFrame } from './frontPage'
 import {
   equipmentName,
   comparison,
@@ -221,7 +223,9 @@ export class Finale {
   private readonly paper = background()
   private pages: Page[] = []
   private members: ReturnType<typeof register> = []
+  private histories: History[] = []
   private get duration() {
+    if (this.histories.length) return secondsPerFront * this.histories.length
     return this.focus
       ? 56 + Math.ceil(this.members.length / 22) * 7
       : this.annualCharts.length * 14 + (this.frontRows.length ? 9 : 0)
@@ -268,8 +272,14 @@ export class Finale {
     this.focus = side
     this.pages = []
     this.frontRows = []
+    this.histories = []
     if (!side) {
       const metric = part.compare
+      if (metric === 'frontHistory') {
+        this.histories = frontHistories(this.repo, this.plan.scene, part.fronts)
+        if (!this.histories.length) throw Error('No major fronts in the selected scene')
+        return
+      }
       if (metric == null || metric === 'fronts')
         this.frontRows = fronts(this.repo, this.plan.scene, part.fronts ?? [])
       const requested = metric == null ? comparisons : comparisons.filter((k) => metric === k)
@@ -1025,7 +1035,10 @@ export class Finale {
       else this.compareRows(elapsed, this.frontRows)
     })
   }
-  draw(fraction: number) {
+  frontAt(fraction: number) {
+    if (this.histories.length) return historyAt(this.histories, fraction * this.duration)
+  }
+  draw(fraction: number, front?: FrontFrame) {
     const t = Math.min(this.duration - 1e-6, fraction * this.duration),
       first = !this.index,
       last = this.index === this.plan.finale!.length - 1
@@ -1034,7 +1047,8 @@ export class Finale {
     const hue = this.focus ? this.accent[this.focus] : paper
     this.page(t, mix(paper, hue, enter(t, 0, 1.2) * enter(this.duration - t, 0, 1.2)))
     this.layer(fade, 0, 0, () => {
-      if (this.focus) {
+      if (front) drawFrontPage(this.c, this.repo, front)
+      else if (this.focus) {
         this.heading(t, this.focus)
         this.report(first ? Math.max(0, t - 0.78 * (1 - enter(t, 4, 3.5))) : t)
       } else this.compare(t)

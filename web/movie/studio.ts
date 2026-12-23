@@ -1,6 +1,8 @@
 import { language, msg } from '../src/i18n'
 import { loadFonts } from '../src/fonts'
 import { Finale, type Totals } from './finale'
+import { diameter, theatre, participants, type FrontPage } from './frontHistory'
+import type { FrontFrame } from './frontPage'
 import { chartScale, type ChartScale } from '../src/chartWindow'
 import {
   Replay,
@@ -41,7 +43,7 @@ import {
   type City,
   type View,
 } from './scene'
-import { Sidebar, face, sans, type Summary, type Plot, type Trend } from './sidebar'
+import { Sidebar, face, sans, printColor, type Summary, type Plot, type Trend } from './sidebar'
 
 const options: Options = {
   ...DEFAULT_OPTIONS,
@@ -63,18 +65,18 @@ const sideCanvas = document.createElement('canvas')
 // the Pacific must not invalidate the cached full-resolution view of Europe.
 class MapLayer extends Overlay {
   readonly ground: Ground
-  constructor(canvas: HTMLCanvasElement, w: number, h: number) {
+  constructor(canvas: HTMLCanvasElement, w: number, h: number, ground?: Ground) {
     super(canvas, repo, () => {})
     canvas.width = this.w = w
     canvas.height = this.h = h
-    this.ground = new Ground(document.createElement('canvas'), repo, true)
+    this.ground = ground ?? new Ground(document.createElement('canvas'), repo, true)
   }
-  begin(m: Moment, view: View, paint: boolean) {
+  begin(m: Moment, view: View, paint: boolean, track?: number) {
     this.cam = camera(view)
     this.marks = []
     if (!paint) return
     const { ground, ctx, w, h, cam } = this
-    ground.paint(m, cam, w, h, options, { kind: 'summary' }, -1, 1)
+    ground.paint(m, cam, w, h, options, track == null ? { kind: 'summary' } : { kind: 'front', track }, -1, 1)
     if (ground.gl.isContextLost()) throw Error('WebGL context lost')
     ctx.drawImage(ground.canvas, 0, 0)
     drawRivers(ctx, repo, cam, w, h, true)
@@ -87,6 +89,7 @@ export async function open(c: Campaign, p: Plan) {
   plan = p
   output = video
   finale = undefined
+  lens = undefined
   scene = p.scene
   scene.title ??= msg.movieEurope
   anchors.clear()
@@ -291,6 +294,12 @@ function drawCities(layer: MapLayer, list: City[] | undefined, m: Moment, sec: n
       ctx.beginPath()
       ctx.arc(x, y, 3.2, 0, Math.PI * 2)
       ctx.fill()
+      if (layer instanceof FrontMap) {
+        ctx.strokeStyle = '#1d293784'
+        ctx.lineJoin = 'round'
+        ctx.lineWidth = 3.5
+        ctx.strokeText(text, pos.x, pos.y)
+      }
       ctx.fillText(text, pos.x, pos.y)
     }
     ctx.restore()
@@ -470,6 +479,12 @@ function localWar(s: Snapshot) {
     }
   }
 }
+function palette(left: Snapshot) {
+  const colors = (options.paperColors = { '*': 0xecebdc } as Record<string, number>)
+  for (const k of Object.keys(scene.legend)) colors[k] = ink(k, left)
+  for (const side of left.localSides?.values() ?? []) colors[side] = ink(side, left)
+  return colors
+}
 async function draw(t: number, paint = true) {
   const clock = timeline.clockAt(t),
     i = locate(repo.clock, clock),
@@ -477,9 +492,7 @@ async function draw(t: number, paint = true) {
   await Promise.all([repo.fetch(i), repo.fetchWindow(i)])
   const m = repo.at(clock)!,
     { left } = m
-  const colors = (options.paperColors = { '*': 0xecebdc } as Record<string, number>)
-  for (const k of Object.keys(scene.legend)) colors[k] = ink(k, left)
-  for (const side of left.localSides?.values() ?? []) colors[side] = ink(side, left)
+  palette(left)
   main.begin(m, scene.view, paint)
   const reserved = column.x + column.width + 13
   main.marks.push({ x: reserved / 2, y: H / 2, w: reserved, h: H })
@@ -547,9 +560,79 @@ export async function prepareFinale(stats: Totals) {
 export function chapter(i: number) {
   finale!.chapter(i)
 }
+// Once the last map frame has been captured the full-size GPU buffer can
+// serve the circular front views. Keep town labels inside the clipped disc.
+class FrontMap extends MapLayer {
+  readonly views = new WeakMap<
+    FrontPage['row'],
+    ReturnType<typeof theatre> & { countries: ReturnType<typeof participants> }
+  >()
+  private last?: FrontFrame
+  override fits(b: Mark, margin = 4) {
+    const r = diameter / 2
+    return (
+      Math.hypot(Math.abs(b.x - r) + b.w / 2, Math.abs(b.y - r) + b.h / 2) < r - 17 && super.fits(b, margin)
+    )
+  }
+  async frame(page: FrontPage): Promise<FrontFrame> {
+    const { row, hour, codes } = page
+    if (this.last?.page.row === row && this.last.page.hour === hour) return { ...this.last, page }
+    let place = this.views.get(row)
+    if (!place) {
+      await repo.fetch(row.first - 1)
+      const start = repo.at(row.hours[0])!.left
+      place = {
+        ...theatre(repo, row, start.tracks.get(row.track)?.edges ?? []),
+        countries: participants(repo, row),
+      }
+      this.views.set(row, place)
+    }
+    const i = locate(repo.clock, hour)
+    await Promise.all([repo.fetch(i), repo.fetchWindow(i)])
+    const m = repo.at(hour)!,
+      { left } = m
+    const colors = palette(left)
+    const { countries } = place
+    const sides = codes.map((code, j) => {
+      colors[code] = ink(code, left)
+      return {
+        name: scene.legend[code] || repo.name(code, left),
+        color: printColor(colors[code]),
+        flags: (faction(code) ? countries[j] : [{ tag: code, first: row.hours[0] }]).flatMap(
+          ({ tag, first }) => {
+            const image = flagAt(m)(tag)
+            return image && hour >= first ? [{ image, first }] : []
+          },
+        ),
+      }
+    })
+    this.begin(m, place.view, true, row.track)
+    const r = diameter / 2
+    for (const id of repo.cities) {
+      const { x, y } = this.project(id)
+      if (Math.hypot(x - r, y - r) > r - 42 || this.marks.some((b) => Math.hypot(x - b.x, y - b.y) < 112))
+        continue
+      drawCities(this, [[id]], m, Infinity)
+      if (this.marks.length >= 8) break
+    }
+    return (this.last = {
+      page,
+      title: place.title || sides.map((s) => s.name).join(' · '),
+      map: this.canvas,
+      sides,
+    })
+  }
+}
+let lens: FrontMap | undefined
 async function paint(t: number) {
-  if (finale) finale.draw(t)
-  else await draw(t)
+  if (!finale) {
+    await draw(t)
+    return
+  }
+  const front = finale.frontAt(t)
+  if (!front) return finale.draw(t)
+  lens ??= new FrontMap(document.createElement('canvas'), diameter, diameter, main.ground)
+  finale.draw(t, await lens.frame(front))
 }
 export async function preview(t: number) {
   await paint(t)

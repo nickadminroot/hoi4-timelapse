@@ -143,6 +143,27 @@ class Production(unittest.TestCase):
         self.assertIn("START=271\nEND=331\ntitle=Compare", meta)
         self.assertEqual(len(index.splitlines()), 4)
 
+    def test_named_fronts_have_separate_markers_within_the_same_clip(self):
+        shot = {
+            "title": "Fronts",
+            "compare": "frontHistory",
+            "seconds": 4.125,
+            "fronts": [[8, "A"], [10, "B"], [3, "C"]],
+        }
+        plan = {"scene": {"seconds": 2}, "fps": 24, "finale": [shot]}
+        self.assertEqual(timing(plan), 6.125)
+        meta, index = chapter_text(plan)
+        self.assertIn("START=48\nEND=81\ntitle=A", meta)
+        self.assertIn("START=81\nEND=114\ntitle=B", meta)
+        self.assertIn("START=114\nEND=147\ntitle=C", meta)
+        self.assertEqual(index.splitlines()[-1], "00:00:04  C")
+        self.assertEqual(shot["startFrame"], 48)
+        for kind in ["fronts", "frontHistory"]:
+            shot["compare"] = kind
+            if kind == "frontHistory":
+                del shot["fronts"]
+            self.assertIn("START=48\nEND=147\ntitle=Fronts", chapter_text(plan)[0])
+
     def test_silent_statistics_after_narration(self):
         plan = {
             "scene": {"beats": [{"text": "Intro"}]},

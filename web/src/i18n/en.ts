@@ -1647,6 +1647,8 @@ export const en: typeof ru = {
   sharedAirLosses:
     ' Losses in shared air regions are split between fronts. Figures for each front are estimates.',
   finale: {
+    ongoing: 'Ongoing',
+    closed: 'Closed',
     byCountry: 'Production by country',
     byYear: 'Production by year',
     byType: 'Production by type',

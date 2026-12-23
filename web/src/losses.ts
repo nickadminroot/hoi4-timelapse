@@ -316,9 +316,11 @@ export function addFrontLosses(meta: Meta, series: Series, data?: LossData) {
       sums[j] = codes.map((code, slot) => {
         const target = sides[code],
           before = previous.length ? sums[j - 1][slot] : {}
-        const total = { ...before, people: target.front_losses ?? 0 }
+        const total: Amounts = { ...before, people: target.front_losses ?? 0 }
         const delta = byDay.get(`${track}/${frame}/${code}`)
         if (delta) add(total, delta)
+        // Preserve the coverage of any selected interval, independently of the weekly window.
+        if (total.air_gap) target.air_gaps = total.air_gap
         const past =
           cursor > 0 && meta.frames[points[cursor - 1][0] - 1].run === run ? sums[cursor - 1][slot] : {}
         if (people && target.front_losses != null)

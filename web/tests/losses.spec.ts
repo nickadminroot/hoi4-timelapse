@@ -145,6 +145,8 @@ test('air history gaps expire without inventing zero loss or hiding land totals'
   expect(series.fronts[1].points[4][2].C.week_aircraft).toBeUndefined()
   expect(series.fronts[1].points[4][2].C.week_air_ic).toBeUndefined()
   expect(series.fronts[1].points[5][2].C.week_air_ic).toBe(3)
+  expect(series.fronts[1].points[5][2].C.air_gaps).toBe(1)
+  expect(series.fronts[1].points[6][2].A.air_gaps).toBeUndefined()
 })
 
 test('inventories are snapshots, leave the old camp immediately and never inflate output or losses', () => {

@@ -26,7 +26,7 @@ export const movieTitles: Record<(typeof mainCurves)[number], string> = {
 }
 
 // Keep the in-game hue while giving the thin lines and numbers enough contrast on water.
-function printColor(color: number) {
+export function printColor(color: number) {
   const [r, g, b] = rgb(color)
   const luma = 0.24 * r + 0.66 * g + 0.1 * b
   const channel = (n: number) => Math.min(255, Math.max(0, Math.round((n - luma) * 1.5 + Math.min(luma, 78))))

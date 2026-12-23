@@ -514,6 +514,7 @@ const groundless = (n: Counts, fields: Series) => {
   for (const k of fields.airKeys || []) reset[k] = n[k] || 0
   // Combat history and missions belong to the line, independent of the unit cutoff.
   for (const k of fields.frontKeys || []) if (n[k] != null) reset[k] = n[k]
+  if (n.air_gaps) reset.air_gaps = n.air_gaps
   return reset
 }
 export class Snapshot {
