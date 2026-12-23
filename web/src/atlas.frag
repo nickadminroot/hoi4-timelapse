@@ -16,7 +16,7 @@ uniform highp sampler2D footprint;
 uniform vec4 view;           // world origin xy, pixels per world unit, physical height
 uniform vec4 show;           // relief, borders, contacts, grid
 uniform vec2 world;
-uniform vec2 selected;
+uniform vec3 selected;
 uniform float t;
 uniform float dpr;
 uniform float heatmap;
@@ -318,6 +318,12 @@ void main(){
           float fire=power*smoothstep(0.,.7,pressure)*(1.-smoothstep(.65,1.8,d/sw));
           wash=max(wash,.68*fire*(1.-smoothstep(.05,.75,flowing)));
           float emphasis=testFlag(controller,32u)*testFlag(other,32u);
+          // Inside a film close-up distinguish this track from simultaneous
+          // fighting on neighbouring lines, including other local wars.
+          if(film && selected.z>.5){
+            power*=mix(.21,1.,emphasis);
+            emphasis*=3.;
+          }
           // Leave a pair of light banks visible around the blue river pen.
           float bank=show.x*smoothstep(.012,.14,channel)*smoothstep(1.,3.,zoom)*(.51+.045*zoom);
           line=max(line,power*(1.-smoothstep(.41,1.47,d-emphasis*.42-bank)));

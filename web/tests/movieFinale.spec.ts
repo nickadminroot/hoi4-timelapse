@@ -42,16 +42,25 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         production: { air: { 1940: 357 } },
       }
       const { Finale } = (window as any).report
+      const f = (n: number) => ({
+        front_losses: n,
+        loss_ground_ic: n * 2,
+        loss_aircraft: n * 3,
+        front_battles: 4,
+      })
       const movie: Finale = new Finale(
         c,
         {
           labels: { countries: { AA: 'Alba', BB: 'Bora' } },
           nationalFlag: (code: string) => code,
+          date: () => '1941-01-01 00:00',
+          clock: [0, 24],
+          series: { fronts: { 3: { points: [[2, 5, { 'F:A': f(13), 'F:B': f(19) }]] } } },
           meta: { frames: [{ date: '1940-01-01 00:00' }, { date: '1941-01-01 00:00' }] },
         },
         {
           scene: { from: 1, to: 2, legend: { 'F:A': 'West', 'F:B': 'East' } },
-          finale: [{ side: 'F:A' }, { compare: 'production' }],
+          finale: [{ side: 'F:A' }, { compare: 'production' }, { compare: 'frontHistory' }],
         },
         { years: [1940], ends: [2], partial: [], sides: { 'F:A': side, 'F:B': side } },
         flags,
@@ -89,9 +98,42 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       const chart = frame(1, 0.8)
       // Inspect an unobscured point in the same equipment band on each side.
       const colors = [845, 1075].map((x) => Array.from(c.getImageData(x, 420, 1, 1).data))
-      return { pages, chart, colors, producers, opening, icons }
+      movie.chapter(2)
+      movie.draw(0.9, {
+        page: movie.frontAt(0.9)!,
+        map: canvas,
+        title: 'North',
+        sides: [
+          { name: 'West', color: '#73504a', flags: [] },
+          { name: 'East', color: '#0680b4', flags: [] },
+        ],
+      })
+      const history = strings.splice(0)
+      movie.chapter(1)
+      return { pages, chart, colors, producers, opening, icons, history, reset: movie.frontAt(0.5) == null }
     })
     const { pages, chart, colors } = frames
+    expect(frames.reset).toBe(true)
+    const entries = frames.history.map((s) => s.label)
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        'North',
+        messages.losses,
+        messages.manpower,
+        messages.equipmentIc,
+        messages.aircraft,
+        messages.finale.ongoing,
+      ]),
+    )
+    for (const [label, values] of [
+      ['West', ['13', '26', '39']],
+      ['East', ['19', '38', '57']],
+    ] as const) {
+      const x = frames.history.find((s) => s.label === label)!.x
+      for (const v of values)
+        expect(Math.abs(frames.history.find((s) => s.label === v)!.x - x)).toBeLessThan(40)
+    }
+    expect(entries.filter((t) => t.includes('1941'))).toHaveLength(1)
     for (const page of [...pages, chart]) {
       expect(page.filter(({ x, y }) => y > 970 || (y < 200 && x > 1000))).toEqual([])
     }

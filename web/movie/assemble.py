@@ -15,14 +15,33 @@ def quote(value):
     return "".join(("\\" if c in r"\;#=" else "") + c for c in value.replace("\n", " "))
 
 
+def chapter_marks(plan):
+    """Named front pages share one rendered clip and one audio timeline."""
+    for shot in scenes(plan):
+        start = shot["startFrame"]
+        frames = round(shot["seconds"] * plan["fps"])
+        fronts = shot.get("fronts") if shot.get("compare") == "frontHistory" else None
+        if not fronts or not all(title for _, title in fronts):
+            yield start, start + frames, shot["title"]
+            continue
+        # The renderer samples both endpoints, at i / (frames - 1).
+        count = len(fronts)
+        if frames < count:
+            raise ValueError("Fewer video frames than front pages")
+        cursor = start
+        for i, (_, title) in enumerate(fronts, 1):
+            end = start + (
+                frames if i == count else ((frames - 1) * i + count - 1) // count
+            )
+            yield cursor, end, title
+            cursor = end
+
+
 def chapter_text(plan):
     fps = plan["fps"]
     chapters = [";FFMETADATA1"]
     index = []
-    for s in scenes(plan):
-        start = s["startFrame"]
-        end = start + round(s["seconds"] * fps)
-        title = s["title"]
+    for start, end, title in chapter_marks(plan):
         chapters += [
             "[CHAPTER]",
             f"TIMEBASE=1/{fps}",
@@ -247,12 +266,12 @@ def export(root, dest, plan, music, gain, title, *, voice=False):
             ["ffprobe", "-v", "error", "-show_chapters", "-of", "json", str(film)]
         )
         stored = json.loads(info)["chapters"]
-        for chap, shot in zip(stored, scenes(plan), strict=True):
+        for chap, (start, _, name) in zip(stored, chapter_marks(plan), strict=True):
             if (
-                abs(float(chap["start_time"]) * fps - shot["startFrame"]) > 0.5
-                or chap["tags"]["title"] != shot["title"]
+                abs(float(chap["start_time"]) * fps - start) > 0.5
+                or chap["tags"]["title"] != name
             ):
-                raise ValueError("Invalid chapter in exported film: " + shot["title"])
+                raise ValueError("Invalid chapter in exported film: " + name)
         film.replace(dest)
     print(f"{dest}   {stamp(seconds)}   {len(files)} cuts")
 
