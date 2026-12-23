@@ -171,8 +171,11 @@ def main():
         args.roster.open(newline="", encoding="utf-8") as file,
     ):
         players = roster(db, file, args.away)
-        periods = player_fronts(
-            db, players, scene.get("from", 1), scene.get("to", config["count"]), read
+        first, last = scene.get("from", 1), scene.get("to", config["count"])
+        periods = player_fronts(db, players, first, last, read)
+        # Do not lose players who flew, produced, or never met a human army.
+        plan["playerCountries"] = sorted(
+            {t for i in range(first, last + 1) for t in players[i]}
         )
     print(json.dumps(restrict(plan, periods), indent=2, ensure_ascii=False))
 

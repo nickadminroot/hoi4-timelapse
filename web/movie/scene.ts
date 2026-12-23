@@ -29,10 +29,13 @@ export const comparisons = ['production', 'casualties', 'equipment', 'aircraft']
 export type AnnualMetric = (typeof comparisons)[number]
 export type FinalePart = { title: string; seconds: number } & (
   | { side: 'F:A' | 'F:B' }
-  | { side?: never; compare?: AnnualMetric | 'fronts' | 'frontHistory'; fronts?: [number, string][] }
+  | { side?: never; compare?: AnnualMetric | 'fronts' | 'frontHistory' | 'honours'; fronts?: [number, string][] }
 )
 export type PlayerPeriod = { from: number; to: number; players: string[] }
 export type Plan = {
+  playerCountries?: string[]
+  botMinShare?: number
+  playerMinShare?: number
   resolution?: '1080p' | '2160p'
   playerFronts?: Record<number, PlayerPeriod[]>
   finale?: FinalePart[]

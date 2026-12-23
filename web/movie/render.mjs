@@ -243,7 +243,8 @@ try {
           c.camps,
           String(scene.from),
           String(scene.to),
-          ...(parts.some((p) => p.compare === 'frontHistory') ? [resolve(repo)] : []),
+          resolve(repo),
+          resolve(script),
         ],
         { cwd: resolve(root, '..'), maxBuffer: 16 * 1024 * 1024 },
       )

@@ -1,4 +1,6 @@
-PRAGMA user_version = 7;
+PRAGMA user_version = 8;
+-- Occupied lobby seats per country. No names. A seat may outlast a connection.
+CREATE TABLE player_seats(frame INTEGER,tag TEXT,seats INTEGER,PRIMARY KEY(frame,tag)) WITHOUT ROWID;
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE frames(frame INTEGER PRIMARY KEY, source TEXT, sha256 TEXT, bytes INTEGER, game_id TEXT, player TEXT,
  version TEXT, save_version INTEGER, checksum TEXT, hours INTEGER, date TEXT, delta_hours INTEGER, run INTEGER);

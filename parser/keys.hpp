@@ -11,6 +11,8 @@ enum : unsigned short {
   save_version = 13469,
   game_unique_id = 15232,
   player = 10805,
+  player_countries = 13671,
+  user = 226,
   checksum = 377,
   provinces = 10288,
   states = 11835,

@@ -23,21 +23,25 @@ DAMAGE = ["org_damage", "str_damage", "air_org_damage", "air_str_damage"]
 AIR = ["air_power", "planes_lost"]
 
 
-def _reports(db, gear=None):
-    reports = defaultdict(list)
+def unique_reports(db, first_frame=None, last_frame=None):
     for frames, hours in _branches(db):
+        if first_frame is not None and (
+            frames[-1] <= first_frame or frames[0] > last_frame
+        ):
+            continue
         # Local IDs and army/theatre references are not stable. Different
         # theatres may also own identical copies of one report in a single save.
         first = {}
         seen = set()
-        for i, b, h, p, d, a, ld, la in db.execute(
+        for i, b, h, p, d, a, ld, la, fd, fa in db.execute(
             """
-            SELECT b.frame,b.battle,b.hours,b.province,d.people_lost,a.people_lost,d.leader,a.leader
+            SELECT b.frame,b.battle,b.hours,b.province,d.people_lost,a.people_lost,d.leader,a.leader,
+                   d.air_factor,a.air_factor
             FROM battles b JOIN frames f USING(frame)
             JOIN battle_sides d USING(frame,battle) JOIN battle_sides a USING(frame,battle)
             WHERE b.frame BETWEEN ? AND ? AND b.hours>=? AND b.hours<=f.hours
               AND d.attacker=0 AND a.attacker=1 ORDER BY b.frame,b.battle""",
-            (frames[0], frames[-1], hours[0]),
+            (frames[0], min(frames[-1], last_frame or frames[-1]), hours[0]),
         ):
             key = h, p, d, a, ld, la
             # Several divisions can be destroyed in the same place and hour,
@@ -68,11 +72,17 @@ def _reports(db, gear=None):
                 # actual report. The same closure must not yield an estimate.
                 stop = bisect_right(hours, h)
                 frame = min(i, frames[stop]) if stop < len(frames) else i
-                reports[frame].append((h, p, tags, (d, a)))
-                if gear is not None and equipment:
-                    # Model IDs must be resolved in the first save containing
-                    # the report. Its date can precede that observation.
-                    gear[i].append((p, tags, equipment))
+                if first_frame is None or first_frame < frame:
+                    yield frame, i, h, p, tags, (d, a), (fd, fa), equipment
+
+
+def _reports(db, gear=None):
+    reports = defaultdict(list)
+    for frame, i, h, p, tags, lost, _, equipment in unique_reports(db):
+        reports[frame].append((h, p, tags, lost))
+        if gear is not None and equipment:
+            # Model IDs are local to the first save containing the report.
+            gear[i].append((p, tags, equipment))
     return reports
 
 

@@ -420,6 +420,8 @@ struct Writer {
            f.version, f.save_version, f.checksum, f.date, game_date(f.date),
            last_run == f.run ? std::optional(f.delta_hours) : std::nullopt,
            f.run);
+    for (const auto &[tag, count] : f.player_seats)
+      db.row("player_seats", n, tag, count);
     air.write(db, n, f.run, f.date, f.air_history);
     statistics(n, f);
     nations(n, f);

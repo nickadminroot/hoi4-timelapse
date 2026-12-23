@@ -6,6 +6,7 @@ import { msg } from '../src/i18n'
 import { comparisons, H, smooth, W, type Plan } from './scene'
 import { face, sans } from './sidebar'
 import { frontHistories, historyAt, secondsPerFront, type History } from './frontHistory'
+import { honoursPages, drawHonours, type HonourPage } from './honours'
 import { drawFrontPage, type FrontFrame } from './frontPage'
 import {
   equipmentName,
@@ -15,6 +16,7 @@ import {
   type Comparison,
   fronts,
   groups,
+  grouped,
   outputYears,
   producerBands,
   type Band,
@@ -225,7 +227,9 @@ export class Finale {
   private pages: Page[] = []
   private members: ReturnType<typeof register> = []
   private histories: History[] = []
+  private honours: HonourPage[] = []
   private get duration() {
+    if (this.honours.length) return this.honours.length * 10
     if (this.histories.length) return secondsPerFront * this.histories.length
     return this.focus
       ? 56 + Math.ceil(this.members.length / 22) * 7
@@ -275,8 +279,21 @@ export class Finale {
     this.pages = []
     this.frontRows = []
     this.histories = []
+    this.honours = []
     if (!side) {
       const metric = part.compare
+      if (metric === 'honours') {
+        const h = this.stats.honours
+        if (!h) throw Error('Missing combat statistics')
+        this.honours = honoursPages(h, this.stats.years, (tag) => {
+          const info = h.flags[tag] ?? ['', '', '']
+          return {
+            name: repoName(this.repo, tag, info[1]),
+            image: this.images.get(this.repo.nationalFlag(tag, ...info) ?? ''),
+          }
+        })
+        return
+      }
       if (metric === 'frontHistory') {
         this.histories = frontHistories(
           this.repo,
@@ -308,14 +325,23 @@ export class Finale {
       if (k === 'rest') return { ...row, name: text.otherCountries, color: '#acb5b6' }
       if (!colors.has(k))
         colors.set(k, colors.size === 0 ? this.accent[side] : pigments[(colors.size - 1) % pigments.length])
-      return { ...row, name: this.countries.get(k)!, color: colors.get(k)!, image: this.flag(k, side) }
+      return {
+        ...row,
+        name: this.countries.get(k)!,
+        color: colors.get(k)!,
+        image: this.flag(k, side),
+      }
     }
     const add = (time: number, spread: Spread) => this.pages.push({ time, spread })
-    const output = rank(data.output).map(country),
+    const output = rank(grouped(data.output, data.visible), 14).map(country),
       unit = 'IC'
     add(0, { rows: output, unit, kind: 'countries', title: text.byCountry })
     add(7.6, { rows: output, unit, kind: 'years', title: text.byYear })
-    const groupColor: Dict<string> = { general: this.accent[side], air: '#327e80', tanks: '#b26c43' }
+    const groupColor: Dict<string> = {
+      general: this.accent[side],
+      air: '#327e80',
+      tanks: '#b26c43',
+    }
     const equipment = rank(data.equipment).map((row) => ({
       ...row,
       name: groups[row.key],
@@ -328,7 +354,7 @@ export class Finale {
     for (const group of equipment) {
       const rows = subtypes(group, data.producers[group.key]).map((row, i) => ({
         ...row,
-        producers: producerBands(row.parts, group.value),
+        producers: producerBands(row.parts, group.value, data.visible),
         color: subtypeColor(group.color, i),
         name: equipmentName[row.key] ?? msg.other,
       }))
@@ -336,13 +362,13 @@ export class Finale {
       at += (17 * weight(group)) / duration
     }
     add(37, {
-      rows: rank(data.inflicted).map(country),
+      rows: rank(grouped(data.inflicted, data.visible), 14).map(country),
       unit: msg.metricsTroops,
       kind: 'inflicted',
       title: text.inflicted,
     })
     add(46.5, {
-      rows: rank(data.lost).map(country),
+      rows: rank(grouped(data.lost, data.visible), 14).map(country),
       unit: msg.metricsTroops,
       kind: 'lost',
       title: text.lost,
@@ -507,8 +533,14 @@ export class Finale {
   private outer(page: Spread, row: Item, a: number, b: number, p: number, year: number, zoom = 0) {
     const annual = page.kind === 'years',
       parts = annual
-        ? this.stats.years.map((y, i) => ({ value: row.parts[y] ?? 0, color: this.yearColor(i) }))
-        : subtypes(row).map((r, i) => ({ value: r.value, color: subtypeColor(row.color, i) }))
+        ? this.stats.years.map((y, i) => ({
+            value: row.parts[y] ?? 0,
+            color: this.yearColor(i),
+          }))
+        : subtypes(row).map((r, i) => ({
+            value: r.value,
+            color: subtypeColor(row.color, i),
+          }))
     let from = a
     for (const [i, part] of parts.entries()) {
       const to = from + ((b - a) * part.value) / row.value,
@@ -780,7 +812,7 @@ export class Finale {
       })
     }
   }
-  // The register retains every country behind the grouped tail of each chart.
+  // All players have a row, even when the chart has no room for a flag.
   // Split at a fixed row count so small nations are as legible as large ones.
   private roll(t: number) {
     const from = Math.floor(t / 7) * 22,
@@ -792,8 +824,9 @@ export class Finale {
       color = this.accent[this.focus!]
     this.title(text.allCountries, alpha)
     this.layer(alpha, 0, 0, () => {
-      this.line(W / 2, 255, W / 2, 962)
-      for (let j = 0; j < 2; j++) {
+      const split = rows.length > 1 ? Math.ceil(rows.length / 2) : 1
+      if (rows.length > 1) this.line(W / 2, 255, W / 2, 962)
+      for (let j = 0; j < Math.min(rows.length, 2); j++) {
         const x = margin + j * 886
         this.small('IC', x + 466, 269, 'right')
         this.small(text.columns, x + 649, 269, 'right', muted, 155)
@@ -801,9 +834,9 @@ export class Finale {
         this.line(x, 302, x + 818, 302)
       }
       for (const [i, row] of rows.entries()) {
-        const x = margin + (i < 11 ? 0 : 886),
-          y = 348 + (i % 11) * height,
-          show = enter(elapsed, 0.057 * (i % 11) + (i < 11 ? 0 : 0.23), 0.52)
+        const x = margin + (i < split ? 0 : 886),
+          y = 348 + (i % split) * height,
+          show = enter(elapsed, 0.057 * (i % split) + (i < split ? 0 : 0.23), 0.52)
         this.layer(show, 0, 12 * (1 - show), () => {
           const image = this.flag(row.id, this.focus!)
           if (image) this.flagMark(image, x, y, 44)
@@ -1055,7 +1088,12 @@ export class Finale {
     const hue = this.focus ? this.accent[this.focus] : paper
     this.page(t, mix(paper, hue, enter(t, 0, 1.2) * enter(this.duration - t, 0, 1.2)))
     this.layer(fade, 0, 0, () => {
-      if (front) drawFrontPage(this.c, this.repo, front)
+      if (this.honours.length) {
+        const page = this.honours[Math.floor(t / 10)],
+          u = t % 10
+        const show = enter(u, 0, 0.52) * (page === this.honours.at(-1) ? 1 : enter(10 - u, 0, 0.48))
+        this.layer(show, 0, 12 * (1 - show), () => drawHonours(this.c, page, u))
+      } else if (front) drawFrontPage(this.c, this.repo, front)
       else if (this.focus) {
         this.heading(t, this.focus)
         this.report(first ? Math.max(0, t - 0.78 * (1 - enter(t, 4, 3.5))) : t)

@@ -201,7 +201,11 @@ string save(int day, bool complete, bool divisions = false) {
                                    field(10349, num(15)) + field(109, num(24)) +
                                    obj(10485, obj(63, ship + convoy)) +
                                    obj(10486, obj(63, convoy))));
-  return "HOI4bin" + battle + field(k::date, num(60759360 + day * 24)) +
+  auto seats = entry("A", field(k::user, str("One"))) +
+               entry("A", field(k::user, str("Two"))) + entry("B", "") +
+               entry("---", field(k::user, str("Observer")));
+  return "HOI4bin" + obj(k::player_countries, seats) + battle +
+         field(k::date, num(60759360 + day * 24)) +
          field(k::checksum, str("sample")) + obj(k::provinces, provinces) +
          obj(k::states, field(num(1), block(state))) +
          obj(k::equipments,
@@ -218,15 +222,15 @@ string save(int day, bool complete, bool divisions = false) {
 } // namespace sample
 void multiplayer() {
   using namespace sample;
-  auto seats = entry("AAA", field(226, str("One")) +
+  auto seats = entry("AAA", field(key::user, str("One")) +
                                 field(key::country_leader, num(1))) +
-               entry("AAA", field(226, str("Two")) +
+               entry("AAA", field(key::user, str("Two")) +
                                 field(key::country_leader, num(0))) +
                entry("---", "");
   auto orders = obj(12462, obj(13815, "") + obj(13815, "") + obj(13959, ""));
   auto army = obj(12217, obj(12058, orders) + obj(12058, obj(12462, ""))) +
               obj(11079, obj(11171, ""));
-  auto r = roster("HOI4bin" + obj(13671, seats) +
+  auto r = roster("HOI4bin" + obj(key::player_countries, seats) +
                   obj(key::countries, entry("AAA", army) + entry("BBB", "")));
   check(r.present && r.seats.size() == 3 && r.seats[0].leader == 1 &&
             r.seats[1].leader == 0 && r.seats[1].tag == "AAA" &&
@@ -368,7 +372,9 @@ void national_data() {
     check(sqlite3_step(s) == SQLITE_ROW && sqlite3_column_int(s, 0) == expected,
           q);
   };
-  expect("PRAGMA user_version", 7);
+  expect("PRAGMA user_version", 8);
+  expect("SELECT count(*) FROM player_seats WHERE tag='A' AND seats=2", 3);
+  expect("SELECT count(*) FROM player_seats WHERE tag!='A'", 0);
   expect("SELECT count(*) FROM deployment_stock WHERE tag='A' AND model=77 AND "
          "amount_raw=625000",
          3);

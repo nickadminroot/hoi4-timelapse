@@ -2,6 +2,7 @@
 #include "hoi4.hpp"
 #include "keys.hpp"
 #include "nation_reader.hpp"
+#include "roster.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -723,6 +724,13 @@ struct Decoder {
             break;
           case key::save_version:
             frame.save_version = v.num();
+            break;
+          case key::player_countries:
+            if (v.object())
+              read_seats(r, [&](const Seat &s) {
+                if (s.tag != "---" && !s.user.empty())
+                  ++frame.player_seats[s.tag];
+              });
             break;
           case key::player:
             frame.player = v.str();

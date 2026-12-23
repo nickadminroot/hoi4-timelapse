@@ -57,7 +57,7 @@ class Prices:
             db.execute("SELECT 1 FROM sqlite_master WHERE name='stockpiles'").fetchone()
         )
 
-    def update(self, frame):
+    def update(self, frame, *, wings=True):
         # Model numbers are local to a save. A revision is a particular design,
         # including its modules. Conversions quote a different operation.
         self.models = dict(
@@ -82,7 +82,7 @@ class Prices:
             for family in ("motorized_equipment", "train_equipment"):
                 if kind.startswith(family + "_"):
                     self.supply[tag, family] = cost
-        if self.air:
+        if self.air and wings:
             self._wings(frame)
 
     def price(self, rev, tag):

@@ -7,8 +7,12 @@ import type { AnnualMetric, Plan, Scene } from './scene'
 export type Side = (typeof camps)[number]
 export type Matrix = Dict<Dict<number>>
 export type National = 'output' | 'inflicted' | 'lost'
-type Report = Record<National | 'equipment', Matrix> & { flags: Dict<[string, string, string]> }
+type Report = Record<National | 'equipment', Matrix> & {
+  visible?: string[]
+  flags: Dict<[string, string, string]>
+}
 export type Totals = {
+  honours?: import('./honours').Honours
   frontStock?: FrontStock
   years: number[]
   partial: number[]
@@ -42,7 +46,11 @@ export function outputYears(
     return `${dateLabel(start, 'mini')} – ${dateLabel(end, 'short')}`
   })
 }
-export const groups: Dict<string> = { general: text.general, air: msg.aircraft, tanks: msg.tanks }
+export const groups: Dict<string> = {
+  general: text.general,
+  air: msg.aircraft,
+  tanks: msg.tanks,
+}
 export const equipmentName: Dict<string> = {
   infantry: msg.infantry,
   support: msg.supportEquipment,
@@ -79,18 +87,35 @@ export const equipmentName: Dict<string> = {
 export const total = (rows: Slice[]) => rows.reduce((s, row) => s + row.value, 0)
 export function rank(matrix: Matrix, limit = 9): Slice[] {
   const rows = Object.entries(matrix)
-    .map(([key, parts]) => ({ key, parts, value: Object.values(parts).reduce((s, n) => s + n, 0) }))
+    .map(([key, parts]) => ({
+      key,
+      parts,
+      value: Object.values(parts).reduce((s, n) => s + n, 0),
+    }))
     .filter((d) => d.value > 0)
     .sort((a, b) => b.value - a.value)
+  const rest = rows.findIndex((r) => r.key === 'rest')
+  if (rest >= 0) rows.push(...rows.splice(rest, 1))
   if (rows.length <= limit) return rows
   const tail = rows.splice(limit - 1),
     parts: Dict<number> = {}
   for (const row of tail) for (const [key, n] of Object.entries(row.parts)) parts[key] = (parts[key] ?? 0) + n
   return [...rows, { key: 'rest', parts, value: total(tail) }]
 }
-// Keep small countries in the register, even if their sector would be subpixel.
+// Preserve camp totals and sub-splits. Selection must not change the scale of a chart.
+export function grouped(matrix: Matrix, visible?: string[]) {
+  if (!visible) return matrix
+  const keep = new Set(visible),
+    rows: Matrix = {}
+  for (const [tag, values] of Object.entries(matrix)) {
+    const dest = (rows[keep.has(tag) ? tag : 'rest'] ??= {})
+    for (const [k, n] of Object.entries(values)) dest[k] = (dest[k] ?? 0) + n
+  }
+  return rows
+}
+// A player's place in the register is independent of arc length or production.
 export function register(data: Report) {
-  const ids = new Set([data.output, data.inflicted, data.lost].flatMap(Object.keys))
+  const ids = new Set(data.visible ?? [data.output, data.inflicted, data.lost].flatMap(Object.keys))
   const sum = (v: Dict<number> = {}) => Object.values(v).reduce((a, b) => a + b, 0)
   return Array.from(ids, (id) => ({
     id,
@@ -115,11 +140,11 @@ export function subtypes(group: Slice, producers?: Matrix) {
 }
 // A flag needs about 26 px of arc on the outer ring. Pool smaller
 // contributions within each subtype, preserving its full angle and total.
-export function producerBands(parts: Dict<number>, total: number): Band[] {
+export function producerBands(parts: Dict<number>, total: number, visible?: string[]): Band[] {
   const bands: Band[] = []
   let rest = 0
   for (const [key, amount] of Object.entries(parts)) {
-    if (amount >= total * 0.014) bands.push({ key, amount })
+    if ((!visible || visible.includes(key)) && amount >= total * 0.014) bands.push({ key, amount })
     else rest += amount
   }
   bands.sort((a, b) => b.amount - a.amount)
@@ -205,7 +230,7 @@ function equipmentLost(repo: Replay, side: Side, before: number, end: number): C
   // debit as the map, and scale the bands to that column in the renderer.
   return { value, bands, lower }
 }
-function countryBands(matrix: Matrix, year: number): Band[] {
+function countryBands(matrix: Matrix, year: number, visible?: string[]): Band[] {
   const rows = Object.entries(matrix)
     .map(([key, counts]) => ({ key, amount: counts[year] ?? 0 }))
     .filter((row) => row.amount > 0)
@@ -213,9 +238,10 @@ function countryBands(matrix: Matrix, year: number): Band[] {
   // Rank afresh each year. A country that left the war early may account
   // for most of a small year's losses. Keep enough room for each flag.
   const threshold = rows.reduce((n, row) => n + row.amount, 0) * 0.06
-  const tail = rows.splice(Math.min(5, rows.filter((row) => row.amount >= threshold).length))
-  if (tail.length) rows.push({ key: 'rest', amount: tail.reduce((n, row) => n + row.amount, 0) })
-  return rows
+  const shown = rows.filter((r) => (!visible || visible.includes(r.key)) && r.amount >= threshold).slice(0, 5)
+  const rest = rows.reduce((n, r) => n + (shown.includes(r) ? 0 : r.amount), 0)
+  if (rest) shown.push({ key: 'rest', amount: rest })
+  return shown
 }
 export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: AnnualMetric): Comparison {
   let before = scene.from
@@ -228,7 +254,7 @@ export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: An
       if (!matrix || (metric !== 'production' && end == null)) return missing
       const bands =
         metric === 'casualties'
-          ? countryBands(matrix, year)
+          ? countryBands(matrix, year, data.visible)
           : ordered[metric]
               .map((key) => ({ key, amount: matrix[key]?.[year] ?? 0 }))
               .filter((row) => row.amount > 0)

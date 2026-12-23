@@ -1,5 +1,6 @@
 """Break the movie's two camp totals down without changing an imported replay."""
 
+import json
 import sys
 from collections import Counter, defaultdict
 from functools import cache
@@ -91,6 +92,29 @@ def family(category, kind, role=None):
     return "general", "other"
 
 
+def war_losses(db, first, last, dates):
+    # Match Timeline::step's directed war counter. Never attribute the
+    # initial balance, a missed pre-existing war, or a correction twice.
+    peaks = {}
+    # At a mid-campaign cut respect maxima established before the cut.
+    run_start = db.execute(
+        "SELECT min(frame) FROM frames WHERE run=(SELECT run FROM frames WHERE frame=?)",
+        (first,),
+    ).fetchone()[0]
+    for i, a, b, start, x, y in db.execute(
+        """
+        SELECT frame,a,b,start_hours,casualties_a,casualties_b FROM wars
+        WHERE frame BETWEEN ? AND ? ORDER BY frame""",
+        (run_start, last),
+    ):
+        for victim, opponent, total in ((a, b, x), (b, a, y)):
+            key = victim, opponent, start
+            old = peaks.get(key, 0)
+            if total > old and i > first and (key in peaks or start >= dates[i - 1]):
+                yield i, victim, opponent, total - old
+            peaks[key] = max(old, total)
+
+
 def breakdown(db, plan, first, last):
     dates = dict(
         db.execute(
@@ -177,34 +201,16 @@ def breakdown(db, plan, first, last):
                 result[side]["producers"][main][sub][tag] += value
                 result[side]["production"][main][year] += value
 
-    # Match Timeline::step's directed war counter. Never attribute the
-    # initial balance, a missed pre-existing war, or a correction twice.
-    peaks = {}
-    # At a mid-campaign cut respect maxima established before the cut.
-    run_start = db.execute(
-        "SELECT min(frame) FROM frames WHERE run=(SELECT run FROM frames WHERE frame=?)",
-        (first,),
-    ).fetchone()[0]
-    for i, a, b, start, x, y in db.execute(
-        """
-        SELECT frame,a,b,start_hours,casualties_a,casualties_b FROM wars
-        WHERE frame BETWEEN ? AND ? ORDER BY frame""",
-        (run_start, last),
-    ):
-        for victim, opponent, total in ((a, b, x), (b, a, y)):
-            key = victim, opponent, start
-            old = peaks.get(key, 0)
-            if total > old and i > first and (key in peaks or start >= dates[i - 1]):
-                for tag, other, metric in (
-                    (victim, opponent, "lost"),
-                    (opponent, victim, "inflicted"),
-                ):
-                    side = side_at(plan, tag, i) or side_at(plan, tag, i - 1)
-                    if side:
-                        result[side][metric][tag][other] += total - old
-                        if metric == "lost":
-                            result[side]["casualties"][tag][observed[i]] += total - old
-            peaks[key] = max(old, total)
+    for i, victim, opponent, amount in war_losses(db, first, last, dates):
+        for tag, other, metric in (
+            (victim, opponent, "lost"),
+            (opponent, victim, "inflicted"),
+        ):
+            side = side_at(plan, tag, i) or side_at(plan, tag, i - 1)
+            if side:
+                result[side][metric][tag][other] += amount
+                if metric == "lost":
+                    result[side]["casualties"][tag][observed[i]] += amount
 
     # The IC ledger values aircraft by role, but these bars count airframes,
     # including those with no price. Only the owner's record is a debit.
@@ -237,10 +243,20 @@ def breakdown(db, plan, first, last):
 
 if __name__ == "__main__":
     path = Path(sys.argv[1])
+    first, last = int(sys.argv[3]), int(sys.argv[4])
     plan = camps(path, sys.argv[2])
     with snapshot(path) as db:
-        data = breakdown(db, plan, int(sys.argv[3]), int(sys.argv[4]))
-        if len(sys.argv) > 5:
+        data = breakdown(db, plan, first, last)
+        history = len(sys.argv) == 6
+        if len(sys.argv) > 6:
+            from .honours import prepare
+
+            film = json.loads(Path(sys.argv[6]).read_text(encoding="utf-8"))
+            prepare(db, data, first, last, Path(sys.argv[5]), path, film)
+            history = any(
+                p.get("compare") == "frontHistory" for p in film.get("finale", [])
+            )
+        if history:
             from .movie_stock import front_stock
 
             data["frontStock"] = front_stock(db, Path(sys.argv[5]))

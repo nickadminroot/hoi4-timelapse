@@ -19,10 +19,24 @@ struct Roster {
   map<string, Orders> armies;
 };
 
+template <class Add> void read_seats(Reader &r, Add add) {
+  r.each([&](Token tag, Token record) {
+    if (!tag.text() || !record.object())
+      r.fail("Invalid lobby entry");
+    Seat seat;
+    seat.tag = tag.raw();
+    r.each([&](Token k, Token v) {
+      if (k.code == key::user && v.text())
+        seat.user = v.raw();
+      if (k.code == key::country_leader)
+        seat.leader = v.num();
+    });
+    add(std::move(seat));
+  });
+}
+
 inline Roster roster(View bytes) {
   enum : unsigned short {
-    player_countries = 13671,
-    user = 226,
     ai = 11079,
     force_concentration_target = 11171,
     theatres = 12217,
@@ -33,18 +47,6 @@ inline Roster roster(View bytes) {
   };
   Reader r(bytes);
   Roster out;
-  auto lobby = [&](Token tag, Token record) {
-    if (!tag.text() || !record.object())
-      r.fail("Invalid lobby entry");
-    auto &seat = out.seats.emplace_back();
-    seat.tag = tag.raw();
-    r.each([&](Token k, Token v) {
-      if (k.code == user && v.text())
-        seat.user = v.raw();
-      if (k.code == key::country_leader)
-        seat.leader = v.num();
-    });
-  };
   auto country = [&](Token tag, Token block) {
     if (!tag.text() || !block.object())
       return;
@@ -78,9 +80,9 @@ inline Roster roster(View bytes) {
   };
   r.each(
       [&](Token k, Token v) {
-        if (k.code == player_countries && v.object()) {
+        if (k.code == key::player_countries && v.object()) {
           out.present = true;
-          r.each(lobby);
+          read_seats(r, [&](Seat s) { out.seats.push_back(std::move(s)); });
         }
         if (k.code == key::countries && v.object())
           r.each(country);
