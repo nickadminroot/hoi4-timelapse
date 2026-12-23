@@ -101,6 +101,40 @@ test('designer columns use their own keys and do not infer zero from unknown val
   ])
 })
 
+test('division comparison shows template limits and never substitutes current battle values', () => {
+  const stage = (maxOrganisation: number | null) =>
+    ({
+      first: 3,
+      effects: { frame: 3 },
+      formation: {
+        stats: {
+          manpower: 900,
+          hp: 45,
+          maxOrganisation,
+          people: 800,
+          strength: 40,
+          organisation: 12,
+          softAttack: 76,
+        },
+      },
+    }) as DesignStage
+  const series = { kind: 'division', stages: [stage(52.5), stage(null)] } as DesignSeries
+  expect(statGroups(series)).toEqual([
+    {
+      heading: 'Шаблон с бонусами',
+      rows: [
+        { label: 'Личный состав', values: ['900', '900'] },
+        { label: 'Макс. прочность', values: ['45', '45'] },
+        { label: 'Макс. организация', values: ['52,5', '—'] },
+      ],
+    },
+    {
+      heading: 'Снаряжение и бонусы · оценка',
+      rows: [{ label: 'Против пехоты', values: ['76', '76'] }],
+    },
+  ])
+})
+
 test('designer shows completed units right after IC, before peak employment and combat', () => {
   const stage = {
     ic: 500,

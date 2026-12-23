@@ -185,21 +185,13 @@ function formationStats(s: DesignSeries): StatGroup[] {
   }
   return [
     {
-      heading: dated(s) ? tr('По штату с бонусами', 'Template with modifiers') : tr('По штату', 'Template'),
+      heading: dated(s) ? tr('Шаблон с бонусами', 'Template with modifiers') : tr('Шаблон', 'Template'),
       rows: [
         stat('width', tr('Ширина фронта', 'Combat width')),
         stat('manpower', tr('Личный состав', 'Manpower'), 0),
-        stat('hp', tr('Прочность', 'HP')),
-        stat('maxOrganisation', tr('Организация', 'Organisation')),
+        stat('hp', tr('Макс. прочность', 'Max. HP')),
+        stat('maxOrganisation', tr('Макс. организация', 'Max. organisation')),
         stat('supply', tr('Расход снабжения', 'Supply use'), 2),
-      ],
-    },
-    {
-      heading: tr('В бою · на дивизию', 'In battle · per division'),
-      rows: [
-        stat('people', tr('Личный состав', 'Manpower'), 0),
-        stat('strength', tr('Прочность', 'HP')),
-        stat('organisation', tr('Организация', 'Organisation')),
       ],
     },
     {
@@ -250,7 +242,7 @@ function compare(a: PageArt, s: DesignSeries, groups: StatGroup[], active: numbe
     step = Math.min(70, 786 / count)
   a.line(1154, 161, 1154, 1013)
   a.small(
-    form ? tr('Срез боя', 'Combat date') : tr('Впервые', 'First seen'),
+    form ? tr('Дата расчёта', 'Stats as of') : tr('Впервые', 'First seen'),
     right,
     181,
     'left',
