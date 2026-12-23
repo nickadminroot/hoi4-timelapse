@@ -152,15 +152,21 @@ class Player(BaseHTTPRequestHandler):
                 with self.server.slots:
                     return self.send_json(rules(*profile_paths(data)))
             if path == "/api/camps":
-                campaign = library.get(str(data.get("id")))
-                if not campaign:
-                    return self.reject("Партия не найдена", 404)
-                anchor = str(data.get("anchor", ""))
-                if anchor:
-                    with self.server.slots:
-                        camps(campaign.database, anchor)
-                library.set_camps(campaign, anchor)
-                return self.send_json({"anchor": anchor})
+                with library.reading(str(data.get("id"))) as campaign:
+                    if not campaign:
+                        return self.reject("Партия не найдена", 404)
+                    anchor = str(data.get("anchor", ""))
+                    if anchor:
+                        with self.server.slots:
+                            camps(campaign.database, anchor)
+                    library.set_camps(campaign, anchor)
+                    return self.send_json({"anchor": anchor})
+            if path == "/api/storage":
+                with self.server.slots:
+                    return self.send_json(library.storage_info(str(data.get("id"))))
+            if path in ("/api/archive", "/api/restore"):
+                ident = library.manage(path.split("/")[-1], data)
+                return self.send_json({"id": ident}, status=202)
             if path == "/api/import":
                 return self.send_json({"id": library.start(data)}, status=202)
             return self.reject("Нет такой команды", 404)
@@ -169,9 +175,13 @@ class Player(BaseHTTPRequestHandler):
         if path == "/api/library":
             return self.send_json(library.listing())
         if path.startswith("/api/"):
-            return self.api(
-                path.split("/")[2:], parse_qs(parsed.query, max_num_fields=10)
-            )
+            parts = path.split("/")[2:]
+            with library.reading(parts[0]) as campaign:
+                if len(parts) not in (2, 3) or not campaign:
+                    return self.reject("Партия не найдена", 404)
+                return self.api(
+                    campaign, parts, parse_qs(parsed.query, max_num_fields=11)
+                )
         if path == "/":
             path = "/index.html"
         if not re.fullmatch(r"/(?:assets/)?[A-Za-z0-9_][A-Za-z0-9_.-]*", path):
@@ -189,7 +199,7 @@ class Player(BaseHTTPRequestHandler):
             raw = gzip.compress(raw, compresslevel=2)
         self.send_data(raw, mime, cache=cache, compressed=compress)
 
-    def api(self, parts, query):
+    def api(self, c, parts, query):
         def param(key, numeric=False):
             if key not in query:
                 return None
@@ -200,8 +210,6 @@ class Player(BaseHTTPRequestHandler):
                 return int(val)
             return val
 
-        if len(parts) not in (2, 3) or not (c := self.server.library.get(parts[0])):
-            return self.reject("Партия не найдена", 404)
         what = parts[1]
         if len(parts) == 2 and what == "labels":
             language = param("lang") or "ru"

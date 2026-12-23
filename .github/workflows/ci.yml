@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y libarchive-dev libssl-dev libsqlite3-dev
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-dev libzstd-dev libssl-dev libsqlite3-dev
       - run: cmake -S parser -B parser/build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build parser/build --parallel 2
       - run: ctest --test-dir parser/build --output-on-failure

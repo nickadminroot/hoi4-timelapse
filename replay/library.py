@@ -19,6 +19,7 @@ from tempfile import TemporaryDirectory
 
 from parser.refresh_tokens import write_tokens
 
+from . import profiles, storage
 from .atlas import build_atlas
 from .core import ROOT, packed, snapshot, store
 from .flags import display_flags
@@ -123,7 +124,7 @@ def geometry(params):
 
 @contextmanager
 def _dictionary(game):
-    """Resolve names for this installation only. Never cache an extracted table."""
+    """Extract a temporary table for this installation and its local snapshot."""
     binary = game / "hoi4"
     if not binary.is_file():
         local = ROOT / "parser" / "tokens.tsv"
@@ -146,7 +147,17 @@ def _dictionary(game):
 
 
 def _parse(
-    dest, src, manifest, game, mods, land, report, scale, pocketArea, pocketDistance
+    dest,
+    src,
+    manifest,
+    game,
+    mods,
+    tokens,
+    land,
+    report,
+    scale,
+    pocketArea,
+    pocketDistance,
 ):
     total = 0
     if manifest:
@@ -173,16 +184,13 @@ def _parse(
     for mod in mods:
         cmd.extend(["--mod", mod])
     report("Чтение сейвов", 0, total)
-    with (
-        _dictionary(game) as tokens,
-        subprocess.Popen(
-            [*cmd, "--tokens", tokens],
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        ) as p,
-    ):
+    with subprocess.Popen(
+        [*cmd, "--tokens", tokens],
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ) as p:
         message = ""
         for line in p.stderr:
             message = line.strip()[:900]
@@ -219,13 +227,39 @@ def record(
     return item
 
 
-def _build(dest, ident, params, report):
+def _build(dest, ident, params, report, archived=None):
+    # Only an existing library entry can supply a pinned profile. Preserve
+    # the user's installation paths rather than publishing temporary paths.
+    if archived and "profileArchives" in archived.item:
+        report("Распаковка профиля игры")
+        with TemporaryDirectory(dir=dest) as temp:
+            game, mods, tokens = profiles.unpack(
+                archived.folder, archived.item, Path(temp)
+            )
+            return _index(
+                dest,
+                ident,
+                params,
+                report,
+                game,
+                mods,
+                tokens,
+                pinned=True,
+            )
     game, mods = profile_paths(params)
+    with _dictionary(game) as tokens:
+        return _index(dest, ident, params, report, game, mods, tokens)
+
+
+def _index(dest, ident, params, report, game, mods, tokens, pinned=False):
     src, manifest, title, land = _source(params)
     report("Чтение профиля игры")
     profile = rules(game, mods)
-    if params.get("fingerprint") and params["fingerprint"] != profile["fingerprint"]:
+    expected = params["profileFingerprint"] if pinned else params.get("fingerprint")
+    if expected and expected != profile["fingerprint"]:
         raise ValueError("Игровые файлы изменились после проверки. Обновите профиль.")
+    if pinned:
+        profile["fingerprint"] = params["fingerprint"]
     database = dest / "campaign.sqlite"
     ensure_built(web=False)
     _parse(
@@ -234,6 +268,7 @@ def _build(dest, ident, params, report):
         manifest,
         game,
         mods,
+        tokens,
         land,
         report,
         pixel_scale(profile),
@@ -268,10 +303,14 @@ def _build(dest, ident, params, report):
         )
         report("Проверка индекса сейвов")
         packing.result()
-    if rules(game, mods)["fingerprint"] != profile["fingerprint"]:
-        raise ValueError(
-            "Во время импорта игровые файлы изменились. Повторите с неизменным набором модов."
+    if pinned:
+        game, mods = params["game"], params["mods"]
+        info.update(
+            profileArchives=params["profileArchives"], profileFingerprint=expected
         )
+    else:
+        report("Сохранение профиля игры")
+        info.update(profiles.capture(dest, game, mods, tokens, profile["fingerprint"]))
     version = profile["layers"][0].get("version")
     if version and version not in info["version"]:
         profile["warnings"].insert(
@@ -291,6 +330,35 @@ def _build(dest, ident, params, report):
     return record(dest, ident, info, src, game, mods, title, land, profile)
 
 
+def _preserve_profile(campaign, without_profile, report):
+    item = campaign.item
+    if "profileArchives" in item:
+        # Validate even an already saved snapshot before deleting the index.
+        report("Проверка сохранённого профиля")
+        with TemporaryDirectory(dir=campaign.folder) as tmp:
+            game, mods, tokens = profiles.unpack(campaign.folder, item, Path(tmp))
+            if (
+                not tokens.is_file()
+                or rules(game, mods)["fingerprint"] != item["profileFingerprint"]
+            ):
+                raise ValueError("Повреждён архив профиля игры")
+        return {}
+    if without_profile:
+        # Only for a legacy import whose original installation is unavailable.
+        try:
+            game, mods = profile_paths(item)
+            if rules(game, mods)["fingerprint"] != item["fingerprint"]:
+                return None
+        except (OSError, ValueError):
+            return None
+    report("Сохранение профиля игры")
+    game, mods = profile_paths(item)
+    with _dictionary(game) as tokens:
+        return profiles.capture(
+            campaign.folder, game, mods, tokens, item["fingerprint"]
+        )
+
+
 class Campaign:
     def __init__(self, folder, item):
         self.folder, self.item = folder, item
@@ -302,6 +370,7 @@ class Campaign:
         if colors.is_file():
             self.item["campColors"] = json.loads(colors.read_text())
         self.saves = Saves(Path(item["source"]), self.database, folder)
+        self.readers = 0
         self.zones = None
         self.replacement_lock = threading.Lock()
         self.labels_lock = threading.Lock()
@@ -347,7 +416,7 @@ class Library:
     def __init__(self, root: Path):
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.lock = threading.Lock()
+        self.lock = threading.Condition()
         self.job = None
         self.items = {}
         for path in self.root.glob("*/campaign.json"):
@@ -363,6 +432,51 @@ class Library:
     def get(self, ident):
         with self.lock:
             return self.items.get(ident)
+
+    @contextmanager
+    def reading(self, ident):
+        # Let in-flight requests finish before removing any published files.
+        with self.lock:
+            campaign = self.items.get(ident)
+            if campaign:
+                if campaign.item.get("archived"):
+                    raise ValueError("Сначала восстановите партию из архива")
+                if (
+                    self.job
+                    and self.job["id"] == ident
+                    and self.job["status"] == "running"
+                ):
+                    raise ValueError("Идёт архивация партии")
+                campaign.readers += 1
+        try:
+            yield campaign
+        finally:
+            if campaign:
+                with self.lock:
+                    campaign.readers -= 1
+                    self.lock.notify_all()
+
+    def storage_info(self, ident):
+        with self.reading(ident) as campaign:
+            if not campaign:
+                raise ValueError("Партия не найдена")
+            src, manifest, *_ = _source(campaign.item)
+            info = storage.storage_info(campaign, src, manifest)
+            if "profileArchives" in campaign.item:
+                info["profileBytes"] = sum(
+                    p.stat().st_size
+                    for p in profiles.paths(campaign.folder, campaign.item)
+                )
+                info["matches"] = True
+                return info
+            try:
+                profile = rules(*profile_paths(campaign.item))
+                info["matches"] = profile["fingerprint"] == campaign.item.get(
+                    "fingerprint"
+                )
+            except (OSError, ValueError):
+                info["matches"] = False
+            return info
 
     def set_camps(self, campaign, anchor):
         with self.lock:
@@ -385,12 +499,36 @@ class Library:
         _source(params)
         geometry(params)
         profile_paths(params)
-        ident = secrets.token_hex(8)
+        return self._start("import", secrets.token_hex(8), params, background)
+
+    def manage(self, action, data, background=True):
+        if action not in ("archive", "restore"):
+            raise ValueError("Нет такой команды")
+        return self._start(action, str(data.get("id")), data, background)
+
+    def _start(self, action, ident, params, background):
         with self.lock:
             if self.job and self.job["status"] == "running":
-                raise ValueError("Сейчас идёт импорт другой партии")
+                raise ValueError("Библиотека уже выполняет другую задачу")
+            campaign = self.items.get(ident)
+            if action != "import":
+                if not campaign or bool(campaign.item.get("archived")) != (
+                    action == "restore"
+                ):
+                    raise ValueError("Обновите список партий")
+                # The caller chooses a library ID only. Never take paths, game
+                # parameters or a replacement recording from the request.
+                params = dict(
+                    campaign.item,
+                    compress=params.get("compress") is True,
+                    withoutProfile=params.get("withoutProfile") is True,
+                )
+                _source(params)
+                if not params.get("fingerprint"):
+                    raise ValueError("У партии нет сохранённого профиля игры")
             self.job = {
                 "id": ident,
+                "action": action,
                 "stage": "Открытие архива",
                 "status": "running",
                 "done": 0,
@@ -400,13 +538,15 @@ class Library:
             }
         if background:
             threading.Thread(
-                target=self._import, args=(ident, params, False), daemon=False
+                target=self._run,
+                args=(action, ident, params, campaign, False),
+                daemon=False,
             ).start()
         else:
-            self._import(ident, params, True)
+            self._run(action, ident, params, campaign, True)
         return ident
 
-    def _import(self, ident, params, verbose):
+    def _run(self, action, ident, params, campaign, verbose):
         def report(stage, done=0, total=0):
             if verbose:
                 print(stage, f"{done}/{total or '…'}" if done else "", flush=True)
@@ -414,15 +554,42 @@ class Library:
                 self.job = dict(self.job, stage=stage, done=done, total=total)
 
         try:
-            # The working folder and final folder share a filesystem. Rename is
-            # the only publication step. Failed imports leave older ones intact.
-            with TemporaryDirectory(dir=self.root, prefix=".import-") as temp:
-                dest = Path(temp)
-                item = _build(dest, ident, params, report)
-                final = self.root / ident
-                dest.rename(final)
+            if action == "archive":
+                with self.lock:
+                    self.lock.wait_for(lambda: not campaign.readers)
+                src, manifest, *_ = _source(params)
+                storage.archive(
+                    campaign,
+                    src,
+                    manifest,
+                    params["compress"],
+                    report,
+                    lambda: _preserve_profile(
+                        campaign, params["withoutProfile"], report
+                    ),
+                )
+                item = campaign.item
+            else:
+                with TemporaryDirectory(dir=self.root, prefix=".import-") as temp:
+                    dest = Path(temp)
+                    item = _build(dest, ident, params, report, campaign)
+                    if action == "restore":
+                        saves = Saves(item["source"], dest / "campaign.sqlite", dest)
+                        if saves.identity() != params["saveDigest"]:
+                            raise ValueError(
+                                "Оригиналы не совпадают с архивной партией"
+                            )
+                        # Retain bookmarks and preferences, invalidate HTTP caches.
+                        item.update(
+                            created=params["created"],
+                            featured=params["featured"],
+                            revision=secrets.token_hex(8),
+                        )
+                        storage.restore(campaign, dest, item)
+                    else:
+                        dest.rename(self.root / ident)
             with self.lock:
-                self.items[ident] = Campaign(final, item)
+                self.items[ident] = Campaign(self.root / ident, item)
                 self.job = dict(
                     self.job,
                     status="done",

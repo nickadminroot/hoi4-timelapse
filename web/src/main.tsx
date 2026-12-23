@@ -15,7 +15,7 @@ import {
   Share2,
   X,
 } from 'lucide-react'
-import { getLibrary, Replay, saveParams, urlParams, type Campaign } from './data'
+import { getLibrary, playable, Replay, saveParams, urlParams, type Campaign } from './data'
 import { Player, PlayerContext, usePlayer, speeds, type Page } from './player'
 import { Button } from './common'
 import { World } from './World'
@@ -162,7 +162,7 @@ function keys(p: Player) {
   window.addEventListener('keydown', onKey)
   return () => window.removeEventListener('keydown', onKey)
 }
-function Studio({ choose }: { choose: (c: Campaign) => void }) {
+function Studio({ choose, leave }: { choose: (c: Campaign) => void; leave: () => void }) {
   const p = usePlayer(),
     map = p.page === 'map',
     journal = p.page === 'events',
@@ -220,7 +220,7 @@ function Studio({ choose }: { choose: (c: Campaign) => void }) {
                 if (e.target === e.currentTarget) p.popup('')
               }}
             >
-              <Library player={p} choose={choose} close={() => p.popup('')} />
+              <Library player={p} leave={leave} choose={choose} close={() => p.popup('')} />
             </div>
           ) : (
             <Dialogs key={p.modal} />
@@ -236,7 +236,7 @@ function App() {
     [library, browse] = useState(false),
     [version, change] = useState(0)
   function choose(c: Campaign) {
-    if (player && player.repo.c.id === c.id) {
+    if (player && player.repo.c.id === c.id && player.repo.c.revision === c.revision) {
       player.popup('')
       return
     }
@@ -248,18 +248,19 @@ function App() {
     change((i) => i + 1)
   }
   useEffect(() => {
+    if (library) return
     let live = true,
       p: Player | undefined
     const a = new AbortController()
     getLibrary(a.signal)
-      .then(async ({ campaigns }) => {
+      .then(async ({ campaigns, job }) => {
         if (!live) return
-        if (!campaigns.length) {
+        const id = urlParams().get('id')
+        const c = campaigns.find((c) => c.id === id) ?? campaigns.find((c) => playable(c, job))
+        if (!c || !playable(c, job)) {
           browse(true)
           return
         }
-        const id = urlParams().get('id'),
-          c = campaigns.find((c) => c.id === id) || campaigns[0]
         show(c.title + msg.loadingCampaign)
         const mode = id === c.id ? urlParams().get('camps') : null
         const repo = await Replay.load(mode ? { ...c, camps: mode === 'off' ? '' : mode } : c, a.signal)
@@ -280,7 +281,7 @@ function App() {
       a.abort()
       p?.destroy()
     }
-  }, [version])
+  }, [version, library])
   if (library)
     return (
       <div className="cover">
@@ -292,7 +293,13 @@ function App() {
   if (player)
     return (
       <PlayerContext.Provider value={player}>
-        <Studio choose={choose} />
+        <Studio
+          choose={choose}
+          leave={() => {
+            set(null)
+            browse(true)
+          }}
+        />
       </PlayerContext.Provider>
     )
   return (

@@ -4,6 +4,8 @@ import { LanguageSelect } from './LanguageSelect'
 import type { Player } from './player'
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -30,6 +32,7 @@ import {
   api,
   saveParams,
   getLibrary,
+  playable,
   dateLabel,
   fmt,
   matches,
@@ -67,8 +70,26 @@ type Bundle = {
   defines: Record<string, Rule>
   equipment: Record<string, Rule>
 }
-type Mod = { id: string; name: string; version: string; supported_version: string; path: string }
-type View = 'list' | 'import' | 'profile'
+type Mod = {
+  id: string
+  name: string
+  version: string
+  supported_version: string
+  path: string
+}
+type View = 'list' | 'import' | 'profile' | 'archive'
+type StorageInfo = {
+  bytes: number
+  sourceBytes: number | null
+  profileBytes?: number
+  canCompress: boolean
+  shared: boolean
+  matches: boolean
+}
+const fileSize = (bytes: number) =>
+  bytes >= 2 ** 30
+    ? `${fmt(bytes / 2 ** 30, 2)} ${msg.gibibytes}`
+    : `${fmt(bytes / 2 ** 20, 1)} ${msg.mebibytes}`
 const config = (c?: Partial<Config>): Config => ({
   game: c?.game || '',
   land: c?.land || 'both',
@@ -278,12 +299,18 @@ function Entry({
   c,
   active,
   onView,
+  manage,
+  running,
+  available,
   onProfile,
   duplicate,
 }: {
   c: Campaign
   active: boolean
   onView: () => void
+  manage: () => void
+  running: boolean
+  available: boolean
   onProfile: () => void
   duplicate: () => void
 }) {
@@ -292,12 +319,29 @@ function Entry({
       <div className="row between">
         <div className="row">
           <h3>{c.title}</h3>
+          {c.archived && (
+            <span className="lib-archived">
+              <Archive size={13} />
+              {msg.archived}
+            </span>
+          )}
           {active && <span className="mint">{msg.libraryOpen}</span>}
         </div>
-        <button className={'action ' + (active ? 'quiet' : 'primary')} onClick={onView}>
-          <Play size={13} fill="currentColor" />
-          {active ? msg.return : msg.watch}
-        </button>
+        {c.archived ? (
+          <button className="action" onClick={manage} disabled={running}>
+            <ArchiveRestore size={15} />
+            {msg.restoreReplay}
+          </button>
+        ) : (
+          <button
+            className={'action ' + (active ? 'quiet' : 'primary')}
+            disabled={!available}
+            onClick={onView}
+          >
+            <Play size={13} fill="currentColor" />
+            {active ? msg.return : msg.watch}
+          </button>
+        )}
       </div>
       <div className="lib-dates row">
         {dateLabel(c.start, 'short')} <ArrowRight size={13} /> {dateLabel(c.end, 'short')} <small>·</small>{' '}
@@ -320,9 +364,25 @@ function Entry({
         </span>
       </div>
       <div className="row between lib-end">
-        <Button tip={msg.gameProfile + c.title} icon={Layers} onClick={onProfile}>
-          {c.layers.length > 1 ? msg.mods + c.mods.length : msg.vanilla} {c.layers[0]?.version}
-        </Button>
+        {c.archived ? (
+          <span className="lib-source mono" title={c.source}>
+            {c.source}
+          </span>
+        ) : (
+          <Button tip={msg.gameProfile + c.title} icon={Layers} disabled={!available} onClick={onProfile}>
+            {c.layers.length > 1 ? msg.mods + c.mods.length : msg.vanilla} {c.layers[0]?.version}
+          </Button>
+        )}
+        {!c.archived && (
+          <Button
+            icon={Archive}
+            tip={msg.archiveReplay + ' · ' + c.title}
+            disabled={running}
+            onClick={manage}
+          >
+            {msg.archiveReplay}
+          </Button>
+        )}
         <Button icon={BookCopy} tip={msg.useAsTemplate + c.title} onClick={duplicate}>
           {msg.libraryUseAsTemplate}
         </Button>
@@ -466,10 +526,12 @@ function RulesInputs({ form: f, patch }: { form: Form; patch: (x: Partial<Form>)
 }
 export function Library({
   player,
+  leave,
   choose,
   close,
 }: {
   player?: Player
+  leave?: () => void
   choose: (c: Campaign) => void
   close?: () => void
 }) {
@@ -479,6 +541,9 @@ export function Library({
     [view, open] = useState<View>(draft ? 'import' : 'list'),
     [form, set] = useState<Form>(() => draft || first(active)),
     [selected, pick] = useState<Campaign>(),
+    [info, describe] = useState<StorageInfo>(),
+    [compress, recompress] = useState(false),
+    [confirmed, confirmChange] = useState(false),
     [rules, read] = useState<Bundle>(),
     [error, fail] = useState(''),
     [busy, lock] = useState(''),
@@ -529,11 +594,32 @@ export function Library({
     set({ ...form, ...x })
     fail('')
   }
-  async function submit(mode: 'profile' | 'preview' | 'verify' | 'import', c = selected) {
+  async function submit(
+    mode: 'profile' | 'preview' | 'verify' | 'import' | 'storage' | 'archive' | 'restore',
+    c = selected,
+  ) {
     lock(mode)
     fail('')
     checked('')
     try {
+      if (mode === 'storage' && c) {
+        pick(c)
+        describe(undefined)
+        recompress(false)
+        confirmChange(false)
+        page('archive')
+        describe(await request<StorageInfo>('/api/storage', undefined, { id: c.id }))
+      }
+      if ((mode === 'archive' || mode === 'restore') && c) {
+        await request('/api/' + mode, undefined, {
+          id: c.id,
+          compress: mode === 'archive' && compress,
+          withoutProfile: mode === 'archive' && !info?.matches && confirmed,
+        })
+        if (mode === 'archive' && c.id === active?.id) leave?.()
+        page('list')
+        bump((x) => x + 1)
+      }
       if (mode === 'profile' && c) {
         pick(c)
         page('profile')
@@ -545,7 +631,10 @@ export function Library({
       }
       if (mode === 'preview') read(await request<Bundle>('/api/profile', undefined, config(form)))
       if (mode === 'import') {
-        await request('/api/import', undefined, { ...form, fingerprint: rules?.fingerprint })
+        await request('/api/import', undefined, {
+          ...form,
+          fingerprint: rules?.fingerprint,
+        })
         page('list')
         bump((x) => x + 1)
       }
@@ -572,8 +661,18 @@ export function Library({
   )
   return (
     <Dialog
-      title={view === 'list' ? msg.library : view === 'import' ? msg.importCampaign : msg.libraryGameProfile}
-      icon={view === 'list' ? LibraryBig : view === 'import' ? FolderInput : Layers}
+      title={
+        view === 'list'
+          ? msg.library
+          : view === 'import'
+            ? msg.importCampaign
+            : view === 'archive'
+              ? msg.archiveReplay
+              : msg.libraryGameProfile
+      }
+      icon={
+        view === 'list' ? LibraryBig : view === 'import' ? FolderInput : view === 'archive' ? Archive : Layers
+      }
       style={'dlibrary mode-' + view}
       close={close}
       tools={
@@ -582,7 +681,13 @@ export function Library({
             disabled={!!busy}
             beforeChange={() => {
               if (player) saveParams(player.params())
-              history.replaceState({ resume: 'library', draft: view === 'import' ? form : undefined }, '')
+              history.replaceState(
+                {
+                  resume: 'library',
+                  draft: view === 'import' ? form : undefined,
+                },
+                '',
+              )
             }}
           />
           {view === 'list' ? (
@@ -612,7 +717,10 @@ export function Library({
                 key={c.id}
                 onView={() => choose(c)}
                 onProfile={() => void submit('profile', c)}
-                active={active?.id === c.id}
+                active={active?.id === c.id && !c.archived && active.revision === c.revision}
+                running={running || !!busy}
+                available={playable(c, listing?.job)}
+                manage={() => void submit(c.archived ? 'restore' : 'storage', c)}
                 duplicate={() => copy(c)}
               />
             ))}
@@ -629,6 +737,58 @@ export function Library({
             )}
           </div>
         </>
+      ) : view === 'archive' && selected ? (
+        <div className="d-body lib-storage">
+          <h3>{selected.title}</h3>
+          <div>
+            <b>
+              {msg.recordingSource}
+              {info?.sourceBytes != null && ' · ' + fileSize(info.sourceBytes)}
+            </b>
+            <div className="lib-files mono">{selected.source}</div>
+          </div>
+          {info && (
+            <>
+              <div>
+                <b>
+                  {msg.derivedFiles} · {fileSize(info.bytes)}
+                </b>
+                <p className="subtext">{msg.archiveCleanupHint}</p>
+              </div>
+              {info.matches && (
+                <div>
+                  <b>
+                    {msg.pinnedProfile}
+                    {info.profileBytes != null && ' · ' + fileSize(info.profileBytes)}
+                  </b>
+                  <p className="subtext">
+                    {info.profileBytes == null ? msg.pinProfileHint : msg.pinnedProfileHint}
+                  </p>
+                </div>
+              )}
+              {info.canCompress && (
+                <label>
+                  <input type="checkbox" checked={compress} onChange={(e) => recompress(e.target.checked)} />
+                  <span>
+                    <b>{msg.compressRecording}</b>
+                    <span className="subtext">{msg.compressHint}</span>
+                  </span>
+                </label>
+              )}
+              {info.shared && <p className="subtext">{msg.sharedRecording}</p>}
+              {!info.matches && (
+                <label className="lib-alert">
+                  <input
+                    type="checkbox"
+                    checked={confirmed}
+                    onChange={(e) => confirmChange(e.target.checked)}
+                  />
+                  <span>{msg.profileMismatch}</span>
+                </label>
+              )}
+            </>
+          )}
+        </div>
       ) : view === 'profile' && selected ? (
         <div className="d-body lib-profile">
           <div className="row between">
@@ -772,7 +932,21 @@ export function Library({
           {busy === 'import' ? msg.startingImport : msg.readingGameFiles}
         </div>
       )}
-      {view === 'import' ? (
+      {view === 'archive' ? (
+        <footer className="row between">
+          <button className="action quiet" disabled={!!busy} onClick={() => page('list')}>
+            {msg.cancelArchive}
+          </button>
+          <button
+            className="action primary"
+            disabled={!!busy || running || !info || !(info.matches || confirmed)}
+            onClick={() => void submit('archive')}
+          >
+            <Archive size={15} />
+            {msg.archiveReplay}
+          </button>
+        </footer>
+      ) : view === 'import' ? (
         <footer className="row between">
           <button className="action quiet" disabled={disabled} onClick={() => void submit('preview')}>
             <FileSearch size={15} />

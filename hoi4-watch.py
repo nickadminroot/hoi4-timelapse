@@ -133,11 +133,11 @@ def read_session(folder, destination):
     if destination:
         destination.mkdir(parents=True, exist_ok=True)
     try:
-        from compression.zstd import ZstdDecompressor
-        decoder = ZstdDecompressor()
+        from compression.zstd import DecompressionParameter, ZstdDecompressor
+        decoder = ZstdDecompressor(options={DecompressionParameter.window_log_max: 29})
     except ImportError:
         import zstandard
-        decoder = zstandard.ZstdDecompressor().decompressobj()
+        decoder = zstandard.ZstdDecompressor(max_window_size=512 << 20).decompressobj()
     with archive.open('rb') as stream:
         buffer = bytearray()
 

@@ -2,9 +2,11 @@
 #include <algorithm>
 #include <archive.h>
 #include <archive_entry.h>
+#include <cerrno>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <zstd.h>
 namespace hoi4 {
 namespace fs = std::filesystem;
 namespace {
@@ -58,6 +60,54 @@ bool stream(archive *a, const SaveCallback &consume, int level) {
   }
   return true;
 }
+// libarchive's built-in zstd filter uses the default 128 MiB window limit.
+// Feed it uncompressed tar blocks so we can bound the history at 512 MiB.
+struct ZstdSource {
+  std::ifstream file;
+  std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> decoder{
+      ZSTD_createDCtx(), ZSTD_freeDCtx};
+  vector<char> compressed = vector<char>(ZSTD_DStreamInSize());
+  vector<char> plain = vector<char>(ZSTD_DStreamOutSize());
+  ZSTD_inBuffer in{compressed.data(), 0, 0};
+  size_t remaining = 1;
+
+  explicit ZstdSource(const Path &path) : file(path, std::ios::binary) {
+    if (!file)
+      throw std::runtime_error("Cannot open " + path.string());
+    if (!decoder || ZSTD_isError(ZSTD_DCtx_setParameter(
+                        decoder.get(), ZSTD_d_windowLogMax, 29)))
+      throw std::runtime_error("Cannot initialize Zstandard decoder");
+  }
+
+  static la_ssize_t read(archive *a, void *ctx, const void **block) {
+    auto &s = *static_cast<ZstdSource *>(ctx);
+    *block = s.plain.data();
+    ZSTD_outBuffer out{s.plain.data(), s.plain.size(), 0};
+    while (!out.pos) {
+      if (s.in.pos == s.in.size) {
+        s.file.read(s.compressed.data(), s.compressed.size());
+        if (s.file.bad()) {
+          archive_set_error(a, EIO, "Cannot read Zstandard archive");
+          return -1;
+        }
+        s.in.pos = 0;
+        s.in.size = s.file.gcount();
+        if (!s.in.size && !s.remaining)
+          return 0;
+      }
+      s.remaining = ZSTD_decompressStream(s.decoder.get(), &out, &s.in);
+      if (ZSTD_isError(s.remaining)) {
+        archive_set_error(a, EINVAL, "%s", ZSTD_getErrorName(s.remaining));
+        return -1;
+      }
+      if (!s.in.size && !out.pos && s.remaining) {
+        archive_set_error(a, EINVAL, "Truncated Zstandard archive");
+        return -1;
+      }
+    }
+    return out.pos;
+  }
+};
 bool one(const Path &p, const SaveCallback &consume) {
   if (p.extension() == ".hoi4") {
     auto n = fs::file_size(p);
@@ -69,14 +119,30 @@ bool one(const Path &p, const SaveCallback &consume) {
       throw std::runtime_error("Short read: " + p.string());
     return consume(p.filename().string(), std::move(data));
   }
+  std::unique_ptr<ZstdSource> zstd;
   Handle h(archive_read_new(), archive_read_free);
   auto a = h.get();
-  archive_read_support_filter_zstd(a);
-  archive_read_support_filter_xz(a);
   archive_read_support_format_tar(a);
   archive_read_support_format_zip(a);
-  check(a, archive_read_open_filename(a, p.c_str(), 1 << 18));
+  if (p.extension() == ".zst") {
+    zstd = std::make_unique<ZstdSource>(p);
+    check(a,
+          archive_read_open(a, zstd.get(), nullptr, ZstdSource::read, nullptr));
+  } else {
+    archive_read_support_filter_zstd(a);
+    archive_read_support_filter_xz(a);
+    check(a, archive_read_open_filename(a, p.c_str(), 1 << 18));
+  }
   bool more = stream(a, consume, 0);
+  // Tar stops at a zero header. Finish the Zstd frame and verify its trailer
+  // on full scans, but preserve early exit for a single requested save.
+  if (more && zstd) {
+    const void *block;
+    la_ssize_t n;
+    while ((n = ZstdSource::read(a, zstd.get(), &block)) > 0) {
+    }
+    check(a, int(n));
+  }
   check(a, archive_read_close(a));
   return more;
 }

@@ -215,6 +215,34 @@ string save(int day, bool complete, bool divisions = false) {
                          field(k::name, str(complete ? "after" : "before")))));
 }
 } // namespace sample
+void archive_windows(const Path &dir) {
+  // A single streaming Zstd frame containing a synthetic tar member
+  // one.hoi4 (seven bytes, "HOI4bin"). Byte 5 is the window descriptor.
+  auto path = dir / "one.tar.zst";
+  using namespace std::string_literals;
+  string frame =
+      "\x28\xb5\x2f\xfd\x04\x98\x6d\x02\x00\x24\x03\x6f\x6e\x65\x2e\x68"
+      "\x6f\x69\x34\x00\x30\x30\x30\x30\x36\x34\x34\x30\x30\x30\x30\x30"
+      "\x30\x37\x00\x00\x30\x30\x37\x33\x31\x30\x00\x20\x30\x00\x75\x73"
+      "\x74\x61\x72\x00\x30\x48\x4f\x49\x34\x62\x69\x6e\x00\x09\x00\xf5"
+      "\x81\x9f\x21\x40\x05\xf1\x86\xd4\x00\x90\x1c\x88\x00\x06\x0d\x70"
+      "\xac\x5c\x06\x27\x70\x04\x7c\x83\xca\xfe"s;
+  auto scan = [&] {
+    std::ofstream(path, std::ios::binary) << frame;
+    read_saves(path, [](string name, string bytes) {
+      check(name == "one.hoi4" && bytes == "HOI4bin", "zstd member");
+      return true;
+    });
+  };
+  scan();
+  frame[5] = char(0x88); // 128 MiB
+  scan();
+  frame[5] = char(0xa0); // 1 GiB exceeds the limit
+  rejects(scan);
+  frame[5] = char(0x98);
+  frame.pop_back();
+  rejects(scan);
+}
 void national_data() {
   auto no_pool = sample::save(1, false);
   auto pool = no_pool.find(sample::code(key::manpower_pool));
@@ -293,6 +321,7 @@ void national_data() {
       fs::remove_all(path, ec);
     }
   } cleanup{dir};
+  archive_windows(dir);
   auto alliance = sample::obj(
       key::faction,
       sample::obj(key::id, sample::field(key::id, sample::num(1))) +

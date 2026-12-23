@@ -12,6 +12,8 @@ export type Dict<T> = Record<string, T>
 export type Layer = { layer: number; name: string; version: string; replace_path: string[] }
 export type Profile = { game: string; mods: string[]; land: string }
 export type Campaign = Profile & {
+  archived?: boolean
+  revision?: string
   camps?: string
   campColors?: Dict<Dict<string>>
   scale: number
@@ -360,12 +362,16 @@ export async function request<T>(path: string, signal?: AbortSignal, body?: unkn
   return res.json()
 }
 export const getLibrary = (signal?: AbortSignal) => request<Library>('/api/library', signal)
+export function playable(c: Campaign, job?: Job | null) {
+  return !c.archived && !(job?.status === 'running' && job.id === c.id)
+}
 export function api(c: Campaign, route: string) {
   const extra =
     c.camps && /^(forces|flights|economy|inventory|losses|battles)\//.test(route)
       ? `${route.includes('?') ? '&' : '?'}camps=${encodeURIComponent(c.camps)}`
       : ''
-  return `/api/${encodeURIComponent(c.id)}/${route}${extra}`
+  const path = `/api/${encodeURIComponent(c.id)}/${route}${extra}`
+  return c.revision ? `${path}${path.includes('?') ? '&' : '?'}rev=${encodeURIComponent(c.revision)}` : path
 }
 export const urlParams = () => new URLSearchParams(location.hash.slice(1))
 export function saveParams(params: Record<string, string | number | undefined>) {

@@ -1520,6 +1520,28 @@ export const en: typeof ru = {
   noDirectoryReplacementsViaReplacePath: 'No directory replacements via replace_path',
   profileNotes: 'Profile notes · ',
   importCampaign: 'Import campaign',
+  archiveReplay: 'Archive campaign',
+  archived: 'Archived',
+  restoreReplay: 'Restore',
+  cancelArchive: 'Cancel',
+  mebibytes: 'MiB',
+  gibibytes: 'GiB',
+  recordingSource: 'Keep original here',
+  derivedFiles: 'Database and cache to remove',
+  archiveCleanupHint:
+    'After verifying every save, Chronos will remove the database, cached saves, map and charts. The entry and settings will stay. Keep the original at the path shown for restoration.',
+  pinnedProfile: 'Game and mod profile',
+  pinProfileHint:
+    'Before cleanup, Chronos will store the required game and mod files in the library. You can restore this campaign even after game updates.',
+  pinnedProfileHint:
+    'The verified copy of the required files stays in the library. Identical sets can share disk space.',
+  compressRecording: 'Recompress original · Zstd 9, 512 MiB window',
+  compressHint:
+    'Replace the file at this path only if the result is smaller and the decompressed data passes verification. Reading it requires the updated player or zstd with --long=29.',
+  sharedRecording:
+    'Recompression is disabled because replacing a file with shared data could take up more disk space.',
+  profileMismatch:
+    'The game or mods have changed or are unavailable. Archive without a profile copy. Restoration will require the original game and mod files.',
   libraryOpen: 'Open',
   return: 'Return',
   watch: 'Watch',
@@ -2226,6 +2248,29 @@ export const en: typeof ru = {
 
   // Published server diagnostics and saved profile warnings
   server: {
+    savingProfile: 'Saving game profile',
+    checkingProfile: 'Verifying saved profile',
+    unpackingProfile: 'Unpacking game profile',
+    badProfileArchive: 'Game profile archive is damaged',
+    badProfileFile: 'Check profile file • {}',
+    checkingOriginals: 'Verifying originals',
+    recompressing: 'Recompressing recording',
+    checkingNewArchive: 'Verifying recompressed recording',
+    wrongCampaignFolder: 'Check the campaign directory',
+    wrongCampaignFile: 'Check the campaign file • {}',
+    externalDB: 'This campaign uses an external database',
+    recorderOnly: 'Expected a completed recording from the recorder',
+    badArchiveHash: 'Archive SHA-256 mismatch',
+    noRecompression: 'Recompression is unavailable for this recording',
+    changedRecording: 'Source files changed during verification',
+    wrongRecording: 'Originals do not match the archived campaign',
+    restoreFirst: 'Restore the archived campaign first',
+    archiving: 'Archiving campaign',
+    libraryBusy: 'Another library task is in progress',
+    refreshCampaigns: 'Refresh the campaign list',
+    missingProfile: 'No saved game profile for this campaign',
+    badFrameCount: 'The save count in the database does not match the library entry',
+    checkManifest: 'Check SHA256SUMS',
     missingPath: 'Enter a path for “{}”',
     invalidPath: 'Path not found for “{}” • {}',
     game: 'Game',

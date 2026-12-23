@@ -28,6 +28,7 @@ except ImportError as error:
     ) from error
 
 _MAX_SIZE = 512 << 20  # Same cap as parser/archive.cpp, also for nested ZIPs.
+ZSTD_READ = {zstd.DecompressionParameter.window_log_max: 29}
 _GROUP = 16
 _MAGIC = b"HOI4\x01"
 _P = zstd.CompressionParameter
@@ -84,7 +85,8 @@ def _originals(files: tuple[Path, ...]) -> Iterator[BinaryIO]:
             yield from _zip(path)
         else:
             mode = "r:zst" if path.suffix == ".zst" else "r:xz"
-            with tarfile.open(path, mode, stream=True) as archive:
+            options = {"options": ZSTD_READ} if mode == "r:zst" else {}
+            with tarfile.open(path, mode, stream=True, **options) as archive:
                 for member in archive:
                     if not member.isfile() or not member.name.endswith(
                         (".hoi4", ".zip")
@@ -266,6 +268,33 @@ class Saves:
             if _campaign(self._source, self._database).key != campaign.key:
                 raise ValueError("Archive or campaign changed during preparation")
             os.replace(out.name, self._pack)
+
+    def identity(self) -> str:
+        """Ordered, fixed-width hashes identify the recording across imports."""
+        return sha256(
+            b"".join(bytes.fromhex(f.digest) for f in _frames(self._database))
+        ).hexdigest()
+
+    def verify_original(self, count, manifest, progress) -> str:
+        """Read the entire source, never the disposable pack, before archiving."""
+        campaign = _campaign(self._source, self._database)
+        if len(campaign.frames) != count:
+            raise ValueError("Число сейвов в базе не совпадает с карточкой партии")
+        checks = manifest.read_text().splitlines() if manifest else None
+        if checks is not None and len(checks) != count:
+            raise ValueError("Проверьте SHA256SUMS")
+        with closing(_originals(campaign.files)) as originals:
+            for frame, src in zip(campaign.frames, originals, strict=True):
+                frame.verify(src.read(frame.size + 1))
+                if (
+                    checks is not None
+                    and checks[frame.number - 1] != f"{frame.digest}  {src.name}"
+                ):
+                    raise ValueError("Проверьте SHA256SUMS")
+                progress(frame.number, count)
+        if _campaign(self._source, self._database).key != campaign.key:
+            raise ValueError("Во время проверки исходные файлы изменились")
+        return self.identity()
 
     def published_frames(self) -> Iterator[bytes]:
         """Scan an indexed archive once, decoding each group's prefix just once."""

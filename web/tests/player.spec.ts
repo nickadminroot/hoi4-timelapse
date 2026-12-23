@@ -706,3 +706,27 @@ test('settings and library share language without changing the frame, totals or 
   await expect(p.getByLabel('Название партии', { exact: true })).toHaveValue('Test · Партия')
   await frame(p, 841)
 })
+
+test('library requires confirmation before archiving without the original profile', async ({ page: p }) => {
+  // Never send a destructive request to a reference library.
+  const commands: unknown[] = []
+  await p.route('**/api/archive', async (route) => {
+    commands.push(route.request().postDataJSON())
+    await route.fulfill({ json: { id: '1936-1937' }, status: 202 })
+  })
+  await p.route('**/api/storage', (route) =>
+    route.fulfill({ json: { bytes: 2 ** 30, sourceBytes: 2 ** 22, canCompress: true, matches: false } }),
+  )
+  await p.locator('.current').click()
+  await button(p, 'Архивировать · Испания и Китай').click()
+  await expect(p.locator('.lib-storage')).toContainText('1 ГиБ')
+  await expect(button(p, 'Архивировать')).toBeDisabled()
+  await expect(p.getByLabel(/Пересжать оригинал/)).not.toBeChecked()
+  await button(p, 'Отмена').click()
+  expect(commands).toEqual([])
+  await button(p, 'Архивировать · Испания и Китай').click()
+  await p.getByLabel(/Архивировать без копии профиля/).check()
+  await button(p, 'Архивировать').click()
+  await expect(p.locator('.lib-list')).toBeVisible()
+  expect(commands).toEqual([{ id: '1936-1937', compress: false, withoutProfile: true }])
+})
