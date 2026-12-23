@@ -183,12 +183,20 @@ function Numbers({ p, expanded }: { p: Player; expanded: boolean }) {
 export function Layers({ p, children }: { p: Player; children?: ReactNode }) {
   const [expanded, expand] = useState(false),
     o = p.options
+  const capacityMissing = p.repo.fields.capacity_civ == null
   const toggle = (key: Layer, title: string, icon: ReactNode) => (
-    <label key={key} className="layer-check">
+    <label
+      key={key}
+      className="layer-check"
+      title={
+        key === 'industry' ? (capacityMissing ? msg.industryUnavailable : msg.industryLabelsHint) : undefined
+      }
+    >
       <input type="checkbox" checked={o[key]} aria-label={title} onChange={() => toggleLayer(p, key)} />
       {icon}
       <span>
         {title}
+        {key === 'industry' && capacityMissing && <small>{msg.industryMissing}</small>}
         {key === 'army' && (
           <small>
             {msg.mapLayersFrom}
@@ -254,6 +262,7 @@ export function Layers({ p, children }: { p: Player; children?: ReactNode }) {
       <div className="layer-title">{msg.geography}</div>
       <div className="layer-grid">
         {toggle('labels', msg.countryNames, <Type size={16} />)}
+        {toggle('industry', msg.industry, <Unit type="industry" size={16} />)}
         {toggle('cities', msg.citiesAndCapitals, <MapPin size={16} />)}
         {toggle('borders', msg.provinceBorders, <LandPlot size={16} />)}
         {toggle('relief', msg.terrainAndRivers, <Mountain size={16} />)}

@@ -26,7 +26,7 @@ async function load(clashes: Response) {
   globalThis.fetch = async (url) => {
     const path = String(url)
       .slice(`/api/${c.id}/`.length)
-      .replace(/\?(combat|palette|display)=\d+$/, '')
+      .replace(/\?(combat|palette|display)=\d+(&industry=\d+)?$/, '')
     if (path === 'clashes') requests++
     if (path.startsWith('frame/'))
       return Response.json({

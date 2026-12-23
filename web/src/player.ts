@@ -46,6 +46,7 @@ export const layerKeys = [
   'borders',
   'episodes',
   'strength',
+  'industry',
 ] as const
 export const speeds = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 90, 180]
 export function defaultSelection(m: Moment): Selection {
@@ -232,7 +233,7 @@ export class Player {
     this.scope = { kind: 'world', codes: this.compare }
     if (q.get('theme') === 'neon') this.options.theme = 'neon'
     const flags = q.get('layers')
-    if (flags && /^[01]{10,12}$/.test(flags)) {
+    if (flags && /^[01]{10,13}$/.test(flags)) {
       layerKeys.forEach((k, i) => {
         if (flags[i] !== undefined) this.options[k] = flags[i] === '1'
       })

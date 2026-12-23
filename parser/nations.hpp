@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,7 @@ namespace hoi4 {
 // The optional catalogue comes from the selected game + mod layers, never
 // from filenames inferred from the tag. Costs are script units, before defines.
 struct NationalRules {
+  std::set<std::string> industry_variables;
   std::map<std::string, std::string> idea_groups;
   std::map<std::string, double> focus_costs, research_costs;
 };
@@ -66,6 +68,7 @@ struct Nation {
   bool major = false, capitulated = false, elections_allowed = false;
   int capitulated_hours = 0, election_frequency = 0, last_election = 0;
   std::string exile_host, autonomy, ruling_party;
+  std::optional<double> legitimacy;
   double political_power = 0, stability = 0, war_support = 0, command_power = 0,
          army_experience = 0, navy_experience = 0, air_experience = 0;
   int64_t manpower_states = 0, manpower_current = 0, exile_manpower = 0,

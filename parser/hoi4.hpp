@@ -29,6 +29,7 @@ string game_date(int hours);
 struct State {
   string owner, controller;
   vector<Building> buildings;
+  LocalIndustry industry;
   std::optional<int> available_manpower;
   string control() const { return controller.empty() ? owner : controller; }
 };
@@ -158,6 +159,7 @@ struct Frame {
   map<int, string> overrides;
   vector<int> province_ids;
   map<string, Country> countries;
+  map<string, string> overlords;
   vector<War> wars;
   vector<Faction> factions;
   vector<Model> models;

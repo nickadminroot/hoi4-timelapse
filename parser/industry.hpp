@@ -1,5 +1,8 @@
 #pragma once
 #include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 namespace hoi4 {
@@ -47,7 +50,10 @@ struct Trade {
   std::string receiver, buyer, resource;
   int64_t delivered = 0, efficiency = 0, convoy_efficiency = 0;
 };
+// Only the current slot of the rolling report is a running sum. The other
+// slots contain completed period averages, not individual observations.
 struct Report {
+  std::optional<int64_t> factory_days;
   int date = 0, days = 0, index = 0;
   std::vector<std::pair<std::string, int64_t>> output, construction;
 };
@@ -60,7 +66,25 @@ struct Purchase {
   int id = 0, speed = 0, days = 0, completed = 0;
   int64_t cic = 0, progress = 0, collected = 0, transfer = 0;
 };
+using ScriptValues = std::map<std::string, int64_t>;
+struct LocalIndustry {
+  bool occupied = false;
+  std::string occupied_tag;
+  int64_t compliance = 0;
+  std::vector<std::string> modifiers;
+  ScriptValues variables;
+};
+struct Occupation {
+  std::string law;
+  std::map<int, std::string> overrides;
+  std::vector<std::string> modifiers;
+};
 struct Industry {
+  std::set<int> cores;
+  std::string default_law;
+  std::vector<std::string> decisions;
+  std::map<std::string, Occupation> occupations;
+  ScriptValues variables;
   std::vector<Building> offsite;
   std::vector<License> licenses;
   int64_t bank = 0;

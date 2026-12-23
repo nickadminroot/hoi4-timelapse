@@ -204,6 +204,14 @@ test('short commentary follows pacing, clears on its own and keeps short preposi
   expect(captions[1].start).toBeCloseTo(14)
   expect(captions[1].end).toBeCloseTo(17.75)
   expect(captions[2].end - captions[2].start).toBeCloseTo(3)
+  expect(wrap('МП · нонхист\nМод\n12.01.2026\nСервер', 12, (s) => s.length)).toEqual([
+    'МП · нонхист',
+    'Мод',
+    '12.01.2026',
+    'Сервер',
+  ])
+  expect(() => wrap('A\nB\nC\nD\nE', 10, (s) => s.length)).toThrow(/Shorten/)
+  expect(() => wrap('A\nToo wide', 5, (s) => s.length)).toThrow(/Shorten/)
   const lines = wrap('Фронт в Карелии. 100 000 человек', 15, (s) => s.length)
   expect(lines.join(' ')).toContain('в\u00a0Карелии')
   expect(lines.join(' ')).toContain('100\u202f000')

@@ -180,6 +180,71 @@ struct Writer {
     }
   }
   static double fixed(int64_t x) { return double(x) / scale; }
+  void industry_access(int n, const Frame &f) {
+    auto variables = [&](const string &tag, int state,
+                         const ScriptValues &values) {
+      for (const auto &[name, v] : values)
+        if (m.national_rules.industry_variables.contains(name))
+          db.row("industry_variables", n, tag, state, name, fixed(v));
+    };
+    for (const auto &[tag, c] : f.countries) {
+      variables(tag, 0, c.industry.variables);
+      int seq = 0;
+      for (const auto &decision : c.industry.decisions)
+        db.row("industry_decisions", n, tag, ++seq, decision);
+      auto &r = c.industry.report;
+      const auto master = f.overlords.find(tag);
+      auto country = f.nations.find(tag);
+      auto legitimacy = country != f.nations.end() ? country->second.legitimacy
+                                                   : std::nullopt;
+      if (master != f.overlords.end() || r.factory_days || legitimacy)
+        db.row("industry_accounts", n, tag,
+               master != f.overlords.end() ? text(master->second)
+                                           : std::nullopt,
+               r.date, r.index, r.days, r.factory_days, legitimacy);
+    }
+    for (const auto &[id, s] : f.states) {
+      bool plants = false;
+      for (const auto &b : s.buildings)
+        if (b.type == "industrial_complex" || b.type == "arms_factory" ||
+            b.type == "dockyard") {
+          db.row("industry_buildings", n, id, b.type, b.level, b.healthy,
+                 fixed(b.partial));
+          plants |= b.level > 0;
+        }
+      if (!plants || !f.countries.contains(s.control()))
+        continue;
+      const auto &local = s.industry;
+      const auto tag = s.control();
+      const auto &c = f.countries.at(tag).industry;
+      bool core = c.cores.contains(id);
+      bool owner_core = f.countries.contains(s.owner) &&
+                        f.countries.at(s.owner).industry.cores.contains(id);
+      variables(tag, id, local.variables);
+      int seq = 0;
+      auto effects = [&](const vector<string> &list) {
+        for (const auto &v : list)
+          db.row("industry_effects", n, id, ++seq, v);
+      };
+      effects(local.modifiers);
+      string law;
+      if (local.occupied) {
+        law = c.default_law;
+        auto entry = c.occupations.find(local.occupied_tag);
+        if (entry != c.occupations.end()) {
+          const auto &o = entry->second;
+          if (!o.law.empty())
+            law = o.law;
+          if (o.overrides.contains(id))
+            law = o.overrides.at(id);
+          effects(o.modifiers);
+        }
+      }
+      db.row("industry_access", n, id, core, owner_core,
+             local.occupied ? text(local.occupied_tag) : std::nullopt,
+             fixed(local.compliance), text(law));
+    }
+  }
   void nations(int frame, const Frame &f) {
     auto &rules = m.national_rules;
     auto group = [&](const string &id) -> string {
@@ -296,12 +361,7 @@ struct Writer {
       put("country", tag, s);
     for (auto &[side, s] : f.sides)
       put("side", side, s);
-    for (auto &[state, s] : f.states)
-      for (auto &b : s.buildings)
-        if (b.type == "industrial_complex" || b.type == "arms_factory" ||
-            b.type == "dockyard")
-          db.row("industry_buildings", n, state, b.type, b.level, b.healthy,
-                 fixed(b.partial));
+    industry_access(n, f);
     for (auto &[tag, c] : f.countries) {
       auto &ind = c.industry;
       for (auto &t : ind.licenses)

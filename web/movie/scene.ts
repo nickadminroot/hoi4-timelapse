@@ -15,6 +15,7 @@ export type Scene = Cut & {
   view: View
   legend: Dict<string>
   cities?: City[]
+  industry?: boolean
   notes?: [fraction: number, name: string, text: string][]
   comments?: [frame: number, text: string, seconds?: number][]
   plot?: string[]
@@ -158,6 +159,17 @@ export function insetAt({ insets }: Pick<Schedule, 'insets'>, sec: number) {
 // Keep little words with the next noun. Use balanced lines so a short comment
 // doesn't leave its last word stranded against the left edge of the frame.
 export function wrap(text: string, width: number, measure: (s: string) => number) {
+  // Explicit line breaks let the director keep a name or date together.
+  // Canvas fits a small overhang with fillText(..., maxWidth).
+  if (text.includes('\n')) {
+    const rows = text
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+    if (rows.length > 4 || rows.some((row) => measure(row) > width * 1.08))
+      throw Error(`Shorten the comment: ${text}`)
+    return rows
+  }
   const words = text
     .trim()
     .replace(/\s+/g, ' ')

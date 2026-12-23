@@ -27,6 +27,14 @@ export const signs = {
   ship: 'M0 10h15l9-2-5 8H3Zm3-2V5h4V1h3v4h2V3h3v5ZM2 18h19v2H2Z',
   division: 'M0 1h24v18H0ZM6 4l6 4.4L18 4ZM3 5v10l7-5Zm3 11h12l-6-4.4Zm15-1V5l-7 5Z',
   factory: 'M1 19V2h4l1 8 6-4v4l8-4v13ZM5 13v3h3v-3Zm8 0v3h3v-3Z',
+  // The construction menu distinguishes the mills with a girder and a
+  // spanner. Keep open gaps between them and the stacks in one-colour ink.
+  civilianFactory: 'M7 12V7l4-4v4l4-4v5h1V0h2.5v8H20V0h2.5v8L24 10v2ZM0 14h18v2h-7.5v2H18v2H0v-2h7.5v-2H0Z',
+  armsFactory:
+    'M8 7a5 5 0 0 0-6-6l3 3-2 2-3-3a5 5 0 0 0 6 6l6 6a5 5 0 0 0 6 5l-3-3 2-2 3 3a5 5 0 0 0-6-6ZM10 6l3-3v4l3-3v4h1V0h2.5v8H21V0h2.5v12h-3L18 10h-4Z',
+  dockyard:
+    'M1 2h9V0h7v6h-2v11h1v-6l4-3 4 3v9H4v-3h4V6L5 4H3v5l1 1v2H0v-2l1-1ZM10.5 6v3h2V6Zm0 6v5h2v-5Zm8.5 1v4h2v-4Z',
+  industry: 'M1 19V1h3v9l2-1V4h3v3l4-2 5 3V6h5v13h-8v-6h-4v6ZM5 12v3h3v-3Zm13 0v3h2v-3Z',
   shield: 'M12 0 21 3V9C21 14 17 17 12 20 6 17 3 14 3 9V3ZM11 3 6 5v4c0 3 2 5 5 7Z',
   star: 'm12 0 3.1 6.4L22 7.5l-5 4.8 1.2 6.8-6.2-3.3-6.2 3.3L7 12.3l-5-4.8 6.9-1.1Z',
 }

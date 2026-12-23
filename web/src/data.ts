@@ -285,6 +285,7 @@ export type Options = {
   episodes: boolean
   contacts: boolean
   labels: boolean
+  industry: boolean
   cities: boolean
   relief: boolean
   borders: boolean
@@ -306,6 +307,7 @@ export const DEFAULT_OPTIONS: Options = {
   episodes: true,
   contacts: true,
   labels: false,
+  industry: true,
   cities: false,
   relief: true,
   borders: false,
@@ -749,7 +751,7 @@ export class Replay {
         get<Meta>(`meta?events=${c.events}`),
         get<Atlas>('atlas?palette=2'),
         get<Labels>(language === 'ru' ? 'labels' : `labels?lang=${language}`),
-        get<Series>('series?combat=2'),
+        get<Series>('series?combat=2&industry=1'),
         raw(),
         get<Flags>('flags?display=1'),
         get<Frame>(`frame/${frameAt(c)}?combat=2`),

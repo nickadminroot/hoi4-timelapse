@@ -37,6 +37,7 @@ import { label as metricName } from './metrics'
 import { usePlayer, type Player, type Target } from './player'
 import { forces, Layers, toggleLayer } from './MapLayers'
 import { showStrength, counterSign, DIVISION_ZOOM } from './frontStats'
+import { drawIndustry } from './industry'
 import { Ground, hit, worldX } from './renderer'
 import { atProvince, frontCenter, Overlay, pathPos, regionName, type Mark } from './overlay'
 import { belligerentsOnly, landscapes, lenses, maxima, heatStops, hex, pigment } from './style'
@@ -164,6 +165,7 @@ function viewport(
       pads.push({ x: 86, y: p.immersive ? 35 : 88, w: 176, h: 67 })
     base.paint(p.m, cam, w, h, p.options, p.sel, hover, dpr)
     layer.paint(p.m, cam, w, h, p.options, p.sel, dpr, pads, p.path, p.episode)
+    drawIndustry(layer, base, p.m, p.options)
     if (zoom !== cam.scale) {
       zoom = cam.scale
       update(zoom)
@@ -807,13 +809,13 @@ function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElemen
       )}
       {m.stats && (
         <div className="hint-stats">
-          {m.tag && <Actor p={p} code={p.options.filter || m.tag} />}
+          {m.tag && k.kind !== 'country' && <Actor p={p} code={p.options.filter || m.tag} />}
           {m.stats.map(({ key, sign, exact }) => (
             <div key={key}>
               <Unit type={sign} size={15} />
               {metricName(key)}{' '}
               <b className="num">
-                {p.m.t ? '≈ ' : ''}
+                {p.m.t || m.type === 'industry' ? '≈ ' : ''}
                 {exact}
               </b>
             </div>

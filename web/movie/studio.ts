@@ -26,6 +26,7 @@ import { locateFigure } from '../src/paper'
 import { motionWindow, planTilts, trajectory, type Pose } from '../src/paperMotion'
 import { captures } from '../src/captures'
 import { Ground } from '../src/renderer'
+import { drawIndustry } from '../src/industry'
 import { hex, pigment } from '../src/style'
 import { filmDisplay, frontSummary } from './fronts'
 import { defaultCurves, triple } from '../src/losses'
@@ -114,6 +115,7 @@ export async function open(c: Campaign, p: Plan) {
   finale = undefined
   lens = undefined
   scene = p.scene
+  options.industry = scene.industry ?? DEFAULT_OPTIONS.industry
   scene.title ??= msg.movieEurope
   anchors.clear()
   combinedTilts.clear()
@@ -529,6 +531,7 @@ async function draw(t: number, paint = true) {
   drawCities(main, scene.cities, m, sec)
   const active = insetAt(timeline, sec)
   if (paint) {
+    drawIndustry(main, main.ground, m, options)
     localWar(m.left)
     sidebar.draw(m, sec, active?.opacity ?? 0, summary, trends, regional)
   }
@@ -541,6 +544,7 @@ async function draw(t: number, paint = true) {
     if (opacity >= 0.5) visible.push(...badges)
     drawCities(inset, spec.cities, m, sec)
     if (paint) {
+      drawIndustry(inset, inset.ground, m, options)
       inset.compose()
       ctx.save()
       ctx.globalAlpha = opacity

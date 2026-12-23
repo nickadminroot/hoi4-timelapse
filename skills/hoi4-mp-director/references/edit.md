@@ -1,6 +1,6 @@
 # Из разбора в план Chronos
 
-Полная спецификация находится в `web/movie/README.md`. Команды ниже выполняй из корня проекта в отдельном локальном каталоге вывода `$WORK`. `$REPLAY` указывает на импортированную партию, `$PLAN` на рабочую копию JSON. Проверь `scene.from`, `scene.to`, `scene.seconds`, `fps`, `camps`, `language`, `view`, `pace`, `legend`, `insets`, `events`, `comments`, `finale`. Сохрани уже согласованные решения.
+Полная спецификация находится в `web/movie/README.md`. Команды ниже выполняй из корня проекта в отдельном локальном каталоге вывода `$WORK`. `$REPLAY` указывает на импортированную партию, `$PLAN` на `plan.json` из локального Git-репозитория сценария. Держи `$WORK` вне этого репозитория. Проверь `scene.from`, `scene.to`, `scene.seconds`, `fps`, `camps`, `language`, `view`, `pace`, `legend`, `insets`, `events`, `comments`, `finale`. Сохрани уже согласованные решения.
 
 ```bash
 python web/movie/scout.py "$REPLAY" --kind naval_battle --kind pocket_siege > "$WORK/events.jsonl"

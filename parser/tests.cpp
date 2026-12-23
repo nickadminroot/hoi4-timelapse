@@ -176,6 +176,41 @@ string save(int day, bool complete, bool divisions = false) {
                                      field(k::building, str("laboratory"))));
   auto state = field(k::owner, str("B")) + field(k::controller, str("A")) +
                obj(k::manpower_pool, field(k::available, num(123)));
+  state += obj(k::buildings, entry("arms_factory", field(k::level, num(6)))) +
+           obj(k::resistance, field(k::occupied_country_tag, str("B")) +
+                                  field(k::operational_status, num(1)) +
+                                  field(k::compliance, fp(36 * scale)) +
+                                  obj(k::resistance_modifiers, str("local"))) +
+           obj(k::dynamic_modifier,
+               obj(k::modifier, field(k::modifier, str("disabled")) +
+                                    field(k::enabled, num(0))));
+  country +=
+      obj(k::occupation_status,
+          field(k::default_law, str("default")) +
+              obj(k::occupation,
+                  entry("B",
+                        field(k::occupation_law, str("override")) +
+                            obj(k::occupation_law_list,
+                                field(num(1), str("specific"))) +
+                            obj(k::compliance_modifiers, str("shared"))))) +
+      obj(k::diplomacy,
+          obj(k::active_relations,
+              entry("B", obj(k::puppet, field(k::first, str("A")) +
+                                            field(k::second, str("B")))))) +
+      obj(k::variables,
+          field(str("share"), fp(25000)) + field(str("unrelated"), fp(50000))) +
+      obj(k::country_reports,
+          obj(k::log,
+              num(2) + num(31) + num(0) + num(3) + num(86) + num(4) + num(5)) +
+              field(k::index, num(1)) + field(k::days, num(2)));
+  auto decision = [](uint16_t state, int days) {
+    return obj(k::active_targeted_decision, field(k::decision, str("aid")) +
+                                                field(k::state, code(state)) +
+                                                field(k::days, num(days)));
+  };
+  country += obj(k::decision_status, decision(k::completed, 10) +
+                                         decision(k::available, 4) +
+                                         decision(k::completed, 0));
   // A takes the state before taking its last province from B.
   auto occupied = field(k::controller, str("A"));
   auto provinces =
@@ -211,7 +246,8 @@ string save(int day, bool complete, bool divisions = false) {
          obj(k::equipments,
              entry("sample_equipment",
                    field(k::id, num(77)) + field(k::creator, str("B")))) +
-         obj(k::countries, entry("A", country) + entry("B", "") +
+         obj(k::countries, entry("A", country) +
+                               entry("B", obj(k::cores, num(1))) +
                                entry("inactive", field(k::capital, num(1)))) +
          obj(k::character_manager,
              obj(k::historical,
@@ -358,6 +394,8 @@ void national_data() {
   for (int i = 1; i <= 3; ++i)
     std::ofstream(dir / (std::to_string(i) + ".hoi4"), std::ios::binary)
         << sample::save(i, i == 3, true) << alliance;
+  read_national_script(rules, {"effect", "=", "{", "mic_to_overlord_factor",
+                               "=", "A.Share", "}"});
   auto output = dir / "sample.sqlite";
   export_sqlite(dir, output, {}, m, {});
   sqlite3 *raw = nullptr;
@@ -372,7 +410,25 @@ void national_data() {
     check(sqlite3_step(s) == SQLITE_ROW && sqlite3_column_int(s, 0) == expected,
           q);
   };
-  expect("PRAGMA user_version", 8);
+  expect("PRAGMA user_version", 9);
+  expect("SELECT count(*) FROM industry_decisions WHERE decision='aid'", 3);
+  expect("SELECT count(*) FROM industry_accounts WHERE tag='A' AND "
+         "factory_days=86 AND days=2",
+         3);
+  expect(
+      "SELECT count(*) FROM industry_accounts WHERE tag='B' AND overlord='A'",
+      3);
+  expect("SELECT count(*) FROM industry_access WHERE NOT core AND owner_core "
+         "AND compliance=36 AND occupied='B' AND law='specific'",
+         3);
+  expect("SELECT count(*) FROM industry_effects WHERE modifier IN "
+         "('local','shared')",
+         6);
+  expect("SELECT count(*) FROM industry_effects WHERE modifier='disabled'", 0);
+  expect("SELECT count(*) FROM industry_variables WHERE name='share' AND "
+         "value=0.25",
+         3);
+  expect("SELECT count(*) FROM industry_variables WHERE name='unrelated'", 0);
   expect("SELECT count(*) FROM player_seats WHERE tag='A' AND seats=2", 3);
   expect("SELECT count(*) FROM player_seats WHERE tag!='A'", 0);
   expect("SELECT count(*) FROM deployment_stock WHERE tag='A' AND model=77 AND "

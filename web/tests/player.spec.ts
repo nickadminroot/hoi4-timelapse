@@ -9,11 +9,19 @@ const host = `${base}/#id=1936-1941&frame=841`
 test.skip(!base, 'Point REPLAY_URL at a server with both local reference campaigns')
 test.use({
   viewport: { width: 1440, height: 900 },
-  launchOptions: { executablePath: process.env.CHROMIUM, args: ['--enable-unsafe-swiftshader'] },
+  // Keep the 2D annotation rasterizer stable across pixel reads. Chromium
+  // can otherwise change it between draws, altering antialiasing and shadows.
+  launchOptions: {
+    executablePath: process.env.CHROMIUM,
+    args: ['--enable-unsafe-swiftshader', '--disable-accelerated-2d-canvas'],
+  },
 })
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
-const frame = (p: Page, n: number) =>
-  expect(p.getByRole('slider', { name: 'Шкала времени' })).toHaveAttribute('aria-valuenow', String(n))
+// The first draw of a large archive on software WebGL can exceed five seconds.
+const frame = (p: Page, n: number, name = 'Шкала времени') =>
+  expect(p.getByRole('slider', { name })).toHaveAttribute('aria-valuenow', String(n), {
+    timeout: 15_000,
+  })
 const errors = new WeakMap<Page, string[]>()
 test.beforeEach(async ({ page: p }) => {
   const list: string[] = []
@@ -222,7 +230,11 @@ test('exact source, date lookup, bookmarks, next and previous through interpolat
   await expect(p.locator('.live')).toHaveCount(0)
   await p.keyboard.press('ArrowRight')
   await frame(p, 842)
-  await expect(p.locator('.download').first()).toHaveAttribute('href', /\/save\/842$/)
+  // Restored imports carry a revision to invalidate the old save in the browser cache.
+  await expect(p.locator('.download').first()).toHaveAttribute(
+    'href',
+    /^\/api\/1936-1941\/save\/842(?:\?rev=[a-f0-9]{16})?$/,
+  )
 })
 
 test('change cutoff and preserve air strength, settings URL and movable map', async ({ page: p }) => {
@@ -255,6 +267,7 @@ test('change cutoff and preserve air strength, settings URL and movable map', as
   await p.locator('.lensgrid button').nth(1).click()
   await expect(p).toHaveURL(/km=150/)
   await p.reload()
+  await frame(p, 841)
   await expect(p.locator('.b-radius')).toContainText('150 км')
   await expect(p.locator('.world')).toHaveClass(/ispaper/)
   await p.keyboard.press('Slash')
@@ -417,6 +430,8 @@ test('last save during combat shows observed losses without fabricating an outco
 // Compare only the transparent annotation canvas, excluding buttons, toasts,
 // the clock and the lighting in the terrain shader.
 async function annotations(p: Page) {
+  // A chart loaded after the map may still displace a label on its first layout.
+  await expect(p.locator('section.map-chart')).toBeVisible()
   return p.locator('.world canvas[aria-label]').evaluate(async (canvas: HTMLCanvasElement) => {
     await document.fonts.ready
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -440,6 +455,26 @@ test('province divisions are off by default and only appear at close zoom', asyn
     await army.click()
     expect(await annotations(p)).toEqual(empty)
   }
+})
+
+test('legacy layer links include industry and the switch survives reload', async ({ page: p }) => {
+  await p.goto('about:blank')
+  await p.goto(`${base}/#id=1936-1941&frame=52&x=3014&y=591&z=1.565&layers=000010010011`)
+  await frame(p, 52)
+  const layers = button(p, 'Настроить слои')
+  const industry = p.getByRole('checkbox', { name: 'Промышленность', exact: true })
+  await layers.click()
+  await expect(industry).toBeChecked()
+  const withLabels = await annotations(p)
+  await industry.uncheck()
+  expect(await annotations(p)).not.toEqual(withLabels)
+  await expect(p).toHaveURL(/layers=0000100100110/)
+  await p.reload()
+  await frame(p, 52)
+  await layers.click()
+  await expect(industry).not.toBeChecked()
+  await industry.check()
+  expect(await annotations(p)).toEqual(withLabels)
 })
 
 test('configure independent front labels in both styles and restore them from the URL', async ({
@@ -553,6 +588,7 @@ test('customize the headline, ordered rows and graph independently and persist t
   await p.getByLabel('График фронта', { exact: true }).selectOption('air_str_damage')
   await p.getByText('Готово', { exact: true }).click()
   await p.reload()
+  await frame(p, 841)
   await expect(field).toHaveValue('air_str_damage')
   await expect(p.locator('.b-strength span')).toHaveText('Танки')
   await expect(p.locator('.b-ratios .b-hist span')).toHaveText([
@@ -608,6 +644,7 @@ test('camp selection groups the opening and the current front without changing t
   })
   await button(p, 'Применить').click()
   await expect(p).toHaveURL(/camps=GER/)
+  await frame(p, 841)
   await expect(p.locator('.b-total')).toHaveText(['3 650 336', '2 236 681'])
   await expect(p.locator('section.map-chart')).toContainText('За Германию')
   await expect(p.locator('section.map-chart')).toContainText('Против Германии')
@@ -690,8 +727,10 @@ test('the seven alliance charts resize, remember a single loss chart and reset s
 test('settings and library share language without changing the frame, totals or import draft', async ({
   page: p,
 }) => {
+  test.slow() // Three reloads of the reference archive.
   await button(p, 'Настройки плеера').click()
   await p.getByLabel('Язык', { exact: true }).selectOption('en')
+  await frame(p, 841, 'Timeline')
   await expect(p.getByLabel('Language', { exact: true })).toHaveValue('en')
   await expect(p.locator('html')).toHaveAttribute('lang', 'en')
   await p.keyboard.press('Escape')
@@ -703,8 +742,8 @@ test('settings and library share language without changing the frame, totals or 
   await button(p, 'Import campaign').click()
   await p.getByLabel('Campaign name', { exact: true }).fill('Test · Партия')
   await p.getByLabel('Language', { exact: true }).selectOption('ru')
-  await expect(p.getByLabel('Название партии', { exact: true })).toHaveValue('Test · Партия')
   await frame(p, 841)
+  await expect(p.getByLabel('Название партии', { exact: true })).toHaveValue('Test · Партия')
 })
 
 test('library requires confirmation before archiving without the original profile', async ({ page: p }) => {

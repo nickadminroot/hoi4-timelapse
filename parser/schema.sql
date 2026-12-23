@@ -1,4 +1,4 @@
-PRAGMA user_version = 8;
+PRAGMA user_version = 9;
 -- Occupied lobby seats per country. No names. A seat may outlast a connection.
 CREATE TABLE player_seats(frame INTEGER,tag TEXT,seats INTEGER,PRIMARY KEY(frame,tag)) WITHOUT ROWID;
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
@@ -98,6 +98,18 @@ CREATE VIEW country_stats AS SELECT m.*,date,run,delta_hours,code AS tag,c.facti
  FROM metrics m JOIN frames USING(frame) JOIN countries c USING(frame) WHERE scope='country' AND c.tag=code;
 CREATE VIEW side_stats AS SELECT m.*,date,run,delta_hours,f.name AS faction_name
  FROM metrics m JOIN frames USING(frame) LEFT JOIN factions f ON f.frame=m.frame AND code='F:'||f.faction WHERE scope='side';
+-- Inputs for the country's factory capacity before spending. Keep the
+-- original levels and controller totals independent of campaign balance.
+CREATE TABLE industry_access(frame INTEGER,state INTEGER,core INTEGER,owner_core INTEGER,occupied TEXT,
+ compliance REAL,law TEXT,PRIMARY KEY(frame,state)) WITHOUT ROWID;
+CREATE TABLE industry_effects(frame INTEGER,state INTEGER,seq INTEGER,modifier TEXT,
+ PRIMARY KEY(frame,state,seq)) WITHOUT ROWID;
+CREATE TABLE industry_variables(frame INTEGER,tag TEXT,state INTEGER,name TEXT,value REAL,
+ PRIMARY KEY(frame,tag,state,name)) WITHOUT ROWID;
+CREATE TABLE industry_decisions(frame INTEGER,tag TEXT,seq INTEGER,decision TEXT,
+ PRIMARY KEY(frame,tag,seq)) WITHOUT ROWID;
+CREATE TABLE industry_accounts(frame INTEGER,tag TEXT,overlord TEXT,report_date INTEGER,slot INTEGER,
+ days INTEGER,factory_days INTEGER,legitimacy REAL,PRIMARY KEY(frame,tag)) WITHOUT ROWID;
 CREATE TABLE industry_buildings(frame INTEGER,state INTEGER,building TEXT,level INTEGER,healthy INTEGER,partial REAL,
  PRIMARY KEY(frame,state,building)) WITHOUT ROWID;
 CREATE TABLE trade(frame INTEGER,seller TEXT,buyer TEXT,receiver TEXT,contract INTEGER,resource TEXT,start_hours INTEGER,

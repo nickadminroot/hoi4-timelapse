@@ -1795,6 +1795,16 @@ export const en: typeof ru = {
   pocketsBattlesAndCityCaptures: 'Pockets, battles and city captures',
   pocketsAndNavalBattles: 'Pockets and naval battles',
   geography: 'Geography',
+  capacityCiv: 'Available civilian factories',
+  capacityMil: 'Available military factories',
+  capacityDock: 'Available dockyards',
+  capacitySource:
+    'Estimate from the save and playset rules. Includes off-map capacity, occupation, exports and licences. The overlord receives the transferred share. Consumer goods, imports and idle slots do not reduce the count.',
+  industryMissing: 'No data',
+  industryUnavailable:
+    'This replay has no capacity estimates. Import it again with its original playset to add them.',
+  industryLabelsHint:
+    'Estimates of available civilian factories, military factories and dockyards near each capital include occupation, export income and subject transfers before consumer goods and imports. Hover over a total for the breakdown.',
   countryNames: 'Country names',
   citiesAndCapitals: 'Cities and capitals',
   provinceBorders: 'Province borders',
@@ -2357,7 +2367,7 @@ export const en: typeof ru = {
     district: 'Invalid district',
     noData: 'Data not found',
     path: 'Campaign database not found. Check the path {}',
-    database: 'Parser database version 2–7 required. Import the archive again.',
+    database: 'Parser database version 2–9 required. Import the archive again.',
     encoding: '{} could not be read as UTF-8.',
     nameGroup: '{} contains an invalid name group that was skipped.',
     pixels: 'too few pixels',

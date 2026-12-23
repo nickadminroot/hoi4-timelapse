@@ -187,6 +187,17 @@ struct Decoder {
             r.each([&](Token a, Token) {
               if (a.code == key::war_relation)
                 war();
+              if (a.code == key::puppet) {
+                string master, subject;
+                r.each([&](Token k, Token v) {
+                  if (k.code == key::first)
+                    master = label(v);
+                  if (k.code == key::second)
+                    subject = label(v);
+                });
+                if (!master.empty() && !subject.empty() && master != subject)
+                  frame.overlords[subject] = master;
+              }
             });
         });
     });
@@ -523,7 +534,102 @@ struct Decoder {
       });
     });
   }
+  void variables(ScriptValues &values) {
+    r.each([&](Token k, Token v) {
+      if (k.text() && v.code == 13)
+        values[k.raw()] = v.num();
+    });
+  }
+  void effects(vector<string> &effects) {
+    r.each([&](Token, Token v) {
+      if (!v.object())
+        effects.push_back(label(v));
+    });
+  }
+  void local_industry(LocalIndustry &s, Token k) {
+    if (k.code == key::variables)
+      variables(s.variables);
+    if (k.code == key::resistance)
+      r.each([&](Token a, Token b) {
+        if (a.code == key::operational_status)
+          s.occupied = b.num() != 0;
+        if (a.code == key::occupied_country_tag)
+          s.occupied_tag = label(b);
+        if (a.code == key::compliance)
+          s.compliance = b.num();
+        if (a.code == key::resistance_modifiers ||
+            a.code == key::compliance_modifiers)
+          effects(s.modifiers);
+      });
+    if (k.code == key::dynamic_modifier)
+      r.each([&](Token, Token entry) {
+        if (!entry.object())
+          return;
+        string name;
+        bool enabled = true;
+        r.each([&](Token a, Token b) {
+          if (a.code == key::modifier)
+            name = label(b);
+          if (a.code == key::enabled)
+            enabled = b.num();
+        });
+        if (enabled && !name.empty())
+          s.modifiers.push_back(name);
+      });
+  }
+  void decisions(Industry &s) {
+    // One completed, unexpired decision per target. An available decision or
+    // its cooldown does not grant any factories.
+    r.each([&](Token k, Token v) {
+      if (!v.object() || (k.code != key::active_timed_decision &&
+                          k.code != key::active_targeted_decision &&
+                          k.code != key::active_targeted_timed_decision))
+        return;
+      string name;
+      bool completed = false;
+      int days = 0;
+      r.each([&](Token a, Token b) {
+        if (a.code == key::decision)
+          name = label(b);
+        if (a.code == key::state)
+          completed = b.code == key::completed;
+        if (a.code == key::days)
+          days = b.num();
+      });
+      if (completed && days > 0 && !name.empty())
+        s.decisions.push_back(name);
+    });
+  }
+  void occupation(Industry &s) {
+    r.each([&](Token k, Token v) {
+      if (k.code == key::default_law)
+        s.default_law = label(v);
+      if (k.code != key::occupation || !v.object())
+        return;
+      r.each([&](Token country, Token entry) {
+        if (!entry.object())
+          return;
+        auto &o = s.occupations[label(country)];
+        r.each([&](Token a, Token b) {
+          if (a.code == key::occupation_law)
+            o.law = label(b);
+          if (a.code == key::resistance_modifiers ||
+              a.code == key::compliance_modifiers)
+            effects(o.modifiers);
+          if (a.code == key::occupation_law_list && b.object())
+            r.each([&](Token state, Token law) {
+              if (state.code == 12 || state.code == 20)
+                o.overrides[state.num()] = label(law);
+            });
+        });
+      });
+    });
+  }
   void reports(Report &report) {
+    vector<int64_t> totals;
+    bool valid = true;
+    int64_t remaining = 0;
+    bool first = false;
     r.each([&](Token k, Token v) {
       if (k.code == key::date)
         report.date = v.num();
@@ -531,6 +637,25 @@ struct Decoder {
         report.days = v.num();
       if (k.code == key::index)
         report.index = v.num();
+      if (k.code == key::log && v.object()) {
+        // Each entry is length-prefixed. Countries can have shorter
+        // entries and the index can wrap around in a long campaign.
+        r.each([&](Token, Token x) {
+          if (x.code != 12 && x.code != 20) {
+            valid = false;
+          } else if (!remaining) {
+            remaining = x.num();
+            if (remaining < 1)
+              valid = false;
+            first = true;
+          } else {
+            if (first)
+              totals.push_back(x.num());
+            first = false;
+            --remaining;
+          }
+        });
+      }
       if (k.code == key::equipment_production || k.code == key::construction) {
         auto &items =
             k.code == key::construction ? report.construction : report.output;
@@ -540,12 +665,31 @@ struct Decoder {
         });
       }
     });
+    if (valid && !remaining && report.index >= 0 &&
+        size_t(report.index) < totals.size())
+      report.factory_days = totals[report.index];
   }
   void country(string tag) {
     auto &c = frame.countries[tag];
     auto &n = frame.nations[tag];
     r.each([&](Token a, Token b) {
       switch (a.code) {
+      case key::cores:
+        if (b.object())
+          r.each([&](Token, Token v) { c.industry.cores.insert(v.num()); });
+        break;
+      case key::decision_status:
+        if (b.object())
+          decisions(c.industry);
+        break;
+      case key::occupation_status:
+        if (b.object())
+          occupation(c.industry);
+        break;
+      case key::variables:
+        if (b.object())
+          variables(c.industry.variables);
+        break;
       case key::buildings:
         buildings(c.industry.offsite);
         break;
@@ -749,6 +893,8 @@ struct Decoder {
             r.each([&](Token s, Token) {
               auto &state = frame.states[s.num()];
               r.each([&](Token a, Token b) {
+                if (b.object())
+                  local_industry(state.industry, a);
                 if (a.code == key::manpower_pool)
                   r.each([&](Token k, Token v) {
                     if (k.code == key::available)

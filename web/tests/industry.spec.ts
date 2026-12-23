@@ -1,0 +1,158 @@
+import { expect, test } from '@playwright/test'
+import { blend, DEFAULT_OPTIONS, type Moment, type Options, type Snapshot } from '../src/data'
+import { drawIndustry } from '../src/industry'
+import type { Mark, Overlay } from '../src/overlay'
+import type { Ground } from '../src/renderer'
+
+// The capital is on a small mainland. A larger overseas territory with the
+// same controller is deliberately in view, well to the right of the capital.
+function map(width = 210, height = 130, move = false) {
+  const w = 640,
+    h = 320
+  const cam = { x: w / 2, y: h / 2, scale: 1 }
+  const ids = new Uint16Array(w * h)
+  for (let i = 0; i < ids.length; i++) {
+    const x = i % w,
+      y = Math.floor(i / w)
+    if (Math.abs(x - 160) <= width / 2 && Math.abs(y - 160) <= height / 2) ids[i] = 1
+    if (Math.abs(x - 480) < 150 && Math.abs(y - 160) < 140) ids[i] = 2
+  }
+  const counts: Record<string, (number | null)[]> = {
+    civilian: [85, 90],
+    military: [12, 13],
+    dockyards: [1, 3],
+    capacity_civ: [30, 40],
+    capacity_mil: [15, 45],
+    capacity_dock: [0, 8],
+  }
+  const snapshots = [1, move ? 2 : 1].map((capital, i) => ({
+    capitals: new Map([[capital, 'AAA']]),
+    i,
+    controller: [0, 1, 1],
+    owner: [0, 1, 1],
+    data: { nations: { AAA: ['F:A'] } },
+  })) as unknown as Snapshot[]
+  const [left, right] = snapshots
+  const ground = {
+    frames: new Map(snapshots.map((s, i) => [s, { shades: Array(3).fill(i ? 0x7298dc : 0xf2eece) }])),
+  } as unknown as Ground
+  const marks: Mark[] = [],
+    icons: string[] = [],
+    text: string[] = [],
+    inks: string[] = []
+  const ctx = {
+    save() {},
+    restore() {},
+    getTransform: () => ({ a: 1 }),
+    measureText: (s: string) => ({ width: 10 * s.length }),
+  }
+  const view = {
+    w,
+    h,
+    cam,
+    marks,
+    ctx,
+    repo: {
+      raster: { w, h, ids },
+      codes: ['', 'AAA'],
+      index: { AAA: 1 },
+      atIndex: (_: string, key: string, i: number) => counts[key][i],
+      value: (m: Moment, _: string, key: string) => blend(counts[key][0], counts[key][1], m.t),
+    },
+    project: (id: number) => ({
+      x: ((id === 1 ? 160 : 480) - cam.x) * cam.scale + w / 2,
+      y: 160,
+    }),
+    contains: (x: number) => x > 0 && x < w,
+    fits: (b: Mark, gap: number) =>
+      !marks.some(
+        (m) => Math.abs(m.x - b.x) < (m.w + b.w) / 2 + gap && Math.abs(m.y - b.y) < (m.h + b.h) / 2 + gap,
+      ),
+    icon: (key: string, _x: number, _y: number, _size: number, ink: string) => {
+      icons.push(key)
+      inks.push(ink)
+    },
+    text: (s: string, _x: number, _y: number, _font: string, ink: string) => {
+      text.push(s)
+      inks.push(ink)
+    },
+  } as unknown as Overlay
+  function paint(t = 0, options: Partial<Options> = {}, pad?: Mark) {
+    marks.length = icons.length = text.length = inks.length = 0
+    if (pad) marks.push(pad)
+    drawIndustry(view, ground, { left, right, t, clock: t }, { ...DEFAULT_OPTIONS, ...options })
+    return marks.find((m) => m.type === 'industry')
+  }
+  return { paint, cam, counts, left, right, icons, text, inks }
+}
+
+test('zoom reveals a total, then the three factory types by the capital, never in a larger colony', () => {
+  const { paint, cam, icons, text } = map(76, 40)
+  cam.scale = 0.5
+  expect(paint()).toBeUndefined()
+  cam.scale = 1
+  expect(paint()).toMatchObject({ x: 160, tag: 'AAA', mode: 'total' })
+  expect(icons).toEqual(['industry'])
+  expect(text).toEqual(['45'])
+  expect(paint()?.stats?.map((s) => s.exact)).toEqual(['30', '15', '0'])
+  cam.x = 160
+  cam.scale = 2
+  expect(paint()).toMatchObject({ mode: 'column' })
+  cam.scale = 3
+  expect(paint()).toMatchObject({ mode: 'row' })
+  expect(icons).toEqual(['civilianFactory', 'armsFactory', 'dockyard'])
+  cam.x = 480
+  expect(paint()).toBeUndefined()
+})
+
+test('figures and icons use black on paper and white on blue, including when seeking backwards', () => {
+  const { paint, inks, text } = map()
+  const start = paint()
+  expect(inks).toEqual(Array(6).fill('#000'))
+  paint(0.5)
+  expect(text).toEqual(['35', '30', '4'])
+  paint(1)
+  expect(text).toEqual(['40', '45', '8'])
+  expect(inks).toEqual(Array(6).fill('#fff'))
+  expect(paint()).toEqual(start)
+  expect(inks).toEqual(Array(6).fill('#000'))
+})
+
+test('front numbers and events displace industry only while present', () => {
+  const { paint, icons } = map()
+  const first = paint()!
+  for (const type of ['front', 'event']) {
+    expect(paint(0, {}, { x: first.x, y: first.y, w: 20, h: 20, type })).toBeUndefined()
+    expect(icons).toHaveLength(0)
+    expect(paint()).toEqual(first)
+  }
+})
+
+test('the label follows a transfer of the capital without travelling across the water', () => {
+  const { paint } = map(210, 130, true)
+  expect(paint(0.25)?.x).toBe(160)
+  expect(paint(0.75)?.x).toBe(480)
+  expect(paint(0)?.x).toBe(160)
+})
+
+test('honour layer and side filters and do not substitute zero for missing capacity estimates', () => {
+  const { paint } = map()
+  expect(paint(0, { industry: false })).toBeUndefined()
+  expect(paint(0, { filter: 'F:B' })).toBeUndefined()
+  expect(paint(0, { filter: 'F:A' })?.tag).toBe('AAA')
+  const missing = map()
+  missing.counts.capacity_mil[0] = null
+  expect(missing.paint()).toBeUndefined()
+  const exiled = map()
+  exiled.left.capitals.clear()
+  expect(exiled.paint()).toBeUndefined()
+})
+
+test('the compact total equals the displayed capacities, independent of local buildings', () => {
+  const { paint, counts, text } = map(76, 40)
+  counts.capacity_civ = [35, 36]
+  counts.capacity_mil = [28, 29]
+  counts.capacity_dock = [10, 10]
+  expect(paint(0.5)?.stats?.map((s) => s.exact)).toEqual(['36', '29', '10'])
+  expect(text).toEqual(['75'])
+})

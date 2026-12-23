@@ -9,7 +9,7 @@ meta.frames. All frame IDs in URLs and payloads are the original 1-based IDs.
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import front_lines
+from . import front_lines, industry
 from .core import rows, store
 from .division_stats import DivisionStats
 from .episodes import encirclements
@@ -556,7 +556,9 @@ def build_timeline(
             "SELECT DISTINCT kind,category FROM reports ORDER BY kind,category"
         )
     ]
-    national = db.execute("PRAGMA user_version").fetchone()[0] >= 3
+    schema = db.execute("PRAGMA user_version").fetchone()[0]
+    national = schema >= 3
+    has_capacity = schema >= 9 and profile and "industry" in profile
     more, totals, specific = list(_EXTRA), _LOST + made, []
     if national:
         resources = (
@@ -573,6 +575,8 @@ def build_timeline(
         ]
         totals += _AIR
         specific = _COUNTRY
+    if has_capacity:
+        more.extend(industry.FIELDS)
     fields = base + _RATIOS + more + totals + specific
     curves = defaultdict(lambda: [None] * n)
     front_curves = {}
@@ -609,6 +613,9 @@ def build_timeline(
         individual, unknown = (
             _national(db, i, nations, extra, models) if national else ({}, set())
         )
+        if has_capacity:
+            for tag, counts in industry.capacity(db, i, profile).items():
+                extra[tag].update(dict(zip(industry.FIELDS, counts)))
         for tag, side in sides.items():
             if tag != side and tag in extra:
                 extra[side].update(extra[tag])

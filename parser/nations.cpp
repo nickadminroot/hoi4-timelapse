@@ -1,6 +1,7 @@
 #include "keys.hpp"
 #include "nation_reader.hpp"
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <set>
@@ -54,6 +55,22 @@ void read_national_script(NationalRules &rules, const vector<string> &w) {
         put(rules.focus_costs, b.id, b.cost);
       path.pop_back();
     } else if (i + 2 < w.size() && w[i + 1] == "=" && w[i + 2] != "{") {
+      // Retain only the script variables referenced by factory modifiers.
+      if (w[i] == "local_factories" || w[i] == "cic_to_overlord_factor" ||
+          w[i] == "mic_to_overlord_factor" ||
+          w[i] == "industrial_factory_donations" ||
+          w[i] == "military_factory_donations" ||
+          w[i] == "dockyard_donations") {
+        auto name = w[i + 2];
+        if (auto pos = name.rfind('.'); pos != string::npos)
+          name.erase(0, pos + 1);
+        if (!name.empty() &&
+            std::isalpha(static_cast<unsigned char>(name[0]))) {
+          for (char &c : name)
+            c = std::tolower(static_cast<unsigned char>(c));
+          rules.industry_variables.insert(name);
+        }
+      }
       if (w[i].starts_with('@'))
         variables[w[i]] = value(w[i + 2]);
       if (path.empty())
@@ -224,6 +241,9 @@ void NationReader::diplomacy(Nation &n, Token k, Token v) {
     break;
   case key::capitulated_date:
     n.capitulated_hours = v.num();
+    break;
+  case key::legitimacy:
+    n.legitimacy = number(v);
     break;
   case key::hosting_our_government_in_exile:
     n.exile_host = label(v);

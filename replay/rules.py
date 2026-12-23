@@ -179,6 +179,21 @@ _FORMATIONS = {
 }
 
 
+_INDUSTRY = {
+    "common/modifiers",
+    "common/occupation_laws",
+    "common/resistance_compliance_modifiers",
+    "common/dynamic_modifiers",
+    "common/autonomous_states",
+    "common/decisions",
+    "common/ideas",
+}
+
+
+def _industry_script(name):
+    return name.endswith(".txt") and name.rpartition("/")[0] in _INDUSTRY
+
+
 def _formation(name):
     folder, _, filename = name.rpartition("/")
     if filename.lower().endswith(".txt"):
@@ -230,7 +245,11 @@ def _read(roots, layers, vanilla, effective):
     scripts = {}
     for file in sorted(set(effective.values()) | set(vanilla.values())):
         path = roots[file.layer] / file.source
-        if _kind(file.source) or _formation(file.source):
+        if (
+            _kind(file.source)
+            or _formation(file.source)
+            or _industry_script(file.source)
+        ):
             data = path.read_bytes()
             content = hashlib.sha256(data)
             scripts[file] = data.decode("utf-8-sig", errors="replace")
@@ -738,6 +757,76 @@ def _formation_rules(files, scripts, warnings):
     return result
 
 
+def _industry_rules(effective, scripts, warnings):
+    """Only direct modifiers. Triggers, AI weights and future rewards do not apply."""
+    keys = (
+        "local_factories",
+        "cic_to_overlord_factor",
+        "mic_to_overlord_factor",
+        "industrial_factory_donations",
+        "military_factory_donations",
+        "dockyard_donations",
+    )
+    result = {key: {} for key in keys}
+
+    def items(block):
+        return {k.text: v for k, v in _fields(block.body or [])}
+
+    def register(name, fields):
+        for key in keys:
+            if key not in fields:
+                continue
+            token = fields[key]
+            value = _number(constants.get(token.text, token.text))
+            if value is None:
+                # A dynamic modifier can name a state variable or TAG.variable.
+                if not re.fullmatch(r"(?:\w+\.)?\w+", token.text):
+                    warnings.append(
+                        f"{file.label(token.line)}: пропущено выражение {key}."
+                    )
+                    continue
+                value = token.text
+            result[key][name] = {"value": value, **file.at(token.line)}
+
+    for path in sorted(effective):
+        if not _industry_script(path):
+            continue
+        file = effective[path]
+        source = scripts[file]
+        if not any(k in source for k in keys):
+            continue
+        folder = path.rsplit("/", 2)[-2]
+        entries = list(_fields(_tokens(source, _SCRIPT, file, warnings)))
+        constants = {k.text: v.text for k, v in entries if k.text.startswith("@")}
+        for name, block in entries:
+            if folder in ("ideas", "decisions"):
+                if folder == "ideas" and name.text != "ideas":
+                    continue
+                # An active decision applies once per live target. Its AI
+                # weights can also have a nested 'modifier' and are irrelevant.
+                groups = items(block).values() if folder == "ideas" else [block]
+                for group in groups:
+                    for effect, content in _fields(group.body or []):
+                        for key, mod in _fields(content.body or []):
+                            if key.text == "modifier":
+                                register(effect.text, items(mod))
+                continue
+            fields = items(block)
+            if folder == "autonomous_states":
+                if (
+                    name.text == "autonomy_state"
+                    and "id" in fields
+                    and "modifier" in fields
+                ):
+                    register(fields["id"].text, items(fields["modifier"]))
+            elif folder in ("occupation_laws", "resistance_compliance_modifiers"):
+                if "state_modifier" in fields:
+                    register(name.text, items(fields["state_modifier"]))
+            else:
+                register(name.text, fields)
+    return result
+
+
 def rules(game: Path, mods: list[Path]) -> dict:
     """Return a JSON-ready snapshot for unpacked HOI4 directories, vanilla first.
 
@@ -812,5 +901,6 @@ def rules(game: Path, mods: list[Path]) -> dict:
         ]
     )
     result.update(_formation_rules(effective, scripts, warnings))
+    result["industry"] = _industry_rules(effective, scripts, warnings)
     result["warnings"] = list(dict.fromkeys(warnings))
     return result

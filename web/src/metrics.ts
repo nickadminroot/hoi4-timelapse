@@ -100,6 +100,9 @@ const groups: Dict<Dict<string>> = {
     air_kamikaze: msg.kamikaze,
   },
   [msg.industry]: {
+    capacity_civ: msg.capacityCiv,
+    capacity_mil: msg.capacityMil,
+    capacity_dock: msg.capacityDock,
     military: msg.economyMilitaryFactories,
     dockyards: msg.dockyards,
     civilian: msg.economyCivilianFactories,
@@ -324,6 +327,7 @@ const definitions: Dict<string> = {
   planes_lost: msg.aircraftLossesSource,
 }
 export function origin(k: string, scope: Subject) {
+  if (k.startsWith('capacity_')) return msg.capacitySource
   if (k === triple) return msg.lossChartsSource
   if (ledgerKey(k)) return ledgerSource(k, scope.kind === 'front')
   if (k === weekPeople)

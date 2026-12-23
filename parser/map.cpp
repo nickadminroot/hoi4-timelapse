@@ -349,8 +349,8 @@ Map load_map(const Path &game, const vector<Path> &mods) {
       read_colors(m, countries.at(name));
   // Optional script hints. A malformed mod definition should not prevent
   // reading a save or using its map. No script or Lua code is executed.
-  for (auto dir :
-       {"common/ideas", "common/technologies", "common/national_focus"})
+  for (auto dir : {"common/ideas", "common/technologies",
+                   "common/national_focus", "common/dynamic_modifiers"})
     for (auto &[filename, file] : l.files(dir)) {
       try {
         read_national_script(m.national_rules, words(contents(file)));

@@ -308,6 +308,8 @@ function MapChart({
         h = el.offsetHeight
       p.reserveChart?.({ x: el.offsetLeft + w / 2, y: target.offsetTop + el.offsetTop + h / 2, w, h })
     }
+    // Reserve the chart before the first map repaint, then follow resizes.
+    update()
     const observer = new ResizeObserver(update)
     observer.observe(el)
     observer.observe(target)
