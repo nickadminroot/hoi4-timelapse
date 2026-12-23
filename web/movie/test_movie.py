@@ -4,8 +4,9 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
-from assemble import chapter_text, narration, timing
+from assemble import chapter_text, narration, timing, verify, video_size
 from scout import frame_summary, scan
 from voice import prepare, stamp
 
@@ -183,6 +184,31 @@ class Production(unittest.TestCase):
                 self.assertEqual(f.getnframes(), 216000)
                 f.setpos(120000)
                 self.assertEqual(f.readframes(96000), bytes(192000))
+
+    def test_mixed_resolutions_are_rejected_before_concatenation(self):
+        self.assertEqual(video_size({}), (1920, 1080))
+        self.assertEqual(video_size({"resolution": "1080p"}), (1920, 1080))
+        with self.assertRaisesRegex(ValueError, "2160p"):
+            video_size({"resolution": "invalid"})
+        plan = {"resolution": "2160p", "scene": {"seconds": 2}}
+        self.assertEqual(timing(plan), 2)
+        self.assertEqual(video_size(plan), (3840, 2160))
+        stream = {"nb_frames": "120", "r_frame_rate": "60/1"}
+        clip = Path("002.mp4")
+        with patch("assemble.subprocess.check_output") as probe:
+
+            def metadata(width, height):
+                return json.dumps(
+                    {"streams": [dict(stream, width=width, height=height)]}
+                )
+
+            probe.return_value = metadata(1920, 1080)
+            with self.assertRaisesRegex(ValueError, "002.mp4.*3840x2160.*1920x1080"):
+                verify(clip, 120, 60, video_size(plan))
+            probe.return_value = metadata(3840, 2160)
+            verify(clip, 120, 60, video_size(plan))
+            with self.assertRaisesRegex(ValueError, "120 frames at 30 fps"):
+                verify(clip, 120, 30, video_size(plan))
 
     def test_invalid_timing(self):
         with self.assertRaises(ValueError):

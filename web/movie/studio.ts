@@ -1,3 +1,4 @@
+import { nv12Reader } from './nv12'
 import { language, msg } from '../src/i18n'
 import { loadFonts } from '../src/fonts'
 import { Finale, type Totals } from './finale'
@@ -58,8 +59,16 @@ let repo: Replay, scene: Scene, timeline: Schedule, sidebar: Sidebar, plan: Plan
 let finale: Finale | undefined
 let output: HTMLCanvasElement
 let main: MapLayer, inset: MapLayer | undefined
+// Keep cameras, collision tests and layout in 1920 × 1080 coordinates. Only
+// the backing stores (including the WebGL viewport) use physical pixels.
+let density = 1
+function sizeCanvas(c: CanvasRenderingContext2D, w: number, h: number) {
+  c.canvas.width = w * density
+  c.canvas.height = h * density
+  c.scale(density, density)
+}
 const video = document.createElement('canvas'),
-  ctx = video.getContext('2d', { alpha: false })!
+  ctx = video.getContext('2d', { willReadFrequently: true })!
 const sideCanvas = document.createElement('canvas')
 // Keep the two WebGL drawing buffers independent. A small moving front in
 // the Pacific must not invalidate the cached full-resolution view of Europe.
@@ -67,8 +76,9 @@ class MapLayer extends Overlay {
   readonly ground: Ground
   constructor(canvas: HTMLCanvasElement, w: number, h: number, ground?: Ground) {
     super(canvas, repo, () => {})
-    canvas.width = this.w = w
-    canvas.height = this.h = h
+    this.w = w
+    this.h = h
+    sizeCanvas(this.ctx, w, h)
     this.ground = ground ?? new Ground(document.createElement('canvas'), repo, true)
   }
   begin(m: Moment, view: View, paint: boolean, track?: number) {
@@ -76,10 +86,21 @@ class MapLayer extends Overlay {
     this.marks = []
     if (!paint) return
     const { ground, ctx, w, h, cam } = this
-    ground.paint(m, cam, w, h, options, track == null ? { kind: 'summary' } : { kind: 'front', track }, -1, 1)
+    const selection = track == null ? { kind: 'summary' as const } : { kind: 'front' as const, track }
+    ground.paint(m, cam, w, h, options, selection, -1, density)
     if (ground.gl.isContextLost()) throw Error('WebGL context lost')
-    ctx.drawImage(ground.canvas, 0, 0)
+    // Blur text on transparent pixels. Chrome can leave full-height streaks
+    // at the bounds of a shadow group when blurring over a 4K WebGL bitmap.
+    ctx.clearRect(0, 0, w, h)
     drawRivers(ctx, repo, cam, w, h, true)
+  }
+  compose() {
+    const { ctx, ground, w, h } = this
+    ctx.save()
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'destination-over'
+    ctx.drawImage(ground.canvas, 0, 0, w, h)
+    ctx.restore()
   }
 }
 
@@ -87,7 +108,9 @@ export async function open(c: Campaign, p: Plan) {
   if (language !== (p.language ?? 'ru')) throw Error('Unsupported language: ' + p.language)
   document.documentElement.lang = language
   plan = p
+  density = p.resolution === '2160p' ? 2 : 1
   output = video
+  readFrame = undefined
   finale = undefined
   lens = undefined
   scene = p.scene
@@ -286,8 +309,8 @@ function drawCities(layer: MapLayer, list: City[] | undefined, m: Moment, sec: n
     if (pos) {
       layer.marks.push(dot, pos)
       ctx.shadowColor = '#14202cec'
-      ctx.shadowBlur = 3
-      ctx.shadowOffsetY = 1
+      ctx.shadowBlur = 3 * density
+      ctx.shadowOffsetY = density
       ctx.fillStyle = '#fff'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -395,8 +418,8 @@ function drawStrength(s: Scene, { sides }: Summary, camera: View, m: Moment) {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.shadowColor = '#191510dc'
-    ctx.shadowBlur = size * 0.15
-    ctx.shadowOffsetY = size * 0.065
+    ctx.shadowBlur = size * 0.15 * density
+    ctx.shadowOffsetY = size * 0.065 * density
     ctx.fillStyle = '#fffef8'
     ctx.fillText(fmt(side.men), 0, 0)
     ctx.restore()
@@ -518,12 +541,14 @@ async function draw(t: number, paint = true) {
     if (opacity >= 0.5) visible.push(...badges)
     drawCities(inset, spec.cities, m, sec)
     if (paint) {
+      inset.compose()
       ctx.save()
       ctx.globalAlpha = opacity
-      ctx.drawImage(sideCanvas, column.x - 16 * (1 - opacity), column.top)
+      ctx.drawImage(sideCanvas, column.x - 16 * (1 - opacity), column.top, column.width, insetHeight)
       ctx.restore()
     }
   }
+  if (paint) main.compose()
   return visible
 }
 
@@ -555,9 +580,8 @@ export async function prepareFinale(stats: Totals) {
   // Encoding reads every frame. Rasterise the rings directly on the CPU to
   // avoid GPU tile seams at translucent edges and repeated readbacks.
   output = document.createElement('canvas')
-  output.width = W
-  output.height = H
   const print = output.getContext('2d', { alpha: false, willReadFrequently: true })!
+  sizeCanvas(print, W, H)
   finale = new Finale(print, repo, plan, stats, flags, last, (k) => hex(ink(k, snap)))
 }
 export function chapter(i: number) {
@@ -618,6 +642,7 @@ class FrontMap extends MapLayer {
       drawCities(this, [[id]], m, Infinity)
       if (this.marks.length >= 8) break
     }
+    this.compose()
     return (this.last = {
       page,
       title: place.title || sides.map((s) => s.name).join(' · '),
@@ -628,10 +653,7 @@ class FrontMap extends MapLayer {
 }
 let lens: FrontMap | undefined
 async function paint(t: number) {
-  if (!finale) {
-    await draw(t)
-    return
-  }
+  if (!finale) return draw(t)
   const front = finale.frontAt(t)
   if (!front) return finale.draw(t)
   lens ??= new FrontMap(document.createElement('canvas'), mapWidth, mapHeight, main.ground)
@@ -639,25 +661,37 @@ async function paint(t: number) {
 }
 export async function preview(t: number) {
   await paint(t)
-  return output.toDataURL('image/jpeg', 0.96)
+  return output.toDataURL('image/jpeg', density === 2 ? 1 : 0.96)
 }
-export async function record(count: number, fps: number) {
-  let batch: Promise<Blob>[] = [],
-    pending = Promise.resolve()
-  for (let j = 0; j < count; j++) {
+let readFrame: ReturnType<typeof nv12Reader> | undefined
+async function send(body: Blob) {
+  const response = await fetch('/output', { method: 'POST', body })
+  if (!response.ok) throw Error(await response.text())
+}
+
+export async function record(count: number, fps: number, from = 0, until = count) {
+  let pending = Promise.resolve()
+  const batch: Promise<Blob>[] = []
+  for (let j = from; j < until; j++) {
     await paint(j / (count - 1))
-    batch.push(
-      new Promise<Blob>((resolve, reject) =>
-        output.toBlob((b) => (b ? resolve(b) : reject(Error('No image'))), 'image/jpeg', 0.95),
-      ),
-    )
-    if (batch.length === 6 || j === count - 1) {
+    if (density === 2) {
+      // One 4K NV12 frame is already 12 MB. Prepare it while the previous
+      // upload completes, then submit in order, with no intermediate JPEG.
+      readFrame ??= nv12Reader(output.width, output.height)
+      const frame = readFrame(output)
       await pending
-      const body = new Blob(await Promise.all(batch))
-      batch = []
-      pending = fetch('/output', { method: 'POST', body }).then(async (r) => {
-        if (!r.ok) throw Error(await r.text())
-      })
+      pending = send(frame)
+    } else {
+      batch.push(
+        new Promise<Blob>((resolve, reject) =>
+          output.toBlob((b) => (b ? resolve(b) : reject(Error('No image'))), 'image/jpeg', 0.95),
+        ),
+      )
+      if (batch.length === 6 || j === until - 1) {
+        await pending
+        pending = send(new Blob(await Promise.all(batch)))
+        batch.length = 0
+      }
     }
     if (j && j % (fps * 15) === 0) console.log('  ' + j + '/' + count)
   }

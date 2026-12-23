@@ -1,5 +1,5 @@
 // Offline recording. A temporary loopback server serves only published frame data
-// and pipes ordered batches of JPEGs to one FFmpeg process at a time.
+// and pipes frames in order to one FFmpeg process at a time.
 import { build } from 'vite'
 import { chromium } from '@playwright/test'
 import { execFile, spawn } from 'node:child_process'
@@ -28,6 +28,82 @@ if (plan.shots && (plan.scene || !Array.isArray(plan.shots) || plan.shots.length
 const scene = (plan.scene ??= plan.shots?.[0])
 if (!scene) throw Error('Missing scene')
 const fps = (plan.fps ??= plan.shots ? 24 : 60)
+const resolution = plan.resolution ?? '1080p'
+if (!['1080p', '2160p'].includes(resolution)) throw Error('Expected 1080p or 2160p')
+const uhd = resolution === '2160p'
+const encoder = process.env.CHRONOS_ENCODER ?? 'libx264'
+if (!['libx264', 'h264_nvenc'].includes(encoder)) throw Error('Expected libx264 or h264_nvenc')
+const nvenc = encoder === 'h264_nvenc'
+function videoOptions() {
+  // Older FFmpeg versions take the transfer curve and primaries from the
+  // decoded frame before opening NVENC. Tag the raw input as well as the MP4.
+  const bt709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
+  const limited = ['-color_range', 'tv']
+  const input = uhd
+    ? ['-f', 'rawvideo', '-pixel_format', 'nv12', '-video_size', '3840x2160', ...limited, ...bt709]
+    : ['-threads', '3', '-f', 'image2pipe', '-c:v', 'mjpeg']
+  const color = uhd
+    ? limited
+    : [
+        '-vf',
+        'scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p,' +
+          'setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
+      ]
+  const codec = nvenc
+    ? [
+        '-preset',
+        'p6',
+        '-tune',
+        'hq',
+        '-coder',
+        'cabac',
+        '-rc-lookahead',
+        '10',
+        '-multipass',
+        'fullres',
+        '-spatial-aq',
+        '1',
+        '-aq-strength',
+        '6',
+      ]
+    : ['-preset', 'veryfast', '-threads', '7']
+  // Half-second GOP and SDR upload rates for standard and high frame rates.
+  const bitrate = fps > 30 ? '60M' : '40M'
+  const rate = uhd
+    ? [
+        '-profile:v',
+        'high',
+        '-bf',
+        '2',
+        '-g',
+        String(Math.max(1, Math.round(fps / 2))),
+        ...(nvenc ? ['-rc', 'cbr'] : []),
+        '-b:v',
+        bitrate,
+        '-maxrate',
+        bitrate,
+        '-bufsize',
+        bitrate,
+      ]
+    : nvenc
+      ? ['-rc', 'vbr', '-cq', '16', '-b:v', '0']
+      : ['-crf', '16']
+  return [
+    ...input,
+    '-framerate',
+    String(fps),
+    '-i',
+    'pipe:0',
+    ...color,
+    ...bt709,
+    '-c:v',
+    encoder,
+    ...codec,
+    ...rate,
+    '-movflags',
+    '+faststart',
+  ]
+}
 scene.from ??= 1
 scene.to ??= c.count
 const onlyFinale = mode === 'finale' || mode === 'proof'
@@ -191,44 +267,9 @@ try {
       }
     } else {
       const temp = resolve(out, `${num}.part.mp4`)
-      const enc = spawn(
-        'ffmpeg',
-        [
-          '-y',
-          '-v',
-          'error',
-          '-threads',
-          '3',
-          '-f',
-          'image2pipe',
-          '-framerate',
-          String(fps),
-          '-c:v',
-          'mjpeg',
-          '-i',
-          'pipe:0',
-          '-vf',
-          'scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p',
-          '-colorspace',
-          'bt709',
-          '-color_primaries',
-          'bt709',
-          '-color_trc',
-          'bt709',
-          '-c:v',
-          'libx264',
-          '-preset',
-          'veryfast',
-          '-threads',
-          '7',
-          '-crf',
-          '16',
-          '-movflags',
-          '+faststart',
-          temp,
-        ],
-        { stdio: ['pipe', 'ignore', 'inherit'] },
-      )
+      const enc = spawn('ffmpeg', ['-y', '-v', 'error', ...videoOptions(), temp], {
+        stdio: ['pipe', 'ignore', 'inherit'],
+      })
       sink = enc.stdin
       sink.on('error', (e) => (problem = e))
       const closed = once(enc, 'close').catch((e) => {
@@ -236,7 +277,16 @@ try {
         return [null]
       })
       try {
-        await page.evaluate(([count, fps]) => studio.record(count, fps), [count, fps])
+        // Chromium accounts raw frame Blobs outside the JS heap. Release them
+        // before their combined size reaches the browser's storage quota.
+        const step = uhd ? 40 : count
+        for (let from = 0; from < count; from += step) {
+          await page.evaluate(
+            (args) => studio.record(...args),
+            [count, fps, from, Math.min(count, from + step)],
+          )
+          if (uhd) await page.requestGC()
+        }
       } finally {
         sink.end()
       }

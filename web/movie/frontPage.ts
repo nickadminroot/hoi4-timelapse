@@ -4,7 +4,7 @@ import { msg } from '../src/i18n'
 import { defaultCurves, weeklyRows } from '../src/losses'
 import { signs, type Sign } from '../src/symbols'
 import { face, sans } from './sidebar'
-import { damage, forces, mapWidth, finish, type FrontPage, type Reading } from './frontHistory'
+import { damage, forces, mapWidth, mapHeight, finish, type FrontPage, type Reading } from './frontHistory'
 import { smooth } from './scene'
 
 export type FrontFrame = {
@@ -177,7 +177,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   c.globalAlpha *= page.fade
   c.translate(0, 10 * (1 - page.fade))
   label(title, margin, 65, 51, 810, ink, 'left', mapWidth, face)
-  c.drawImage(map, margin, 113)
+  c.drawImage(map, margin, 113, mapWidth, mapHeight)
   const date = (h: number) => dateLabel(repo.date(h), 'numbers')
   const moving = progress > 0 && progress < 1
   label((moving ? '≈ ' : '') + date(hour), margin, 536, 32, 740, ink, 'left')

@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 // Opt-in with the existing browser tests. No campaign, game or server needed.
 test.skip(!process.env.CHROMIUM && !process.env.REPLAY_URL, 'Requires local Chromium with WebGL2')
 test.use({ launchOptions: { executablePath: process.env.CHROMIUM, args: ['--enable-unsafe-swiftshader'] } })
-async function loadGround(page: Page) {
+async function loadRenderer(page: Page, source = 'src/renderer.ts') {
   const { build } = await import('vite')
   const bundle = await build({
     configFile: false,
@@ -12,7 +12,7 @@ async function loadGround(page: Page) {
     build: {
       write: false,
       minify: false,
-      lib: { entry: resolve('src/renderer.ts'), formats: ['iife'], name: 'surface' },
+      lib: { entry: resolve(source), formats: ['iife'], name: 'surface' },
     },
   })
   const code = (Array.isArray(bundle) ? bundle[0] : bundle).output.find((o) => o.type === 'chunk')!.code
@@ -21,7 +21,7 @@ async function loadGround(page: Page) {
 
 test('a rapid advance at 22× is a single filled contour and survives a backwards seek', async ({ page }) => {
   test.setTimeout(60000)
-  await loadGround(page)
+  await loadRenderer(page)
   const check = await page.evaluate(() => {
     const w = 64,
       h = 20,
@@ -126,7 +126,7 @@ test('a repelled attack moves the ink with the fill and comes back without chang
   page,
 }) => {
   test.setTimeout(60000)
-  await loadGround(page)
+  await loadRenderer(page)
   const result = await page.evaluate(() => {
     const w = 80,
       h = 42,
@@ -221,4 +221,41 @@ test('a repelled attack moves the ink with the fill and comes back without chang
   expect(geography).toEqual(base)
   expect(result.picked).toBe(2)
   expect(result.err).toBe(0)
+})
+
+test('studio packs limited-range BT.709 with top-down luma and interleaved Cb/Cr', async ({ page }) => {
+  await loadRenderer(page, 'movie/nv12.ts')
+  const bytes = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 4
+    const c = canvas.getContext('2d')!
+    for (const [i, color] of ['#f00', '#0f0', '#00f', '#fff'].entries()) {
+      c.fillStyle = color
+      c.fillRect((i % 2) * 2, i < 2 ? 0 : 2, 2, 2)
+    }
+    const { nv12Reader } = (window as any).surface as typeof import('../movie/nv12')
+    const read = nv12Reader(4, 4)
+    const first = read(canvas)
+    c.fillStyle = '#000'
+    c.fillRect(0, 0, 4, 4)
+    const second = read(canvas)
+    return Promise.all([first, second].map(async (b) => [...new Uint8Array(await b.arrayBuffer())]))
+  })
+  const redGreen = [63, 63, 173, 173],
+    blueWhite = [32, 32, 235, 235]
+  expect(bytes[0]).toEqual([
+    ...redGreen,
+    ...redGreen,
+    ...blueWhite,
+    ...blueWhite,
+    102,
+    240,
+    42,
+    26,
+    240,
+    118,
+    128,
+    128,
+  ])
+  expect(bytes[1]).toEqual([...Array(16).fill(16), ...Array(8).fill(128)])
 })

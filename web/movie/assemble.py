@@ -85,7 +85,16 @@ def narration(root, plan, destination):
             pad(start + s["seconds"])
 
 
-def verify(clip, frames, fps):
+def video_size(plan):
+    resolution = plan.get("resolution", "1080p")
+    if resolution == "2160p":
+        return 3840, 2160
+    if resolution == "1080p":
+        return 1920, 1080
+    raise ValueError("Expected 1080p or 2160p")
+
+
+def verify(clip, frames, fps, size):
     info = subprocess.check_output(
         [
             "ffprobe",
@@ -94,13 +103,18 @@ def verify(clip, frames, fps):
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=nb_frames,r_frame_rate",
+            "stream=nb_frames,r_frame_rate,width,height",
             "-of",
             "json",
             str(clip),
         ]
     )
     stream = json.loads(info)["streams"][0]
+    if (stream["width"], stream["height"]) != size:
+        raise ValueError(
+            f"Render {clip.name} again, expected {size[0]}x{size[1]}, "
+            f"got {stream['width']}x{stream['height']}"
+        )
     if int(stream["nb_frames"]) != frames or Fraction(stream["r_frame_rate"]) != fps:
         raise ValueError(
             f"Render {clip.name} again, expected {frames} frames at {fps} fps"
@@ -181,11 +195,12 @@ def voice_mix(args, gain, seconds, music, lang):
 def export(root, dest, plan, music, gain, title, *, voice=False):
     seconds = timing(plan)
     fps = plan["fps"]
+    size = video_size(plan)
     clips = root / "clips"
     files = []
     for i, shot in enumerate(scenes(plan), 1):
         name = f"{i:03}.mp4"
-        verify(clips / name, round(shot["seconds"] * fps), fps)
+        verify(clips / name, round(shot["seconds"] * fps), fps, size)
         files.append(f"file {name}")
     chapters, index = chapter_text(plan)
     (clips / "cuts.txt").write_text("\n".join(files) + "\n", encoding="utf-8")
@@ -247,7 +262,7 @@ def export(root, dest, plan, music, gain, title, *, voice=False):
             "-c:a",
             "aac",
             "-b:a",
-            "224k",
+            "384k" if size[1] == 2160 else "224k",
             # FFmpeg can choose an excessively fine chapter time base when
             # combining H.264, 48 kHz audio and mov_text. Keep chapter durations
             # within MP4 sample limits, with exact integer ticks per video frame.
@@ -261,7 +276,7 @@ def export(root, dest, plan, music, gain, title, *, voice=False):
         ]
         subprocess.run(args, check=True)
         film = path / "film.mp4"
-        verify(film, round(seconds * fps), fps)
+        verify(film, round(seconds * fps), fps, size)
         info = subprocess.check_output(
             ["ffprobe", "-v", "error", "-show_chapters", "-of", "json", str(film)]
         )

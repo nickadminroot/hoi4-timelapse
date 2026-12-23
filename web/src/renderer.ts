@@ -13,11 +13,11 @@ void main(){
   vec2 uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
   gl_Position=vec4(uv*2.-1.,0,1);
 }`
-function program(gl: WebGL2RenderingContext) {
+export function screenProgram(gl: WebGL2RenderingContext, fragmentSource: string) {
   const p = gl.createProgram()!
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vertex],
-    [gl.FRAGMENT_SHADER, fragment],
+    [gl.FRAGMENT_SHADER, fragmentSource],
   ] as const) {
     const s = gl.createShader(type)!
     gl.shaderSource(s, source.trim())
@@ -88,7 +88,7 @@ export class Ground {
     })
     if (!gl) throw Error(msg.webglError)
     this.gl = gl
-    this.p = program(gl)
+    this.p = screenProgram(gl, fragment)
     const { ids, w, h } = repo.raster
     if (Math.max(w, h) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw Error(msg.mapSizeError)
     this.movement = new Advance(ids, w, h)

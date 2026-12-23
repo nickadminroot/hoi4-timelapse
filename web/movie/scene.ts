@@ -33,6 +33,7 @@ export type FinalePart = { title: string; seconds: number } & (
 )
 export type PlayerPeriod = { from: number; to: number; players: string[] }
 export type Plan = {
+  resolution?: '1080p' | '2160p'
   playerFronts?: Record<number, PlayerPeriod[]>
   finale?: FinalePart[]
   language?: import('../src/i18n').Language

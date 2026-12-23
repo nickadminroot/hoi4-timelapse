@@ -199,18 +199,19 @@ function icon(key: string) {
   const id = aliases[key] ?? key
   return (symbol[id] ??= new Path2D(shapes[id] ?? shapes.other))
 }
-function background() {
+function background(w: number, h: number) {
   const canvas = document.createElement('canvas')
-  canvas.width = W
-  canvas.height = H
+  canvas.width = w
+  canvas.height = h
   const c = canvas.getContext('2d')!,
-    data = c.createImageData(W, H)
+    data = c.createImageData(w, h)
   let seed = 302
-  for (let y = 0, i = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
+  for (let y = 0, i = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) | 0
-      const edge = ((x - W * 0.5) / W) ** 2 + ((y - H * 0.5) / H) ** 2
-      const n = (seed / 0x80000000) * 5.5 - edge * 24 + 1.3 * Math.sin(x * 0.013 + y * 0.006)
+      const edge = ((x - w * 0.5) / w) ** 2 + ((y - h * 0.5) / h) ** 2
+      const n =
+        (seed / 0x80000000) * 5.5 - edge * 24 + 1.3 * Math.sin(((x * W) / w) * 0.013 + ((y * H) / h) * 0.006)
       data.data[i++] = 246 + n
       data.data[i++] = 246 + n
       data.data[i++] = 239 + n
@@ -220,7 +221,7 @@ function background() {
   return canvas
 }
 export class Finale {
-  private readonly paper = background()
+  private readonly paper: HTMLCanvasElement
   private pages: Page[] = []
   private members: ReturnType<typeof register> = []
   private histories: History[] = []
@@ -249,6 +250,7 @@ export class Finale {
     paint: (code: string) => string,
   ) {
     const { scene } = plan
+    this.paper = background(c.canvas.width, c.canvas.height)
     this.accent = { 'F:A': mix(paint('F:A'), ink, 0.22), 'F:B': mix(paint('F:B'), ink, 0.35) }
     this.names = {
       'F:A': scene.legend['F:A'] || repo.name('F:A'),
@@ -401,7 +403,7 @@ export class Finale {
   }
   private page(time: number, tone: string) {
     const c = this.c
-    c.drawImage(this.paper, 0, 0)
+    c.drawImage(this.paper, 0, 0, W, H)
     const wash = c.createLinearGradient(-120, 160, 1740, 1060)
     wash.addColorStop(0, tone + '29')
     wash.addColorStop(0.45, tone + '04')
@@ -1059,7 +1061,7 @@ export class Finale {
         this.report(first ? Math.max(0, t - 0.78 * (1 - enter(t, 4, 3.5))) : t)
       } else this.compare(t)
     })
-    if (first && t < 1.1) this.layer(1 - enter(t, 0, 1.1), 0, 0, () => this.c.drawImage(this.map, 0, 0))
+    if (first && t < 1.1) this.layer(1 - enter(t, 0, 1.1), 0, 0, () => this.c.drawImage(this.map, 0, 0, W, H))
     if (last) this.layer(enter(t, this.duration - 1.05, 1), 0, 0, () => this.bar(0, 0, W, H, ink))
   }
 }

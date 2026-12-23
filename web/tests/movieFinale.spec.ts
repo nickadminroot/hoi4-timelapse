@@ -57,6 +57,17 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         loss_aircraft: n * 3,
         front_battles: 4,
       })
+      // A native 4K source must fill exactly one logical canvas at the
+      // dissolve. Check the front map at the same density below.
+      function mapAt2x(w: number, h: number) {
+        const map = document.createElement('canvas')
+        map.width = w * 2
+        map.height = h * 2
+        const corner = map.getContext('2d')!
+        corner.fillStyle = '#782345'
+        corner.fillRect(map.width - 20, map.height - 20, 20, 20)
+        return map
+      }
       const movie: Finale = new Finale(
         c,
         {
@@ -79,9 +90,12 @@ for (const [lang, { messages }] of Object.entries(languages)) {
           sides: { 'F:A': side, 'F:B': side },
         },
         flags,
-        canvas,
+        mapAt2x(1920, 1080),
         (key: string) => (key === 'F:A' ? '#73734c' : '#6791da'),
       )
+      movie.chapter(0)
+      movie.draw(0)
+      const lastCorner = Array.from(c.getImageData(1918, 1078, 1, 1).data)
       const strings: { label: string; x: number; y: number }[] = []
       c.fillText = (label, x, y) => {
         strings.push({ label, x, y })
@@ -95,6 +109,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
           fill(path, 'evenodd')
         } else fill()
       }) as typeof c.fill
+      const draw = c.drawImage.bind(c)
       c.drawImage = (image: CanvasImageSource) => {
         if (image === flagA || image === flagB) marks.push(image === flagA ? 'AA' : 'BB')
       }
@@ -114,21 +129,25 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       // Inspect an unobscured point in the same equipment band on each side.
       const colors = [845, 1075].map((x) => Array.from(c.getImageData(x, 420, 1, 1).data))
       movie.chapter(2)
+      c.drawImage = draw
       movie.draw(0.9, {
         page: movie.frontAt(0.9)!,
-        map: canvas,
+        map: mapAt2x(670, 388),
         title: 'North',
         sides: [
           { name: 'West', color: '#73504a', flags: [] },
           { name: 'East', color: '#0680b4', flags: [] },
         ],
       })
+      const frontCorner = Array.from(c.getImageData(76 + 668, 113 + 386, 1, 1).data)
       const history = strings.splice(0)
       // The left army loses three times as many people. Its 75% share of the troops
       // and 25% of the inverse loss bar should put the centres on opposite sides.
       const splits = [249, 605].map((y) => Array.from(c.getImageData(1329, y, 1, 1).data))
       movie.chapter(1)
       return {
+        lastCorner,
+        frontCorner,
         pages,
         chart,
         colors,
@@ -142,6 +161,8 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     })
     const { pages, chart, colors } = frames
     expect(frames.reset).toBe(true)
+    expect(frames.lastCorner).toEqual([120, 35, 69, 255])
+    expect(frames.frontCorner).toEqual(frames.lastCorner)
     const entries = frames.history.map((s) => s.label)
     expect(entries).toEqual(
       expect.arrayContaining([
