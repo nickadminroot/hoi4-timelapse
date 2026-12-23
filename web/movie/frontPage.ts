@@ -146,8 +146,10 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
         down = true
         end = pos
       }
-      for (let n = 0; n <= page.i && last !== first; n++)
+      for (let n = 0; n <= page.i && last !== first; n++) {
+        if (n && row.samples[n].period !== row.samples[n - 1].period) close()
         add(x + (w * (row.hours[n] - first)) / (last - first), pairAt(row.samples[n]))
+      }
       add(cursor, pairAt(page))
       const dot = down
       close()
@@ -185,7 +187,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     label(fmt(page.battles), mapRight, 536, 30, 740, ink, 'right', 80)
   }
   const final = row.first === row.last ? 1 : smooth((page.elapsed - finish) / 0.4)
-  if (final) {
+  if (final && !row.cut) {
     c.save()
     c.globalAlpha *= final
     label(row.active ? text.ongoing : text.closed, (mapRight + margin) / 2, 536, 26, 650, muted)
@@ -327,7 +329,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     caption(key, middle, y - 7, 26)
     split(middle - 111, y + 12, 222, 8, fraction(key, pair))
   })
-  heading(text.frontLosses, margin, right, 765)
+  heading(row.samples[0].period ? text.periodLosses : text.frontLosses, margin, right, 765)
   const width = 540
   for (const [metric, pair] of page.losses.entries()) {
     const x = lerp(margin, right - width, metric / 2)

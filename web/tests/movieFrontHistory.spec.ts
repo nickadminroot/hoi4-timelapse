@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test'
+import { fronts } from '../movie/finaleData'
+import type { Scene } from '../movie/scene'
 import {
   finish,
   frontHistories,
@@ -245,4 +247,66 @@ test('show major contributors by soldier-hours on the actual side and respect th
     ],
     [{ tag: 'X', first: 72, hours: 96000 }],
   ])
+})
+
+test('PvP cuts exclude bot days from the table, peaks, totals, weekly metrics, flags and playback', () => {
+  const tally = (n: number, estimated = 0) =>
+    side(n, {
+      front_battles: n,
+      estimated_losses: estimated,
+      loss_ground_ic: 2 * n,
+      loss_aircraft: n / 2,
+      week_casualties: 123,
+      org_damage: 17,
+      soldiers: n === 90 ? 10000 : 50,
+    })
+  const data = repo({
+    1: track(
+      line(1, tally(10), tally(13)),
+      line(2, tally(20, 2), tally(15)),
+      line(3, tally(90, 2), tally(60, 1)),
+      line(4, tally(94, 2), tally(67, 1)),
+      line(5, tally(99, 2), tally(70, 1)),
+    ),
+    2: track(line(2, tally(1000000), tally(1))),
+  })
+  data.clock = [0, 24, 720, 744, 888]
+  const periods = {
+    1: [
+      { from: 2, to: 2, players: ['A', 'B'] },
+      { from: 4, to: 5, players: ['A', 'C'] },
+    ],
+  }
+  const rows = frontHistories(data, scene, undefined, undefined, periods)
+  expect(rows.map((r) => r.track)).toEqual([1])
+  const [row] = rows
+  expect(row.peakMen).toEqual([50, 50])
+  expect(row.hours).toEqual([24, 744, 888])
+  expect(row.samples.map((s) => s.n)).toEqual([2, 4, 5])
+  expect(row.samples.map((s) => s.battles)).toEqual([10, 14, 19])
+  expect(row.samples.map((s) => s.values.week_casualties[0].value)).toEqual([null, null, 123])
+  expect(row.samples.map((s) => s.values.org_damage[0].value)).toEqual([null, null, 17])
+  const end = historyAt(rows, finish)
+  expect(end.losses.map((pair) => pair.map((r) => r.value))).toEqual([
+    [19, 12],
+    [38, 24],
+    [9.5, 6],
+  ])
+  expect(fronts(data, scene as Scene, [[1, 'North']], periods)).toEqual([
+    { name: 'North', values: [19, 12], estimated: [true, false] },
+  ])
+  for (let tick = 0; tick <= 120; tick++) {
+    const { hour } = historyAt(rows, tick / 10)
+    expect(hour === 24 || (hour >= 744 && hour <= 888)).toBeTruthy()
+  }
+  data.radius = 1000
+  data.series.postings = [
+    [0, 5, 'A', 'F:A', 0, 1, 0, 1, 100],
+    [0, 5, 'BOT', 'F:B', 0, 1, 0, 1, 10000],
+    [0, 5, 'C', 'F:B', 0, 1, 0, 1, 100],
+    [0, 5, 'B', 'F:B', 0, 1, 0, 1, 100],
+  ] as typeof data.series.postings
+  expect(participants(data, row).map((group) => group.map((v) => v.tag))).toEqual([['A'], ['B', 'C']])
+  expect(() => frontHistories(data, scene, [[2, 'Bot']], undefined, periods)).toThrow(/front/)
+  expect(() => fronts(data, scene as Scene, [[2, 'Bot']], periods)).toThrow(/front/)
 })

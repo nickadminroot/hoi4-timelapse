@@ -1663,6 +1663,8 @@ export const ru = {
     columns: 'Потери врага',
     own: 'Свои потери',
     otherCountries: 'Другие страны',
+    byPlayerFront: 'Потери людей на фронтах между игроками',
+    periodLosses: 'Потери за период',
     byFront: 'Потери людей на фронтах',
     fromDate: (date: string) => `с ${date}`,
     untilDate: (date: string) => `до ${date}`,

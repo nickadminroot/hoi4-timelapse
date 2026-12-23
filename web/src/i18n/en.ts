@@ -1665,6 +1665,8 @@ export const en: typeof ru = {
     columns: 'Enemy losses',
     own: 'Own losses',
     otherCountries: 'Other countries',
+    byPlayerFront: 'Casualties on player vs. player fronts',
+    periodLosses: 'Losses during this period',
     byFront: 'Casualties by front',
     fromDate: (date) => `from ${date}`,
     untilDate: (date) => `to ${date}`,

@@ -1,8 +1,8 @@
 import { camps } from '../src/camps'
 import { dateLabel, parts, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
-import type { FrontStock } from './frontHistory'
-import type { AnnualMetric, Scene } from './scene'
+import { frontHistories, type FrontStock } from './frontHistory'
+import type { AnnualMetric, Plan, Scene } from './scene'
 
 export type Side = (typeof camps)[number]
 export type Matrix = Dict<Dict<number>>
@@ -126,8 +126,29 @@ export function producerBands(parts: Dict<number>, total: number): Band[] {
   if (rest > 0) bands.push({ key: 'rest', amount: rest })
   return bands
 }
-export type Pair = { name: string; values: (number | null)[]; estimated?: boolean[] }
-export function fronts(repo: Replay, scene: Scene, selected: [number, string][]): Pair[] {
+export type Pair = {
+  name: string
+  values: (number | null)[]
+  estimated?: boolean[]
+}
+export function fronts(
+  repo: Replay,
+  scene: Scene,
+  selected: [number, string][],
+  periods?: Plan['playerFronts'],
+): Pair[] {
+  // Use exactly the same time cuts, carry and coverage as the detailed pages.
+  if (periods)
+    return frontHistories(repo, scene, selected, undefined, periods).map((row) => {
+      const end = row.samples.at(-1)!
+      const pair = camps.map((k) => end.losses[0][end.codes.indexOf(k)])
+      if (!pair.every(Boolean)) throw Error('Missing camp on front ' + row.track)
+      return {
+        name: row.title!,
+        values: pair.map((v) => v.value),
+        estimated: pair.map((v) => !!v.sign),
+      }
+    })
   return selected.map(([track, name]) => {
     const points = repo.series.fronts[track]?.points
     const end = points?.findLast(([n]) => n <= scene.to)

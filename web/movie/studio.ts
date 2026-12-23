@@ -592,12 +592,13 @@ class FrontMap extends MapLayer {
       return {
         name: scene.legend[code] || repo.name(code, left),
         color: printColor(colors[code]),
-        flags: (faction(code) ? countries[j] : [{ tag: code, first: row.hours[0] }]).flatMap(
-          ({ tag, first }) => {
-            const image = flagAt(m)(tag)
-            return image && hour >= first ? [{ image, first }] : []
-          },
-        ),
+        flags: (faction(code) || row.samples[0].period
+          ? countries[j]
+          : [{ tag: code, first: row.hours[0] }]
+        ).flatMap(({ tag, first }) => {
+          const image = flagAt(m)(tag)
+          return image && hour >= first ? [{ image, first }] : []
+        }),
       }
     })
     this.begin(m, place.view, true, row.track)
