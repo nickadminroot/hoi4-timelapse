@@ -519,14 +519,16 @@ def _tags(db):
     }
 
 
-def add_episodes(db, frames, events):
+def add_episodes(db, frames, events, *, pixels, scale):
     if db.execute("PRAGMA user_version").fetchone()[0] >= 5:
-        events.extend(encirclements(db, frames))
+        events.extend(encirclements(db, frames, pixels=pixels, scale=scale))
         events.extend(naval_battles(db, frames))
         events.sort(key=lambda e: (e["frame"], -e["importance"]))
 
 
-def build_timeline(db, dest: Path, progress=None, *, labels, scale, profile=None):
+def build_timeline(
+    db, dest: Path, progress=None, *, labels, scale, pixels, profile=None
+):
     def status(n, total):
         if progress:
             progress(n, total)
@@ -535,7 +537,7 @@ def build_timeline(db, dest: Path, progress=None, *, labels, scale, profile=None
     frames, factions = _metadata(db)
     n = len(frames)
     data = history(db, DEFAULT_RADIUS / scale)
-    add_episodes(db, frames, data["events"])
+    add_episodes(db, frames, data["events"], pixels=pixels, scale=scale)
     postings = Postings(districts(db, labels))
     stats = DivisionStats(db, profile)
     activity = FrontActivity(db, labels)

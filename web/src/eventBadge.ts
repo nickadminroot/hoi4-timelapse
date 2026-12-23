@@ -149,7 +149,8 @@ function measure(c: CanvasRenderingContext2D, row: Row, scale: number) {
     .flatMap((cell) => {
       if (typeof cell === 'string' || 'icon' in cell) return [cell]
       const flags: Cell[] = cell.flags.slice(0, 3).map((tag) => ({ flags: [tag] }))
-      if (cell.flags.length > 3) flags.push(`+${cell.flags.length - 3}`)
+      // Keep the extra countries distinct from the adjacent troop or ship count.
+      if (cell.flags.length > 3) flags.push(`(+${cell.flags.length - 3})`)
       return flags
     })
     .map((cell, i, list) => {

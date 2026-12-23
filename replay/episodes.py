@@ -11,7 +11,9 @@ from dataclasses import dataclass, field
 
 
 class Land:
-    def __init__(self, db):
+    def __init__(self, db, pixels, scale):
+        self.pixels = pixels
+        self.pixel_area = scale * scale
         self.state = {
             p: s
             for p, s in db.execute(
@@ -45,9 +47,9 @@ class Land:
         # Only components touching an actual hostile edge can be pockets.
         # No crossing a lake, inactive faction member or neutral country.
         contact = defaultdict(Counter)
-        rings = set()
-        for u, v, inside in db.execute(
-            """SELECT e.province_a,e.province_b,p.side FROM front_edges e
+        rings = {}
+        for u, v, inside, area in db.execute(
+            """SELECT e.province_a,e.province_b,p.side,p.area_km2 FROM front_edges e
             LEFT JOIN pocket_edges d USING(frame,border) LEFT JOIN pockets p ON p.frame=d.frame
             AND p.pocket=d.pocket AND p.kind='ring' WHERE e.frame=?""",
             (frame,),
@@ -57,14 +59,16 @@ class Land:
                 continue
             contact[u][b] += 1
             contact[v][a] += 1
-            if inside in (a, b):
-                rings.add(u if inside == a else v)
+            if inside in (a, b) and area:
+                p = u if inside == a else v
+                rings[p] = max(rings.get(p, 0), round(area / self.pixel_area))
         components = {}
         for p in contact:
             if p in components:
                 continue
             side = control[p]
             group = Group(side)
+            capacity = 0
             stack = [p]
             components[p] = group
             while stack:
@@ -72,12 +76,16 @@ class Land:
                 group.land.add(u)
                 if u in contact:
                     group.foes.update(contact[u])
-                if u in rings:
-                    group.ring = True
+                    capacity = max(capacity, rings.get(u, 0))
                 for v in self.neighbors[u]:
                     if v not in components and control.get(v) == side:
                         stack.append(v)
                         components[v] = group
+            # A stray patch of a multi-part province can close a pixel loop
+            # while the province still connects to the entire mainland. The
+            # whole component must fit inside one ring, never a sum of loops.
+            if capacity:
+                group.ring = sum(self.pixels[u] for u in group.land) <= capacity
         return components, control
 
 
@@ -205,8 +213,8 @@ class Siege:
         }
 
 
-def encirclements(db, frames):
-    world = Land(db)
+def encirclements(db, frames, *, pixels, scale):
+    world = Land(db, pixels, scale)
     before = {}
     active = []
     series = []

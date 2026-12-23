@@ -278,7 +278,7 @@ def _index(dest, ident, params, report, game, mods, tokens, pinned=False):
     with snapshot(database) as db, ThreadPoolExecutor(1) as pool:
         packing = pool.submit(saves.prepare)
         report("Геометрия мира и рельеф")
-        build_atlas(db, game, mods, dest, profile["warnings"])
+        pixels = build_atlas(db, game, mods, dest, profile["warnings"])
         report("Города, техника, названия стран")
         labels = localize(db, game, mods)
         store(dest / "labels.gz", labels)
@@ -298,6 +298,7 @@ def _index(dest, ident, params, report, game, mods, tokens, pinned=False):
             dest,
             lambda n, total: report("Подготовка карты и графиков", n, total),
             scale=pixel_scale(profile),
+            pixels=pixels,
             profile=profile,
             labels=labels,
         )

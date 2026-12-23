@@ -9,6 +9,7 @@ import re
 import struct
 import sys
 from array import array
+from collections import Counter
 from pathlib import Path
 
 from .core import store
@@ -152,6 +153,7 @@ def build_atlas(db, game: Path, mods: list[Path], dest: Path, warnings: list[str
             if len(parts) >= 7 and parts[0].strip().isdigit():
                 types[int(parts[0])] = parts[6].strip()
     provinces = _points(db, ids, w, h, types)
+    pixels = Counter(ids)
     if sys.byteorder == "big":
         ids.byteswap()
     mask, layers = 0, []
@@ -186,3 +188,4 @@ def build_atlas(db, game: Path, mods: list[Path], dest: Path, warnings: list[str
             "leaders": _leaders(db),
         },
     )
+    return pixels

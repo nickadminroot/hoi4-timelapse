@@ -28,6 +28,8 @@ class Episodes(unittest.TestCase):
             [(i, a, b) for i, (a, b) in enumerate(self.edges, 1)],
         )
         self.frames = []
+        self.pixels = {p: 3 for p in range(1, 7)}
+        self.scale = 2.3
 
     def frame(self, run=1, elapsed=24):
         f = len(self.frames) + 1
@@ -69,8 +71,8 @@ class Episodes(unittest.TestCase):
                 )
         if ring:
             self.db.execute(
-                "INSERT INTO pockets(frame,pocket,front,kind,side) VALUES(?,1,1,'ring','A')",
-                (f,),
+                "INSERT INTO pockets(frame,pocket,front,kind,side,area_km2) VALUES(?,1,1,'ring','A',?)",
+                (f, self.pixels[5] * self.scale**2),
             )
             self.db.execute("INSERT INTO pocket_edges VALUES(?,1,6)", (f,))
         for area, units in [(5, troops), (1, (1, *outside))]:
@@ -81,7 +83,28 @@ class Episodes(unittest.TestCase):
                 )
 
     def episodes(self):
-        return [e["episode"] for e in encirclements(self.db, self.frames)]
+        return [
+            e["episode"]
+            for e in encirclements(
+                self.db, self.frames, pixels=self.pixels, scale=self.scale
+            )
+        ]
+
+    def test_pixel_loop_cannot_encircle_connected_mainland(self):
+        self.land("AAAAAB")
+        self.land("AAAAAB", ring=True)
+        self.land("AAAAAB")
+        self.assertEqual(self.episodes(), [])
+
+    def test_small_loop_does_not_hide_a_real_cut_or_prevent_relief(self):
+        self.land("AAAAAB")
+        self.land("AAABAB", ring=True)
+        self.db.execute("UPDATE pockets SET area_km2=?", (2 * self.scale**2,))
+        self.land("AAABAB", ring=True)
+        self.land("AAAAAB", ring=True)
+        (e,) = self.episodes()
+        self.assertEqual([s["ring"] for s in e["samples"]], [False, True])
+        self.assertEqual((e["end"], e["reason"], e["out"]), (4, "relieved", 2))
 
     def test_cut_reinforce_destroy_escape(self):
         self.land("AAAAAB")
@@ -201,5 +224,5 @@ class Episodes(unittest.TestCase):
             "PRAGMA user_version=4; DROP TABLE naval_members; DROP TABLE naval_combats;"
         )
         events = []
-        add_episodes(self.db, self.frames, events)
+        add_episodes(self.db, self.frames, events, pixels=self.pixels, scale=self.scale)
         self.assertEqual(events, [])

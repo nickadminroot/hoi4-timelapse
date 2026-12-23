@@ -88,6 +88,21 @@ test('a caption keeps the same edge next to the pin when the map pans and the he
   expect(next.box.y - p.box.y).toBe(1)
 })
 
+test('extra flags cannot read as the thousands of a division count', () => {
+  const ctx = {
+    measureText: (s: string) => ({ width: s.length * 10 }),
+  } as unknown as CanvasRenderingContext2D
+  const live = at(0, 0)!
+  live.parties = [['A', 'B', 'C', 'D', 'E']]
+  live.values[0].value = '272'
+  const badge = episodeBadge(pocket, live)
+  for (const width of [800, 300]) {
+    const label = layoutBadge(ctx, { x: 50, y: 200 }, badge, eventPulse(0, 10, -5), 1, width, () => true, 1)!
+    expect(label.small).toBe(width === 300)
+    expect(label.rows[0].cells.slice(3, 5).map((c) => c.cell)).toEqual(['(+2)', '272 див.'])
+  }
+})
+
 test('a tight space keeps the flag and live division count even when the headline cannot fit', () => {
   const ctx = {
     measureText: (s: string) => ({ width: s.length * 10 }),
