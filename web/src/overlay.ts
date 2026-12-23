@@ -5,6 +5,7 @@ import { abbreviated, clamp, empty, equipment, fmt, lerp, mixTotals } from './da
 import type { Camera, Front, Moment, Occurrence, Options, Point, Replay, Selection, Snapshot } from './data'
 import { color, include, hex, pigment, tint } from './style'
 import { paperFronts, type Tilt } from './paper'
+import { trackTilts } from './paperMotion'
 import { stats, DIVISION_ZOOM, frontSize, showStrength, frontLenses, type Stat } from './frontStats'
 import { drawLine, statLine, type StatLine } from './statLine'
 import { worldX } from './renderer'
@@ -70,7 +71,8 @@ export function pathPos(repo: Replay, m: Moment, path: Path) {
   return arrow(repo, p.province, q?.province || p.province, m.t)
 }
 // Representative point and normal computed from ordered sides of the actual contact.
-const geoms = new WeakMap<Front, Geometry>()
+type Contact = Pick<Front, 'edges'>
+const geoms = new WeakMap<Contact, Geometry>()
 type Geometry = Point & {
   dx: number
   dy: number
@@ -138,7 +140,7 @@ export function visibleSection(repo: Replay, f: Front, cam: Camera, w: number, h
   return local
 }
 
-export function frontCenter(repo: Replay, f: Front, section?: Section) {
+export function frontCenter(repo: Replay, f: Contact, section?: Section) {
   if (geoms.has(f)) return geoms.get(f)!
   const main = section ? f.edges : longest(repo, f.edges),
     width = repo.raster.w,
@@ -658,6 +660,17 @@ export class Overlay {
     )
     drawLine(this, main, left + 10 + main.width / 2, top + 40, ink)
     if (detail) drawLine(this, detail, left + 10 + detail.width / 2, top + h - 15, ink)
+  }
+  // Fit the text to the entire contact once. Panning or zooming still
+  // selects a local anchor but cannot reverse the direction of reading.
+  #tilts = new Map<number, Map<number, number>>()
+  labelTilts(track: number) {
+    let path = this.#tilts.get(track)
+    if (!path) {
+      path = trackTilts(this.repo, track, (edges) => frontCenter(this.repo, { edges }).angle)
+      this.#tilts.set(track, path)
+    }
+    return path
   }
   fronts(m: Moment, sel: Selection, o: Options) {
     if (!showStrength(o, this.cam.scale)) return

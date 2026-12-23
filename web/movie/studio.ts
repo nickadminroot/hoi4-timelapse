@@ -20,7 +20,7 @@ import { cityBadge, drawBadge, layoutBadge } from '../src/eventBadge'
 import { drawRivers } from '../src/rivers'
 import { frontCenter, visibleSection, Overlay, type Mark } from '../src/overlay'
 import { locateFigure } from '../src/paper'
-import { motionWindow, trajectory, type Pose } from '../src/paperMotion'
+import { motionWindow, planTilts, trajectory, type Pose } from '../src/paperMotion'
 import { captures } from '../src/captures'
 import { Ground } from '../src/renderer'
 import { hex, pigment } from '../src/style'
@@ -90,6 +90,7 @@ export async function open(c: Campaign, p: Plan) {
   scene = p.scene
   scene.title ??= msg.movieEurope
   anchors.clear()
+  combinedTilts.clear()
   taken.clear()
   scene.view ??= europe
   const validView = (v: View) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) && v[2] > 0
@@ -199,7 +200,15 @@ async function prepare(s: Scene) {
     }
   }
   const trend = trends[0]
-  if (cities().length || trend || regional) {
+  if (cities().length || trend || regional || s.front) {
+    // A combined label can change its leading section. Plan one continuous
+    // direction across those handovers as long as contact persists.
+    let axes: number[] = []
+    const flush = (end: number) => {
+      if (!axes.length) return
+      planTilts(axes).forEach((angle, j) => combinedTilts.set(end - axes.length + j, angle))
+      axes = []
+    }
     const ids = [...new Set(cities().map(([id]) => id))]
     let prior: Snapshot | undefined
     const first = Math.min(s.from - 1, regional?.first ?? Infinity, trend?.first ?? Infinity)
@@ -218,6 +227,11 @@ async function prepare(s: Scene) {
         for (const [i, row] of regional.rows.entries()) row.values[n] = totals[i]
       }
       if (n < s.from - 1) continue
+      if (s.front) {
+        const { major } = principalSection(s, snap)
+        if (major) axes.push(frontCenter(repo, major).angle)
+        else flush(n)
+      }
       if (prior && ids.length)
         for (const id of captures(repo, prior, snap, ids)) {
           if (!taken.has(id)) taken.set(id, [])
@@ -229,6 +243,7 @@ async function prepare(s: Scene) {
         }
       prior = snap
     }
+    flush(s.to)
   }
 }
 const taken = new Map<number, { i: number; sec: number; tag: string }[]>()
@@ -288,11 +303,9 @@ function project([x, y, z]: View, px: number, py: number) {
 // the camera at the current frame and the order of rendering. For a combined
 // front show the aggregate on its largest section or by the author's anchor.
 const anchors = new Map<number, Pose[]>()
-function positions(s: Scene, snap: Snapshot) {
-  const hit = anchors.get(snap.i)
-  if (hit) return hit
+const combinedTilts = new Map<number, number>()
+function principalSection(s: Scene, snap: Snapshot) {
   const spec = s.front!,
-    summary = frontSummary(repo, repo.at(repo.clock[snap.i])!, spec),
     [cx, cy, z] = s.view
   const tracks = spec.tracks.flatMap((k) => snap.tracks.get(k) ?? []).sort((a, b) => b.length - a.length)
   const codes = spec.sides.map((d) => d.codes ?? [snap.data.nations[d.tag]?.[0] ?? d.tag])
@@ -309,6 +322,16 @@ function positions(s: Scene, snap: Snapshot) {
         point = project([cx, cy, z], g.x, g.y)
       return point.x > 120 && point.x < W - 120 && point.y > 120 && point.y < H - 120
     }) ?? sections[0]
+  return { major, codes }
+}
+function positions(s: Scene, snap: Snapshot) {
+  const hit = anchors.get(snap.i)
+  if (hit) return hit
+  if (snap.i < s.from - 1 || snap.i >= s.to) return []
+  const spec = s.front!,
+    summary = frontSummary(repo, repo.at(repo.clock[snap.i])!, spec),
+    z = s.view[2],
+    { major, codes } = principalSection(s, snap)
   const result =
     summary?.sides.map((side, j) => {
       const a = spec.sides[j]
@@ -318,7 +341,7 @@ function positions(s: Scene, snap: Snapshot) {
         normal = 0,
         size = 28
       if (major) {
-        const g = frontCenter(repo, major),
+        const g = { ...frontCenter(repo, major), angle: combinedTilts.get(snap.i)! },
           code = codes[j].includes(major.a) ? major.a : major.b
         const fit = locateFigure(repo, snap, major, g, code, z, 9)
         angle = fit.angle

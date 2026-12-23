@@ -116,6 +116,7 @@ export type Front = {
   regionStats?: Dict<[zone: number, power: number, losses: number | null][]>
   recentLosses?: Dict<[hour: number, lost: number][]>
 }
+export type FrontLines = Dict<[frame: number, edges: Front['edges']][]>
 export type Track = { a: string; b: string; points: [number, number, Dict<Counts>][] }
 // A renamed faction can get a new code. Keep its side of a continuous
 // front only when the other opponent identifies it unambiguously.
@@ -703,6 +704,7 @@ export class Replay {
     clashes: ClashData = [],
     readonly plan?: CampPlan,
     costs?: LossData,
+    readonly frontLines: FrontLines = {},
   ) {
     addFrontLosses(meta, series, costs)
     if (plan) groupReplay(meta, series, plan, this.name(plan.anchor))
@@ -756,6 +758,10 @@ export class Replay {
         }),
         c.camps ? get<CampPlan>(`camps?anchor=${encodeURIComponent(c.camps)}`) : undefined,
         get<LossData>('replacement?v=4').catch(() => {
+          signal.throwIfAborted()
+          return undefined
+        }),
+        get<FrontLines>('front-lines').catch(() => {
           signal.throwIfAborted()
           return undefined
         }),

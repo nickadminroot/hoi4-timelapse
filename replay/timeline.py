@@ -9,6 +9,7 @@ meta.frames. All frame IDs in URLs and payloads are the original 1-based IDs.
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import front_lines
 from .core import rows, store
 from .division_stats import DivisionStats
 from .episodes import encirclements
@@ -575,6 +576,7 @@ def build_timeline(
     fields = base + _RATIOS + more + totals + specific
     curves = defaultdict(lambda: [None] * n)
     front_curves = {}
+    lines = {}
     prev, last, accum = None, {}, defaultdict(Counter)
     first_activity = {}
     for meta in frames:
@@ -613,6 +615,7 @@ def build_timeline(
         _activity(db, i, sides, models, last, accum, prev != meta["run"], national)
         prev = meta["run"]
         fronts = _fronts(db, i, shells, data["tracks"].get(str(i), {}))
+        front_lines.add_lines(lines, i, fronts)
         for f in fronts:
             record = front_curves.setdefault(
                 f["track"], {"a": f["a"], "b": f["b"], "points": []}
@@ -679,6 +682,7 @@ def build_timeline(
         )
         if i % 10 == 0 or i == n:
             status(i, n)
+    store(dest / front_lines.CACHE, lines)
     store(
         dest / "series.gz",
         {

@@ -35,6 +35,21 @@ class LocalApp(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_front_lines_are_recovered_once_from_old_saved_frames(self):
+        item = {"source": str(self.root), "count": 4}
+        (self.root / "campaign.json").write_text(json.dumps(item))
+        self.server.library.items["sample"] = Campaign(self.root, item)
+        frames = self.root / "frames"
+        frames.mkdir()
+        for frame, edge in enumerate([4, 4, 6, 4], 1):
+            front = {"track": 3, "edges": [[edge, 7, 8]], "length": frame}
+            store(frames / f"{frame}.gz", {"fronts": [front]})
+        expected = {"3": [[1, [[4, 7, 8]]], [3, [[6, 7, 8]]], [4, [[4, 7, 8]]]]}
+        endpoint = "/api/sample/front-lines"
+        self.assertEqual(self.request(endpoint, {}), (200, expected))
+        (frames / "1.gz").unlink()
+        self.assertEqual(self.request(endpoint, {}), (200, expected))
+
     def test_language_is_scoped_to_each_request(self):
         saved = {"countries": {"AAA": "Север"}}
         store(self.root / "labels.gz", saved)

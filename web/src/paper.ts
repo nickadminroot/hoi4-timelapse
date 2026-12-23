@@ -3,7 +3,7 @@ import { drawLine, statLine, type StatLine } from './statLine'
 import { clamp, empty, lerp } from './data'
 import type { Counts, Front, Moment, Options, Point, Replay, Snapshot } from './data'
 import type { Mark, Overlay } from './overlay'
-import { motionWindow, readingAngle, trajectory } from './paperMotion'
+import { motionWindow, trajectory, tiltAt } from './paperMotion'
 
 export type Tilt = { u: number; v: number; w: number; h: number }
 type Line = Point & { angle: number; dx: number; dy: number; span: number; main: Front['edges'] }
@@ -32,12 +32,11 @@ export function locateFigure(
     cache.set(f, labels)
   }
   const prev = labels.get(side)
-  if (prev && prev.zoom === zoom && prev.digits === digits) return prev
+  if (prev && prev.zoom === zoom && prev.digits === digits && prev.angle === g.angle) return prev
   const { w } = repo.raster,
     owns = (x: number, y: number) => onSide(repo, s, side, x, y)
   // Orient the fitted line by the order of the provinces on each contact.
-  // Keep almost vertical labels reading in the same direction on both sides.
-  const angle = readingAngle(g.angle)
+  const angle = g.angle
   const u = Math.cos(angle),
     v = Math.sin(angle)
   const sign = (u * g.dy - v * g.dx < 0 ? -1 : 1) * (side === f.a ? 1 : -1)
@@ -299,16 +298,19 @@ export function paperFronts(
     const score = (f: Front) => f.length + Number(selected(f)) * 20000
     for (const f of [...s.data.fronts].sort((a, b) => score(b) - score(a))) {
       const local = section(f),
-        g = geometry(view.repo, local),
+        g = geometry(repo, local),
         span = g.span * view.cam.scale,
         p = view.toScreen(g.x, g.y)
       const size = frontSize(o, span, selected(f), view.cam.scale)
       const visible = size && view.contains(p.x, p.y, Math.min(span * 0.38, 130))
+      // A partial archive may lack the orientation history. Keep labels
+      // horizontal there instead of interpolating raw axes across ±90°.
+      const line = visible ? { ...g, angle: view.labelTilts(f.track).get(s.i) ?? 0 } : g
       for (const side of [f.a, f.b]) {
         const n = totals(s, f, side)
         if (!n.divisions && !n.planes) continue
         const box = visible
-          ? place(view, s, local, side, g, stats(o, n), o.compact, size === 'large')
+          ? place(view, s, local, side, line, stats(o, n), o.compact, size === 'large')
           : undefined
         labels.set(`${f.track}/${side}`, { n, box })
         if (box) {
@@ -321,11 +323,13 @@ export function paperFronts(
     cache.set(s, { key, labels })
     return labels
   }
-  const frames = motionWindow(repo, m).map((s) => s && layout(s))
+  const snapshots = motionWindow(repo, m)
+  const frames = snapshots.map((s) => s && layout(s))
   view.marks = pads
   for (const f of rows) {
     const next = m.right.tracks.get(f.track)
     const sides = next && next !== f ? new Set([f.a, f.b, next.a, next.b]) : [f.a, f.b]
+    let tilt: number | undefined
     for (const side of sides) {
       const key = `${f.track}/${side}`
       const a = frames[3]?.get(key),
@@ -334,11 +338,13 @@ export function paperFronts(
         q = b?.box
       const alpha = p ? (q ? 1 : 1 - m.t) : q ? m.t : 0
       if (alpha < 0.01) continue
+      tilt ??= tiltAt(view.labelTilts(f.track), snapshots, repo.clock, m)
       const pose = trajectory(
         frames.map((labels) => labels?.get(key)?.box),
         repo.clock,
         m,
         repo.raster.w * cam.scale,
+        tilt,
       )
       // Positions use the neighbourhood, numbers only the two observations.
       // A change of party on the same front is not a drop in strength to zero.

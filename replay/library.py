@@ -373,6 +373,7 @@ class Campaign:
         self.saves = Saves(Path(item["source"]), self.database, folder)
         self.readers = 0
         self.zones = None
+        self.lines_lock = threading.Lock()
         self.replacement_lock = threading.Lock()
         self.labels_lock = threading.Lock()
 

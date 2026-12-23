@@ -93,21 +93,24 @@ const server = createServer(async (req, res) => {
     }
     const costs = path === `/api/${c.id}/replacement`
     const flags = path === `/api/${c.id}/flags`
-    if (camps || costs || flags || path === `/api/${c.id}/clashes`) {
+    const lines = path === `/api/${c.id}/front-lines`
+    if (camps || costs || flags || lines || path === `/api/${c.id}/clashes`) {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
-      const args = flags
-        ? ['replay.flags', resolve(repo)]
-        : costs
-          ? ['replay.loss_cost', resolve(repo), db]
-          : camps
-            ? ['replay.camps', db, c.camps]
-            : ['replay.clashes', db]
+      const args = lines
+        ? ['replay.front_lines', resolve(repo)]
+        : flags
+          ? ['replay.flags', resolve(repo)]
+          : costs
+            ? ['replay.loss_cost', resolve(repo), db]
+            : camps
+              ? ['replay.camps', db, c.camps]
+              : ['replay.clashes', db]
       const { stdout } = await promisify(execFile)(process.env.PYTHON || 'python3', ['-B', '-m', ...args], {
         cwd: resolve(root, '..'),
         encoding: 'buffer',
         maxBuffer: 32 * 1024 * 1024,
       })
-      if (costs || flags) res.setHeader('Content-Encoding', 'gzip')
+      if (costs || flags || lines) res.setHeader('Content-Encoding', 'gzip')
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
       return res.end(stdout)
     }
