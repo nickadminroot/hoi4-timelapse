@@ -311,7 +311,7 @@ test('local scope and country reports load, unit route returns to map', async ({
   await expect(p.locator('.dash-report .graph')).toHaveCount(9)
   await p.locator('.r-list button').filter({ hasText: 'Германия' }).first().click()
   const tabs = p.locator('.r-tabs button')
-  await expect(tabs).toHaveCount(8)
+  await expect(tabs).toHaveCount(9)
   await expect(p.locator('.dash-report .graph')).toHaveCount(9)
   for (const tab of ['Авиация', 'Экономика', 'Склады', 'Потери', 'Бои', 'Страна', 'Состав']) {
     await tabs.filter({ hasText: tab }).click()

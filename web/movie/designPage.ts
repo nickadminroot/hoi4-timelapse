@@ -1,14 +1,11 @@
+import { layout } from '../src/designData'
+export { layout } from '../src/designData'
+import { facts, statGroups, type StatGroup } from '../src/designStats'
+export { facts, statGroups } from '../src/designStats'
 import { dateLabel, fmt } from '../src/data'
 import { msg } from '../src/i18n'
 import { blueprint } from './blueprints'
-import type {
-  DesignData,
-  DesignSeries,
-  DesignStage,
-  DesignUnit,
-  Formation,
-  FormationGroup,
-} from './designData'
+import type { DesignData, DesignSeries, DesignStage, DesignUnit, FormationGroup } from '../src/designData'
 import { mark } from './designIcons'
 import { type PageArt, type Section, ink, muted, mix, enter, repoName, tr } from './pageArt'
 import { face } from './sidebar'
@@ -76,54 +73,6 @@ function timeline(a: PageArt, s: DesignSeries, active: number, t: number, color:
     )
   }
 }
-export function facts(s: DesignSeries, d: DesignStage) {
-  const rows: [string, string][] = []
-  if (s.kind === 'division') {
-    rows.push([tr('Дивизии в боях', 'Divisions in combat'), fmt(d.combat)])
-    if (d.shared != null)
-      rows.push([
-        tr('Из них воевали и в прошлом составе', 'Also fought with previous template'),
-        fmt(d.shared),
-      ])
-    return rows
-  }
-  if (d.ic != null && d.ic > 0)
-    rows.push([
-      s.kind === 'ship' ? tr('Морской IC', 'Naval IC') : tr('Выработка · IC', 'Output · IC'),
-      '≈ ' + fmt(d.ic, d.ic < 1 ? 2 : 0),
-    ])
-  if (s.kind === 'ship') {
-    if (d.hulls != null || d.ic) rows.push([tr('Построено · шт.', 'New ships'), fmt(d.hulls)])
-  } else if (d.ic || d.produced != null) {
-    const count = (v: number | null) => (d.estimatedProduction && v != null ? '≈ ' : '') + fmt(v)
-    if (d.converted) {
-      rows.push([tr('Новых · шт.', 'New builds'), count(d.produced)])
-      rows.push([tr('Переделано · шт.', 'Converted'), count(d.converted)])
-    } else {
-      const label =
-        d.converted == null ? tr('Готово · шт.', 'Completed') : tr('Выпущено · шт.', 'Units built')
-      rows.push([label, count(d.produced)])
-    }
-  }
-  if (d.factories)
-    rows.push([
-      s.kind === 'ship' ? tr('Верфи · пик', 'Peak dockyards') : tr('Заводы · пик', 'Peak factories'),
-      fmt(d.factories),
-    ])
-  if (d.combat)
-    rows.push([
-      s.kind === 'air'
-        ? tr('На заданиях · пик', 'On missions · peak')
-        : s.kind === 'tank'
-          ? tr('В боях · пик машин', 'In combat · peak')
-          : tr('Корабли в бою', 'Ships in combat'),
-      fmt(d.combat),
-    ])
-  return rows
-}
-function dated(s: DesignSeries) {
-  return s.stages.every((d) => d.effects?.frame === d.first)
-}
 function battle(d: DesignStage) {
   const stats = d.effects?.battle
   if (!stats) return []
@@ -177,62 +126,6 @@ function impact(a: PageArt, s: DesignSeries, d: DesignStage, color: string) {
   }
 }
 
-type StatRow = { label: string; values: string[] }
-type StatGroup = { heading: string; rows: StatRow[] }
-function formationStats(s: DesignSeries): StatGroup[] {
-  function stat(key: keyof Formation['stats'], label: string, places = 1) {
-    return { label, values: s.stages.map((d) => fmt(d.formation?.stats[key], places)) }
-  }
-  return [
-    {
-      heading: dated(s) ? tr('Шаблон с бонусами', 'Template with modifiers') : tr('Шаблон', 'Template'),
-      rows: [
-        stat('width', tr('Ширина фронта', 'Combat width')),
-        stat('manpower', tr('Личный состав', 'Manpower'), 0),
-        stat('hp', tr('Макс. прочность', 'Max. HP')),
-        stat('maxOrganisation', tr('Макс. организация', 'Max. organisation')),
-        stat('supply', tr('Расход снабжения', 'Supply use'), 2),
-      ],
-    },
-    {
-      heading: dated(s)
-        ? tr('Снаряжение и бонусы · оценка', 'Equipment and modifiers · estimate')
-        : tr('По снаряжению · оценка', 'Equipped · estimate'),
-      rows: [
-        stat('softAttack', tr('Против пехоты', 'Soft attack')),
-        stat('hardAttack', tr('Против бронетехники', 'Hard attack')),
-        stat('airAttack', tr('ПВО', 'Air attack')),
-        stat('defense', tr('Защита', 'Defence')),
-        stat('breakthrough', tr('Прорыв', 'Breakthrough')),
-        stat('ic', tr('Снаряжение · IC', 'Equipment · IC'), 0),
-      ],
-    },
-  ]
-}
-export function statGroups(s: DesignSeries): StatGroup[] {
-  if (s.kind === 'division')
-    return formationStats(s)
-      .map((g) => ({ ...g, rows: g.rows.filter((r) => r.values.some((v) => v !== '—')) }))
-      .filter((g) => g.rows.length)
-  const keys = new Map(s.stages.flatMap((d) => (d.stats ?? []).map((stat) => [stat.key, stat] as const)))
-  const rows = [...keys.values()].map(({ key, label, unit }) => ({
-    label: label + (unit ? ' · ' + unit : ''),
-    values: s.stages.map((d) => {
-      const v = d.stats?.find((r) => r.key === key)?.value
-      return fmt(v, v != null && (Math.abs(v) < 10 || key === 'build_cost_ic') ? 2 : 1)
-    }),
-  }))
-  return rows.length
-    ? [
-        {
-          heading: dated(s)
-            ? tr('С учётом бонусов · оценка', 'With modifiers · estimate')
-            : tr('Характеристики · оценка', 'Estimated stats'),
-          rows,
-        },
-      ]
-    : []
-}
 function compare(a: PageArt, s: DesignSeries, groups: StatGroup[], active: number, t: number, color: string) {
   const form = s.kind === 'division',
     n = s.stages.length,
@@ -298,18 +191,6 @@ function compare(a: PageArt, s: DesignSeries, groups: StatGroup[], active: numbe
 
 // Empty slots must be backed by the designer rules. With unknown boundaries
 // place the observed cells alone, leaving unconfirmed positions transparent.
-export function layout(group: FormationGroup) {
-  const w = Math.max(group.width ?? 0, ...group.cells.map((c) => 1 + c.x)),
-    h = Math.max(group.height ?? 0, ...group.cells.map((c) => 1 + c.y))
-  const known = group.width != null && group.height != null
-  const cells = Array.from({ length: w * h }, (_, i) => {
-    const x = i % w,
-      y = Math.floor(i / w),
-      unit = group.cells.find((c) => c.x === x && c.y === y)
-    return { x, y, unit, visible: known || !!unit }
-  })
-  return { w, h, cells }
-}
 function sprite(a: PageArt, name: string, x: number, y: number, w: number, h: number, stretch = false) {
   const icon = a.images.get('designer/' + name)
   if (!icon) return false

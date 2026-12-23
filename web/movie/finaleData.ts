@@ -13,7 +13,7 @@ type Report = Record<National | 'equipment', Matrix> & {
 }
 export type Totals = {
   naval?: import('./navalData').NavalData
-  designs?: import('./designData').DesignData
+  designs?: import('../src/designData').DesignData
   economy?: import('./economyData').EconomyData
   honours?: import('./honours').Honours
   frontStock?: FrontStock

@@ -271,6 +271,43 @@ class Player(BaseHTTPRequestHandler):
         frame = int(parts[2])
         if not 1 <= frame <= c.item["count"]:
             return self.reject("Такого кадра нет", 404)
+        if what == "evolution":
+            from .evolution import bounds, export
+
+            language = param("lang") or "ru"
+            mode = param("details")
+            if param("chart"):
+                mode = "ready"
+            if language not in ("ru", "en") or mode not in (None, "ready", "1"):
+                raise ValueError("Invalid evolution report options")
+            options = {"language": language}
+            if param("camps"):
+                options["camps"] = param("camps")
+            with c.evolution_lock, self.server.slots, snapshot(c.database) as db:
+                data = export(
+                    db,
+                    c.folder,
+                    *bounds(db, frame),
+                    options,
+                    details=True if mode == "1" else mode,
+                )
+            if tag := param("chart"):
+                from .design_chart import chart, countries
+
+                name = countries(c.folder, language).get(tag, tag)
+                kind = param("kind")
+                svg = chart(
+                    json.loads(gzip.decompress(data)),
+                    tag,
+                    kind,
+                    name,
+                    language,
+                    deployed=param("field") == "1",
+                )
+                return self.send_data(
+                    svg, "image/svg+xml", filename=f"{tag}-{kind}.svg"
+                )
+            return self.send_data(data, compressed=True)
         if what == "frame":
             return self.send_data(
                 (c.folder / "frames" / f"{frame}.gz").read_bytes(),

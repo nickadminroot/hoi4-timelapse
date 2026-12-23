@@ -79,7 +79,7 @@ class Effects:
         self.tokens = tokens
 
     def at(
-        self, frame: int, tag: str, raw: bytes, revisions: set[int]
+        self, frame: int, tag: str, raw: bytes, revisions: set[int], *, parts=None
     ) -> dict[int, list[dict]]:
         # The tag is the recipient. Match creator on the design itself, never
         # against the recipient of a shipment or captured equipment.
@@ -98,7 +98,21 @@ class Effects:
             return {}
         kinds = {entry[1] for entry in targets.values()}
         try:
-            records = _inspect(raw, self.tokens, kinds)
+            if parts is None:
+                records = _inspect(raw, self.tokens, kinds)
+            else:
+                records = (
+                    pair
+                    for kind in sorted(kinds)
+                    for pair in _fields(
+                        _tokens(
+                            parts.get("equipments/" + kind, ""),
+                            _SCRIPT,
+                            _File(0, "save"),
+                            [],
+                        )
+                    )
+                )
         except (OSError, ValueError, subprocess.CalledProcessError):
             return {}
 

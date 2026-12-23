@@ -1,114 +1,33 @@
-"""Find successive fielded templates and designs for the movie's closing chapter."""
+"""Select a short presentation without trimming the player's history."""
 
-import gzip
-import json
-from collections import Counter
-from functools import cache
-from itertools import combinations, groupby, pairwise
+from itertools import combinations, pairwise
 from math import log1p
-from pathlib import Path
 
-from .camps import camps
-from .design_observations import Evidence, observations
-from .honours import roster
-from .movie_stats import family
-
-KINDS = ("division", "tank", "air", "ship")
+from .design_history import KINDS, _shared, _stage, _title, history, lineage
+from .design_observations import Evidence
+from .design_players import attendance
 
 
-def _periods(plan, start):
-    # Keep a second stint with the same camp separate. Unaligned production
-    # belongs to its own period too, including time before entering the camps.
-    @cache
-    def period(tag, frame):
-        since = start
-        for a, b, side in plan["spans"].get(tag, ()):
-            if a <= frame <= b:
-                return side, max(a, start)
-            if a > frame:
-                break
-            since = max(since, b + 1)
-        return None, since
-
-    return period
-
-
-def _shared(before, after):
-    return sum(
-        unit in before.fighters and before.fighters[unit] < date
-        for unit, date in after.fighters.items()
-    )
-
-
-def _previous_template(rows, current):
-    # A template can be copied and the old formations transferred en masse.
-    # Require actual movement by fighters even for edits to the very same ID.
-    candidates = []
-    for previous in rows:
-        same = previous.design.model == current.design.model
-        moved = _shared(previous, current)
-        if not moved:
-            continue
-        if not same and (moved < 2 or moved * 2 < len(current.fighters)):
-            continue
-        candidates.append(
-            (same, previous.first, moved, previous.design.revision, previous)
-        )
-    return max(candidates)[-1] if candidates else None
-
-
-def _paths(db, group, gear, hours):
-    # Resolve the lineage against *this* save. A model ID from another run or
-    # a common base chassis does not make two sibling designs successive.
-    paths = {}
-    leaves = set()
-    by_model = {}
+def _paths(group, links):
+    # Merge cosmetic revisions only in the presentation. A sibling must not
+    # inherit evidence for another layout, or mutate a full-history row.
+    paths, leaves = {}, {}
     for row in sorted(group.values(), key=lambda v: (v.first, v.design.revision)):
         d = row.design
-        if d.kind == "division":
-            previous = _previous_template(
-                (v for v in by_model.values() if hours[v.first] < hours[row.first]), row
-            )
-        else:
-            previous = by_model.get(d.model)
-            parent = d.parent
-            visited = {d.model}
-            while previous is None and parent and parent not in visited:
-                visited.add(parent)
-                previous = by_model.get(parent)
-                if previous is not None:
-                    break
-                # Follow a draft for its ancestry only. Never display it.
-                source = db.execute(
-                    "SELECT revision FROM models WHERE frame=? AND model=?",
-                    (row.first, parent),
-                ).fetchone()
-                base = gear.get(source[0]) if source else None
-                if not base or base.creator != d.creator or base.kind != d.kind:
-                    break
-                parent = base.parent
-            if previous and (
-                previous.design.creator != d.creator
-                or hours[previous.first] >= hours[row.first]
-            ):
-                previous = None
-        path = []
-        if previous:
-            key = previous.design.revision
-            if (
-                d.layout == previous.design.layout
-                and d.creator == previous.design.creator
-            ):
-                previous.absorb(row)
-                by_model[d.model] = previous
+        previous = links.get(d.revision)
+        path = paths[previous.design.revision] if previous else []
+        if path:
+            parent = path[-1]
+            if d.layout == parent.design.layout and d.creator == parent.design.creator:
+                parent.absorb(row)
+                paths[d.revision] = path
                 continue
-            leaves.discard(key)
-            path = paths[key]
-        paths[d.revision] = [*path, row]
-        leaves.add(d.revision)
-        by_model[d.model] = row
+            leaves.pop(parent.design.revision, None)
+        merged = Evidence(d)
+        merged.absorb(row)
+        paths[d.revision] = leaves[d.revision] = [*path, merged]
     for key in sorted(leaves):
-        yield paths[key]
+        yield leaves[key]
 
 
 def _weight(row):
@@ -170,279 +89,119 @@ def _stages(path, hours):
     return [max(rows, key=_weight)]
 
 
-_NAMES = {
-    "division": ("Дивизия", "Division"),
-    "tank": ("Танк", "Tank"),
-    "air": ("Самолёт", "Aircraft"),
-    "ship": ("Корабль", "Ship"),
-    "line": ("Батальон", "Battalion"),
-    "support": ("Рота поддержки", "Support company"),
-    "slot": ("Слот", "Slot"),
-    "module": ("Модуль", "Module"),
-    "heavy": ("Тяжёлый танк", "Heavy tank"),
-    "medium": ("Средний танк", "Medium tank"),
-    "light": ("Лёгкий танк", "Light tank"),
-    "flame": ("Огнемётный танк", "Flame tank"),
-    "modern": ("Современный танк", "Modern tank"),
-    "destroyer_tank": ("ПТ-САУ", "Tank destroyer"),
-    "artillery": ("САУ", "Self-propelled artillery"),
-    "aa": ("ЗСУ", "Self-propelled anti-air"),
-    "super_heavy": ("Сверхтяжёлый танк", "Super-heavy tank"),
-    "amphibious": ("Плавающий танк", "Amphibious tank"),
-    "fighter": ("Истребитель", "Fighter"),
-    "heavy_fighter": ("Тяжёлый истребитель", "Heavy fighter"),
-    "cas": ("Штурмовик", "Close air support"),
-    "nav_bomber": ("Морской бомбардировщик", "Naval bomber"),
-    "tac_bomber": ("Тактический бомбардировщик", "Tactical bomber"),
-    "strat_bomber": ("Стратегический бомбардировщик", "Strategic bomber"),
-    "transport_plane": ("Транспортный самолёт", "Transport plane"),
-    "small": ("Малый самолёт", "Small aircraft"),
-    "medium_air": ("Средний самолёт", "Medium aircraft"),
-    "large": ("Большой самолёт", "Large aircraft"),
-    "submarine": ("Подводная лодка", "Submarine"),
-    "destroyer": ("Эсминец", "Destroyer"),
-    "carrier": ("Авианосец", "Carrier"),
-    "cruiser": ("Крейсер", "Cruiser"),
-    "heavy_ship": ("Тяжёлый корабль", "Heavy ship"),
-}
+DEFAULT_SECONDS = 108
 
 
-def _translations(db, root, language):
-    # Offline English exports may start before the player has materialised
-    # labels-en.gz. Resolve against the same layered files only on a match.
-    from .library import profile_paths
-    from .localize import _equipment, _Names
-    from .rules import rules
-
-    try:
-        meta = json.loads((root / "campaign.json").read_bytes())
-        game, mods = profile_paths(meta)
-        if (
-            meta.get("fingerprint")
-            and rules(game, mods)["fingerprint"] == meta["fingerprint"]
-        ):
-            return _equipment(db, _Names([game, *mods], language))
-    except (OSError, ValueError):
-        pass  # A moved archive can still use its imported dictionary.
-    return {}
+def duration(series):
+    return 6 + 3 * len(series["stages"])
 
 
-def _labels(db, root, language):
-    path = root / ("labels-en.gz" if language == "en" else "labels.gz")
-    translated = {} if path.is_file() else _translations(db, root, language)
-    if not path.is_file():
-        path = root / "labels.gz"
-    labels = {}
-    if path.is_file():
-        with gzip.open(path) as f:
-            labels = json.load(f).get("equipment", {})
-
-    labels.update(translated)
-
-    def name(code, fallback):
-        value = labels.get(code)
-        if (
-            value
-            and value != code
-            and not any(k in value for k in ("_", "$", "§", "[", "]"))
-        ):
-            return value
-        return _NAMES[fallback][language == "en"]
-
-    return name
-
-
-def _title(row, name):
-    d = row.design
-    if d.kind == "division":
-        line = Counter(t for kind, t in d.parts if kind == "line")
-        return name(max(line, key=line.get), "division")
-    if d.kind == "tank":
-        _, role = family(d.category or "tank", d.chassis)
-        fallback = "destroyer_tank" if role == "destroyer" else role
-        return name("tank_" + role, fallback if fallback in _NAMES else "tank")
-    role = next(iter(row.roles)) if len(row.roles) == 1 else None
-    if d.kind == "air":
-        _, key = family(
-            "aircraft", d.chassis, role.removeprefix("cv_") if role else None
-        )
-        fallback = "medium_air" if key == "medium" else key
-        return name(role or key, fallback if fallback in _NAMES else "air")
-    for token, key in (
-        ("submarine", "submarine"),
-        ("carrier", "carrier"),
-        ("cruiser", "cruiser"),
-        ("light", "destroyer"),
-        ("heavy", "heavy_ship"),
-    ):
-        if token in d.chassis:
-            return name(role or key, key)
-    return name(role or d.chassis, "ship")
-
-
-def _stage(row, prior, dates, name):
-    d = row.design
-
-    def units(kind):
-        items = Counter(t for k, t in d.parts if k == kind)
-        return [
-            {"type": t, "label": name(t, kind), "count": n}
-            for t, n in items.most_common()
-        ]
-
-    modules = []
-    if d.kind != "division":
-        for slot, t in d.parts:
-            modules.append(
-                {
-                    "slot": slot,
-                    "type": t,
-                    "slotLabel": name(slot, "slot"),
-                    "label": name(t, "module"),
-                }
-            )
-    output = row.output
-    measured = d.kind in ("tank", "air") and row.ic > 0 and not output.missing
-    hulls = (
-        len(row.hulls)
-        if d.kind == "ship" and row.hulls_known and (row.ic or row.hulls)
-        else None
+def _scale(s):
+    # Normalise each channel independently within its kind. Never sum IC,
+    # hulls and aircraft. A large imported fleet can matter without local IC.
+    return (
+        max(d["combat"] or 0 for d in s["stages"]),
+        sum(d["ic"] or 0 for d in s["stages"]),
+        sum(d["hulls"] or 0 for d in s["stages"]),
     )
-    built = output.produced if output.classified else output.produced + output.converted
-    return {
-        "revision": d.revision,
-        "model": d.model,
-        "creator": d.creator,
-        "name": _title(row, name) if d.kind == "division" else name(d.chassis, d.kind),
-        "first": row.first,
-        "last": row.last,
-        "from": dates[row.first],
-        "to": dates[row.last],
-        "line": units("line"),
-        "support": units("support"),
-        "modules": modules,
-        "combat": row.combat,
-        "shared": _shared(prior, row) if prior and d.kind == "division" else None,
-        "ic": round(row.ic, 5) if row.ic else None,
-        "factories": max(row.factories.values(), default=None),
-        "hulls": hulls,
-        "produced": built if measured else hulls,
-        "converted": output.converted if measured and output.classified else None,
-        "estimatedProduction": measured and output.estimated,
-    }
 
 
-def _select(series, eligible, players):
-    # Rows are already ranked by strength. Among comparable stories vary
-    # camps and roles, independently of the output language and save names.
-    def role(s):
-        if s["kind"] == "division":
-            return s["stages"][-1]["line"][0]["type"]
-        return s["kind"]
-
-    picks = []
+def _select(series, seconds):
+    pools = {}
     for kind in KINDS:
-        rows = [s for s in series if s["kind"] == kind]
-        if players:
-            rows = [s for s in rows if s["id"] in eligible] or rows[:1]
-        sides, roles = set(), set()
+        rows = [s for s in series if s["eligible"] and s["kind"] == kind]
+        if not rows:
+            continue
+        peaks = list(map(max, zip(*map(_scale, rows))))
+        for s in rows:
+            s["prominence"] = max(n / (p or 1) for n, p in zip(_scale(s), peaks))
+        pools[kind] = [s for s in rows if s["prominence"] >= 0.05]
 
-        for _ in range(3):
-            if not rows:
-                break
-            best = max(
-                rows,
-                key=lambda s: (
-                    len(s["stages"]) > 1,
-                    s["side"] is not None and s["side"] not in sides,
-                    len(sides) >= 2 and role(s) not in roles,
-                ),
+    selected = []
+    while True:
+        # Take turns between categories. Prefer substantial evolutions while
+        # retaining a large single design over an insignificant long chain.
+        options = []
+        for kind, rows in pools.items():
+            shown = [s for s in selected if s["kind"] == kind]
+            for row in rows:
+                if duration(row) > seconds or any(
+                    s["tag"] == row["tag"] for s in shown
+                ):
+                    continue
+                score = row["prominence"]
+                if len(row["stages"]) > 1:
+                    score *= 2
+                if row["side"] and not any(s["side"] == row["side"] for s in shown):
+                    score *= 1.5
+                if any(s["tag"] == row["tag"] for s in selected):
+                    score *= 0.8
+                options.append(((-len(shown), score), row))
+        if not options:
+            break
+        best = max(options, key=lambda entry: entry[0])[1]
+        selected.append(best)
+        seconds -= duration(best)
+    return [s["id"] for s in sorted(selected, key=lambda s: KINDS.index(s["kind"]))]
+
+
+def shortlist(groups, links, dates, hours, name, periods, seconds=DEFAULT_SECONDS):
+    candidates = {}
+    for key, group in groups.items():
+        tag, (side, since), kind = key
+        for path in _paths(group, links[key]):
+            selected = _stages(path, hours)
+            if not selected:
+                continue
+            stages = [
+                _stage(row, selected[j - 1] if j else None, dates, name)
+                | {"revisions": row.revisions}
+                for j, row in enumerate(selected)
+            ]
+            ident = f"{kind}:{tag}:{since}:" + "-".join(
+                str(row.design.revision) for row in selected
             )
-            picks.append(best["id"])
-            sides.add(best["side"])
-            roles.add(role(best))
-            rows = [s for s in rows if s["tag"] != best["tag"]]
-    return picks
+            eligible = periods is None or all(
+                any(a <= i <= b for a, b in periods.get(tag, ()) for i in row.frames)
+                for row in selected
+            )
+            candidates[ident] = {
+                "id": ident,
+                "kind": kind,
+                "tag": tag,
+                "side": side,
+                "title": _title(selected[-1], name),
+                "stages": stages,
+                "eligible": eligible,
+            }
+    series = [candidates[k] for k in sorted(candidates)]
+    picks = _select(series, seconds)
+    series.sort(key=lambda s: (s["eligible"], s.get("prominence", 0)), reverse=True)
+    return {"series": series, "picks": picks}
 
 
-def _camp_plan(db, root, film):
-    anchor = film.get("camps")
-    if anchor is None and (root / "camps.json").is_file():
-        anchor = json.loads((root / "camps.json").read_bytes())
-    database = db.execute("PRAGMA database_list").fetchone()[2]
-    if database:
-        return camps(Path(database), anchor or "")
-
-    # The public helper accepts a connection, including an in-memory replay.
-    from .camps import _frames, _history, solve
-
-    return solve(
-        [_history(rows) for _, rows in groupby(_frames(db), key=lambda r: r[0])], anchor
+def budget(film):
+    return next(
+        (
+            p["seconds"]
+            for p in film.get("finale", ())
+            if p.get("compare") == "designs" and "series" not in p and "seconds" in p
+        ),
+        DEFAULT_SECONDS,
     )
 
 
 def prepare(db, data, first, last, root, film):
     if not any(part.get("compare") == "designs" for part in film.get("finale", ())):
         return
-    dates, hours, runs = {}, {}, set()
-    for i, run, date, hour in db.execute(
-        "SELECT frame,run,date,hours FROM frames WHERE frame BETWEEN ? AND ?",
-        (first, last),
-    ):
-        runs.add(run)
-        dates[i], hours[i] = date, hour
-    if first >= last or len(runs) != 1 or len(dates) != last - first + 1:
-        raise ValueError("Expected a single continuous replay branch")
-    start = db.execute(
-        "SELECT min(frame) FROM frames WHERE run=?", (runs.pop(),)
-    ).fetchone()[0]
-    plan = _camp_plan(db, root, film)
+    dates, hours, groups, gear, name = history(db, first, last, root, film)
     periods = film.get("playerPeriods")
-    players = set(periods) if periods is not None else roster(db, film, first, last)
-    eligible = set()
-    groups, gear = observations(db, first, last, hours, _periods(plan, start), root)
-    name = _labels(db, root, film.get("language", "ru"))
-    candidates = {}
-    for (tag, (side, since), kind), group in groups.items():
-        for path in _paths(db, group, gear, hours):
-            selected = _stages(path, hours)
-            if not selected:
-                continue
-            stages = [
-                _stage(row, selected[j - 1] if j else None, dates, name)
-                for j, row in enumerate(selected)
-            ]
-            key = f"{kind}:{tag}:{since}:" + "-".join(
-                str(row.design.revision) for row in selected
-            )
-            # Keep the country's history available for an explicit edit. Prefer
-            # stories where each stage has evidence during human attendance.
-            if tag in players and (
-                periods is None
-                or all(
-                    any(a <= i <= b for a, b in periods[tag] for i in row.frames)
-                    for row in selected
-                )
-            ):
-                eligible.add(key)
-            score = (
-                key in eligible,
-                len(selected) > 1,
-                sum(_weight(row) for row in selected),
-            )
-            series = {
-                "id": key,
-                "kind": kind,
-                "tag": tag,
-                "side": side,
-                "title": _title(selected[-1], name),
-                "stages": stages,
-            }
-            candidates[key] = score, series
-    ranked = sorted(
-        (candidates[k] for k in sorted(candidates)),
-        key=lambda item: item[0],
-        reverse=True,
+    if periods is None:
+        if "playerCountries" in film:
+            periods = {tag: [[first, last]] for tag in film["playerCountries"]}
+        else:
+            periods = attendance(db, root, first, last, film)["periods"] or None
+    links = {k: lineage(db, g, gear, hours) for k, g in groups.items()}
+    data["designs"] = shortlist(
+        groups, links, dates, hours, name, periods, budget(film)
     )
-    series = [s for _, s in ranked]
-    data["designs"] = {"series": series, "picks": _select(series, eligible, players)}

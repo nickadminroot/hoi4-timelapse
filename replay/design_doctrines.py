@@ -109,8 +109,12 @@ def _inspect(save, tokens, path):
     if result.returncode and b"Error: Path not found" in result.stderr:
         return []
     result.check_returncode()
+    return _nodes(result.stdout.decode("utf-8", errors="replace"), path)
+
+
+def _nodes(text, path):
     nodes = rules._tokens(
-        result.stdout.decode("utf-8", errors="replace"),
+        text,
         rules._SCRIPT,
         rules._File(0, path),
         [],
@@ -261,27 +265,36 @@ class Effects:
             ):
                 yield _effect(f"milestone:{name}:{track}", milestones[index])
 
-    def at(self, frame: int, tag: str, raw: bytes) -> list[dict]:
+    def at(self, frame: int, tag: str, raw: bytes, *, parts=None) -> list[dict]:
         """Read only the caller's verified HOI4bin payload for this frame."""
         if not raw or not self.tokens or not tag:
             return []
+        if parts is not None:
+
+            def read(path):
+                if ("nodes", path) not in parts:
+                    parts["nodes", path] = _nodes(parts.get(path, ""), path)
+                return parts["nodes", path]
+
+            return self._saved(tag, read)
         with TemporaryDirectory() as directory:
             save = Path(directory) / f"{frame}.hoi4"
             save.write_bytes(raw)
-            countries = _inspect(save, self.tokens, "doctrine/countries")
-            for row in countries:
-                status = dict(_items(row))
-                if rules._text(status, "country") != tag:
-                    continue
-                records = [
-                    source
-                    for node in _blocks(status, "folder")
-                    for source in self._folder(node)
-                ]
-                if _blocks(status, "equipment_bonus"):
-                    path = f"countries/{tag}/production/named_equipment_bonuses"
-                    records.extend(
-                        _equipment(status, _inspect(save, self.tokens, path))
-                    )
-                return records
+            return self._saved(tag, lambda path: _inspect(save, self.tokens, path))
+
+    def _saved(self, tag, read):
+        countries = read("doctrine/countries")
+        for row in countries:
+            status = dict(_items(row))
+            if rules._text(status, "country") != tag:
+                continue
+            records = [
+                source
+                for node in _blocks(status, "folder")
+                for source in self._folder(node)
+            ]
+            if _blocks(status, "equipment_bonus"):
+                path = f"countries/{tag}/production/named_equipment_bonuses"
+                records.extend(_equipment(status, read(path)))
+            return records
         return []

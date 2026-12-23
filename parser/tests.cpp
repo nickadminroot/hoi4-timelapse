@@ -440,6 +440,8 @@ void national_data() {
   expect("SELECT count(*) FROM industry_variables WHERE name='unrelated'", 0);
   expect("SELECT count(*) FROM player_seats WHERE tag='A' AND seats=2", 3);
   expect("SELECT count(*) FROM player_seats WHERE tag!='A'", 0);
+  expect("SELECT count(*) FROM player_assignments WHERE tag='A'", 6);
+  expect("SELECT count(DISTINCT alias) FROM player_assignments", 2);
   expect("SELECT count(*) FROM production WHERE tag='A' AND kind='M' AND "
          "line=30 AND model=77 AND conversion=1",
          3);

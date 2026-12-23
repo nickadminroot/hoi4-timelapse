@@ -1,4 +1,4 @@
-"""Evidence for designs in the movie, resolved against the model at each save."""
+"""Evidence for designs in the player, exports and film, resolved against the model at each save."""
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -100,11 +100,24 @@ class Evidence:
     ic: float = 0.0
     output: Output = field(default_factory=Output)
     hulls_known: bool = False
+    # The full report keeps one observation per save, including deployment
+    # outside battle. These observations must not qualify a film candidate.
+    fielded: Counter = field(default_factory=Counter)
+    deployed: dict = field(default_factory=dict)
+    fighting: Counter = field(default_factory=Counter)
+    launched: Counter = field(default_factory=Counter)
+    costs: Counter = field(default_factory=Counter)
+    completions: dict = field(default_factory=dict)
+    revisions: list = field(default_factory=list)
+
+    def __post_init__(self):
+        self.revisions.append(self.design.revision)
 
     def absorb(self, other):
         # Variants with the same visible configuration can fight simultaneously.
         # Take the peak AFTER adding their quantities on each date.
         self.frames.update(other.frames)
+        self.revisions.extend(r for r in other.revisions if r not in self.revisions)
         for unit, start in other.fighters.items():
             self.fighters[unit] = min(self.fighters.get(unit, start), start)
         self.hulls.update(other.hulls)
@@ -117,11 +130,11 @@ class Evidence:
 
     @property
     def first(self):
-        return min(self.frames)
+        return min(self.frames or self.fielded)
 
     @property
     def last(self):
-        return max(self.frames)
+        return max(self.frames or self.fielded)
 
     @property
     def combat(self):
@@ -134,7 +147,7 @@ class Evidence:
         # evidence. A new hull has actually appeared even on a sparse timeline.
         if self.hulls:
             return True
-        if hours[self.last] == hours[self.first]:
+        if not self.frames or hours[self.last] == hours[self.first]:
             return False
         if self.design.kind == "division":
             return sum(k == "line" for k, _ in self.design.parts) > 1
@@ -158,24 +171,39 @@ _LAND = """
 """
 
 
-def observations(db, first, last, hours, period, root):
+def observations(db, first, last, hours, period, root, *, timeline=False):
     templates, gear = _designs(db)
     tables = {
         t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
     groups = defaultdict(dict)
 
-    def see(i, tag, design):
+    def see(i, tag, design, *, deployed=False):
         group = groups[tag, period(tag, i), design.kind]
         if design.revision not in group:
             group[design.revision] = Evidence(
                 design, hulls_known="ship_changes" in tables
             )
         row = group[design.revision]
-        row.frames.add(i)
+        if not deployed:
+            row.frames.add(i)
         return row
 
+    if timeline:
+        for i, tag, unit, rev in db.execute(
+            """SELECT u.frame,u.tag,u.unit,t.revision FROM units u
+               CROSS JOIN division_templates t USING(frame,template)
+               WHERE u.frame BETWEEN ? AND ? AND u.kind='D' AND u.people>0
+               ORDER BY u.frame""",
+            (first, last),
+        ):
+            if rev in templates:
+                row = see(i, tag, templates[rev], deployed=True)
+                row.fielded[i] += 1
+                row.deployed.setdefault(unit, hours[i])
+
     if {"land_participants", "division_ids"} <= tables:
+        observed = set()
         # Left join only the tanks carried into battle. Preserve infantry
         # formations, even with an empty inventory, and visit each unit once.
         for i, tag, unit, rev, vehicle, n in db.execute(
@@ -189,7 +217,11 @@ def observations(db, first, last, hours, period, root):
             (first, last),
         ):
             if rev in templates:
-                fighters = see(i, tag, templates[rev]).fighters
+                row = see(i, tag, templates[rev])
+                fighters = row.fighters
+                if timeline and (i, unit) not in observed:
+                    row.fighting[i] += 1
+                    observed.add((i, unit))
                 fighters[unit] = min(hours[i], fighters.get(unit, hours[i]))
             if vehicle in gear and gear[vehicle].kind == "tank":
                 see(i, tag, gear[vehicle]).equipment[i] += n
@@ -215,6 +247,7 @@ def observations(db, first, last, hours, period, root):
                     row.roles.add(role)
 
     if {"naval_members", "ships"} <= tables:
+        observed = set()
         for i, tag, rev, ship, role in db.execute(
             """
             SELECT n.frame,n.tag,m.revision,n.ship,s.definition FROM naval_members n
@@ -226,6 +259,9 @@ def observations(db, first, last, hours, period, root):
             if rev in gear and gear[rev].kind == "ship":
                 row = see(i, tag, gear[rev])
                 row.fighters.setdefault(ship, i)
+                if timeline and (i, ship) not in observed:
+                    row.fighting[i] += 1
+                    observed.add((i, ship))
                 if role:
                     row.roles.add(role)
     if "ship_changes" in tables:
@@ -237,7 +273,10 @@ def observations(db, first, last, hours, period, root):
             (first, last),
         ):
             if rev in gear and gear[rev].kind == "ship":
-                see(i, tag, gear[rev]).hulls.add(ship)
+                row = see(i, tag, gear[rev])
+                if ship not in row.hulls:
+                    row.hulls.add(ship)
+                    row.launched[i] += 1
 
-    record(db, first, last, hours, gear, root, see)
+    record(db, first, last, hours, gear, root, see, timeline=timeline)
     return groups, gear

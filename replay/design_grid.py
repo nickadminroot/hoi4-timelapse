@@ -8,6 +8,7 @@ import gzip
 import json
 import subprocess
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from pathlib import Path
 from statistics import mean
@@ -155,7 +156,13 @@ _FIGHTING = """
 
 def _snapshot(db, tag, stage):
     i = stage["first"]
-    rows = db.execute(_FIGHTING, (i, tag, stage["model"], stage["revision"])).fetchall()
+    if stage.get("fielded") and not stage["combat"]:
+        query = """SELECT u.unit,u.people,u.required,u.strength,u.organisation
+            FROM units u JOIN division_templates t USING(frame,template)
+            WHERE u.kind='D' AND u.frame=? AND u.tag=? AND u.template=? AND t.revision=? AND u.people>0"""
+    else:
+        query = _FIGHTING
+    rows = db.execute(query, (i, tag, stage["model"], stage["revision"])).fetchall()
     if not rows:
         return None
     date = db.execute("SELECT date FROM frames WHERE frame=?", (i,)).fetchone()[0]
@@ -327,9 +334,17 @@ def enrich(db, designs, root, film):
             for r, m in db.execute("SELECT revision,module FROM modules")
             if m not in profile.get("equipment_modules", {})
         }
-        for frame, data in _originals(db, root, source, stages):
+
+        def grids_at(item):
+            frame, data = item
+            return frame, _cells(
+                data, tokens, {stage["model"] for _, stage, _ in stages[frame]}
+            )
+
+        readers = stack.enter_context(ThreadPoolExecutor(3))
+        originals = _originals(db, root, source, stages)
+        for frame, grids in readers.map(grids_at, originals, buffersize=3):
             selected = stages[frame]
-            grids = _cells(data, tokens, {stage["model"] for _, stage, _ in selected})
             prices = Prices(db, profile)
             prices.update(frame, wings=False)
             for tag, stage, units in selected:

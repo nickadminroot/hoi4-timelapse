@@ -87,7 +87,8 @@ def _source(params):
 
 def ensure_built(web=True, parser=True, force=False):
     inspect = PARSER.with_name("hoi4-inspect" + PARSER.suffix)
-    if parser and (force or not PARSER.exists() or not inspect.exists()):
+    roster = PARSER.with_name("hoi4-roster" + PARSER.suffix)
+    if parser and (force or not all(p.exists() for p in (PARSER, inspect, roster))):
         folder = PARSER.parent
         subprocess.run(
             [
@@ -109,6 +110,7 @@ def ensure_built(web=True, parser=True, force=False):
                 "--target",
                 "hoi4-parse",
                 "hoi4-inspect",
+                "hoi4-roster",
                 "-j",
                 "4",
             ],
@@ -386,6 +388,7 @@ class Campaign:
         self.lines_lock = threading.Lock()
         self.replacement_lock = threading.Lock()
         self.naval_lock = threading.Lock()
+        self.evolution_lock = threading.Lock()
         self.supply_lock = threading.Lock()
         self.naval = None
         self.labels_lock = threading.Lock()

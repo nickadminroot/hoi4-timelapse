@@ -150,7 +150,7 @@ struct FrontTotals {
 };
 struct Frame {
   string version, player, game_id, checksum;
-  map<string, int> player_seats;
+  vector<std::pair<string, string>> lobby;
   int date = 0, save_version = 0;
   map<int, State> states;
   // HOI4bin provinces/<id>/controller. Omitted when the state owner holds it.

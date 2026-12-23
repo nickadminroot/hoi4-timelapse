@@ -85,3 +85,16 @@ export type DesignSeries = {
   stages: DesignStage[]
 }
 export type DesignData = { series: DesignSeries[]; picks: string[]; art?: Record<string, string> }
+
+export function layout(group: FormationGroup) {
+  const w = Math.max(group.width ?? 0, ...group.cells.map((c) => 1 + c.x)),
+    h = Math.max(group.height ?? 0, ...group.cells.map((c) => 1 + c.y))
+  const known = group.width != null && group.height != null
+  const cells = Array.from({ length: w * h }, (_, i) => {
+    const x = i % w,
+      y = Math.floor(i / w),
+      unit = group.cells.find((c) => c.x === x && c.y === y)
+    return { x, y, unit, visible: known || !!unit }
+  })
+  return { w, h, cells }
+}

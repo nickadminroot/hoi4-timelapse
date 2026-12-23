@@ -54,7 +54,7 @@ class Designs(unittest.TestCase):
 
     def collect(self, first=1, last=10, **kwargs):
         data = {}
-        with patch("replay.movie_designs._camp_plan", return_value=self.plan):
+        with patch("replay.design_history._camp_plan", return_value=self.plan):
             prepare(self.db, data, first, last, self.root, self.film | kwargs)
         return data["designs"]
 

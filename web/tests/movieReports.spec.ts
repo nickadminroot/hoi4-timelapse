@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Replay } from '../src/data'
 import { facts, layout, selectedSeries, statGroups } from '../movie/designPage'
-import type { DesignSeries, DesignStage, FormationGroup } from '../movie/designData'
+import type { DesignSeries, DesignStage, FormationGroup } from '../src/designData'
 import { affectedCountries, coverage, ratioText, sample } from '../movie/economyPage'
 import type { EconomyData, ResourceSeries } from '../movie/economyData'
 import { comparison, type Totals } from '../movie/finaleData'

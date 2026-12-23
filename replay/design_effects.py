@@ -263,7 +263,22 @@ class History:
                         "countries/" + creator + "/production/named_equipment_bonuses"
                     )
 
-    def at(self, frame, raw, tokens):
+    def selectors(self, frame):
+        if frame not in self.revisions:
+            return {}
+        requests = {
+            "character_manager/*/character": (3, 100000),
+            "doctrine/countries": (8, 65536),
+        }
+        for tag in self.revisions[frame]:
+            requests["countries/" + tag] = (4, 100000)
+            requests["countries/" + tag + "/production/named_equipment_bonuses"] = (
+                8,
+                65536,
+            )
+        return requests
+
+    def at(self, frame, raw, tokens, parts):
         if frame not in self.revisions:
             return
         if self.providers is None:
@@ -277,10 +292,10 @@ class History:
         for tag, revisions in self.revisions[frame].items():
             records_at_date = [
                 *self.rules.at(frame, tag),
-                *country.at(frame, tag, raw),
-                *doctrines.at(frame, tag, raw),
+                *country.at(frame, tag, raw, parts=parts),
+                *doctrines.at(frame, tag, raw, parts=parts),
             ]
-            mio = teams.at(frame, tag, raw, revisions)
+            mio = teams.at(frame, tag, raw, revisions, parts=parts)
             self.snapshots[frame, tag] = Snapshot(
                 self.rules, self.profile["equipment"], records_at_date, mio
             )

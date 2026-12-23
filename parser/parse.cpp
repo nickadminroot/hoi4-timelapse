@@ -873,8 +873,8 @@ struct Decoder {
           case key::player_countries:
             if (v.object())
               read_seats(r, [&](const Seat &s) {
-                if (s.tag != "---" && !s.user.empty())
-                  ++frame.player_seats[s.tag];
+                if (!s.user.empty())
+                  frame.lobby.emplace_back(s.tag, s.user);
               });
             break;
           case key::player:

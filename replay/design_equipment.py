@@ -1,13 +1,16 @@
 """Reconstruct the designer for selected equipment on an immutable replay."""
 
 import gzip
+import io
 import json
 import math
 import sqlite3
 import subprocess
+import sys
 import tarfile
 import zipfile
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -293,6 +296,55 @@ def _selected_saves(root, source, wanted):
                     break
 
 
+def _inspect(inspector, path, tokens, requests):
+    # Frame replies by byte count. Neither a quoted newline nor an absent
+    # path may shift the following replies onto another model or country.
+    data = "".join(
+        f"{depth} {limit}\t{key}\n" for key, (depth, limit) in requests.items()
+    )
+    result = subprocess.run(
+        [inspector, path, "--batch", "--tokens", tokens],
+        check=False,
+        input=data.encode(),
+        capture_output=True,
+    )
+    if result.returncode:
+        if b"Unknown option --batch" not in result.stderr:
+            raise ValueError("Could not inspect design snapshot")
+        # Older local installations may predate the multi-path reader.
+        parts = {}
+        for key, (depth, limit) in requests.items():
+            one = subprocess.run(
+                [
+                    inspector,
+                    path,
+                    key,
+                    "--tokens",
+                    tokens,
+                    "--depth",
+                    str(depth),
+                    "--limit",
+                    str(limit),
+                ],
+                check=False,
+                capture_output=True,
+            )
+            if not one.returncode:
+                parts[key] = one.stdout.decode("utf-8", errors="replace")
+        return parts
+    stream = io.BytesIO(result.stdout)
+    parts = {}
+    for key in requests:
+        size = int(stream.readline())
+        text = stream.read(size)
+        if len(text) != size:
+            raise ValueError("Truncated design snapshot")
+        parts[key] = text.decode("utf-8", errors="replace")
+    if stream.read(1):
+        raise ValueError("Unexpected design snapshot response")
+    return parts
+
+
 def _recover(root, meta, data, targets, temp, history=None):
     from .library import PARSER, _dictionary
 
@@ -306,32 +358,34 @@ def _recover(root, meta, data, targets, temp, history=None):
     records = {}
     try:
         table = nullcontext(data.tokens) if data.tokens else _dictionary(data.roots[0])
-        with table as tokens, closing(_selected_saves(root, source, targets)) as saves:
-            for frame, raw in saves:
-                path = temp / "source.hoi4"
-                path.write_bytes(raw)
-                for key in sorted(targets[frame]):
-                    result = subprocess.run(
-                        [
-                            inspector,
-                            path,
-                            key,
-                            "--tokens",
-                            tokens,
-                            "--depth",
-                            "5",
-                            "--limit",
-                            "30000",
-                        ],
-                        check=False,
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                    )
-                    if result.returncode == 0:
-                        records[frame, key] = result.stdout
+        with (
+            table as tokens,
+            closing(_selected_saves(root, source, targets)) as saves,
+            ThreadPoolExecutor(3) as readers,
+        ):
+
+            def inspect(item):
+                frame, raw = item
+                path = temp / f"{frame}.hoi4"
+                try:
+                    path.write_bytes(raw)
+                    requests = dict.fromkeys(sorted(targets[frame]), (5, 30000))
+                    if history is not None:
+                        requests.update(history.selectors(frame))
+                    return frame, raw, _inspect(inspector, path, tokens, requests)
+                except (OSError, ValueError) as exc:
+                    print(f"Skipped design snapshot {frame}: {exc}", file=sys.stderr)
+                    return frame, raw, None
+                finally:
+                    path.unlink(missing_ok=True)
+
+            for frame, raw, parts in readers.map(inspect, saves, buffersize=3):
+                if parts is None:
+                    continue
+                for key in targets[frame]:
+                    records[frame, key] = parts.get(key, "")
                 if history is not None:
-                    history.at(frame, raw, tokens)
+                    history.at(frame, raw, tokens, parts)
     except (
         OSError,
         ValueError,
@@ -340,8 +394,9 @@ def _recover(root, meta, data, targets, temp, history=None):
         zipfile.BadZipFile,
         zstd.ZstdError,
         sqlite3.Error,
-    ):
-        pass  # Original saves are optional for portable and older imports.
+    ) as exc:
+        # Preserve completed snapshots, but never silently cache a broken tape.
+        print(f"Incomplete design history: {exc}", file=sys.stderr)
     return records
 
 
@@ -371,7 +426,7 @@ def _selection(db, designs, film):
                 yield series, stage, *row, _quote(db, series, stage)
 
 
-def enrich(db, designs, root, film, *, divisions=None):
+def enrich(db, designs, root, film, *, divisions=None, full=False):
     """Add slots, level counters and design stats only to featured revisions."""
     root = Path(root).resolve()
     selected = list(_selection(db, designs, film))
@@ -415,6 +470,10 @@ def enrich(db, designs, root, film, *, divisions=None):
         records = _recover(root, meta, data, targets, temp, history)
         if history is not None:
             history.update_divisions(records)
+            if full:
+                designs["missingFrames"] = sorted(
+                    set(history.revisions) - {i for i, _ in history.snapshots}
+                )
 
         for series, stage, key, parent, frame, quote in selected:
             for field in ("stats", "slots", "upgrades", "effects"):
@@ -462,7 +521,8 @@ def enrich(db, designs, root, film, *, divisions=None):
             if stats:
                 stage["stats"] = stats
         for series in {s["id"]: s for s, *_ in selected}.values():
-            _comparison(series)
+            if not full:
+                _comparison(series)
         from . import design_art
 
         design_art.enrich(designs, selected, data, meta.get("created"))

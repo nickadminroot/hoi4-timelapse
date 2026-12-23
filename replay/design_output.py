@@ -125,7 +125,7 @@ def _counts(lines, days, delta):
     return counts
 
 
-def record(db, first, last, hours, gear, root, see):
+def record(db, first, last, hours, gear, root, see, *, timeline=False):
     roles = _roles(root)
     totals = _reports(db, first, last, roles)
     classes = {
@@ -151,6 +151,7 @@ def record(db, first, last, hours, gear, root, see):
         (last, first, last),
     )
     for (i, tag), group in groupby(rows, key=lambda r: (r[0], r[1])):
+        daily = {}
         days = (hours[i + 1] - hours[i]) / 24 if i < last else 0
         batches = defaultdict(list)
         for values in group:
@@ -162,6 +163,11 @@ def record(db, first, last, hours, gear, root, see):
                 row.factories[i] += p.active
                 row.ic += p.speed * days
                 output = row.output
+                if timeline:
+                    row.costs[i] += p.speed * days
+                    if p.kind == "M" and i < last:
+                        daily[p.revision] = row
+                        output = row.completions.setdefault(i, Output())
             if p.kind == "M" and i < last:
                 # An item can count towards several reports (e.g. a flame
                 # tank is also armour). Include auxiliary lines in the class
@@ -191,3 +197,5 @@ def record(db, first, last, hours, gear, root, see):
                 else:
                     output.produced += count
                     output.classified &= extra is not None
+        for row in daily.values():
+            row.output.add(row.completions[i])

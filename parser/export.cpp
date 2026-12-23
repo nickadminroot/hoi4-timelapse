@@ -95,6 +95,7 @@ struct Writer {
   DB db;
   AirTimeline air;
   const Map &m;
+  map<string, int> aliases;
   map<int, std::pair<int, Model>> models;
   map<int, std::pair<int, Template>> designs;
   int model_seq = 0, template_seq = 0, last_run = 0;
@@ -481,7 +482,17 @@ struct Writer {
            f.version, f.save_version, f.checksum, f.date, game_date(f.date),
            last_run == f.run ? std::optional(f.delta_hours) : std::nullopt,
            f.run);
-    for (const auto &[tag, count] : f.player_seats)
+    // Match hoi4-roster, including people initially sitting in observer slots.
+    // The per-recording number is the only identifier written to the database.
+    map<string, int> seats;
+    for (const auto &[tag, user] : f.lobby) {
+      int alias = aliases.try_emplace(user, aliases.size() + 1).first->second;
+      if (tag != "---" && !tag.empty()) {
+        db.row("player_assignments", n, tag, alias);
+        ++seats[tag];
+      }
+    }
+    for (const auto &[tag, count] : seats)
       db.row("player_seats", n, tag, count);
     air.write(db, n, f.run, f.date, f.air_history);
     statistics(n, f);

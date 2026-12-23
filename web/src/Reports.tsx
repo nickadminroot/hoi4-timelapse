@@ -9,6 +9,7 @@ import {
   Crosshair,
   Factory,
   Flag as FlagIcon,
+  GitFork,
   HeartCrack,
   Plane,
   Swords,
@@ -26,15 +27,21 @@ import { Stock, Bureau } from './Bureau'
 import { Attrition, Battles } from './Attrition'
 import { Economy } from './Economy'
 import { Sky } from './Sky'
+import { Evolution } from './Evolution'
+import { useEvolution, type EvolutionState, type History } from './designTimeline'
 import './reports.css'
 
-const tabs: Record<Tab, [string, typeof Warehouse, ComponentType<ReportProps>]> = {
+const tabs: Record<
+  Tab,
+  [string, typeof Warehouse, ComponentType<ReportProps & { evolution: EvolutionState }>]
+> = {
   overview: [
     msg.mapLayersOverview,
     ChartNoAxesCombined,
     ({ code }) => <Dashboard place="report" codes={[code]} />,
   ],
   units: [msg.unitRoster, Users, Companies],
+  evolution: [msg.evolution, GitFork, Evolution],
   sky: [msg.airForce, Plane, Sky],
   economy: [msg.bureauEconomy, Factory, Economy],
   stock: [msg.stockpiles, Warehouse, Stock],
@@ -85,18 +92,35 @@ function Since({ p }: { p: Player }) {
     </div>
   )
 }
-function Countries({ p, code, pick }: { p: Player; code: string; pick: (k: string) => void }) {
+function Countries({
+  p,
+  code,
+  pick,
+  history,
+}: {
+  p: Player
+  code: string
+  pick: (k: string) => void
+  history?: History
+}) {
   const [q, set] = useState('')
-  const rows = actors(p.repo, p.m, true).filter((k) => matches(p.repo.name(k, p.s) + ' ' + k, q))
+  const players = Object.keys(history?.players.periods ?? {})
+  const all = history
+    ? [...new Set([...players, ...Object.values(history.versions).map((d) => d.tag)])].sort((a, b) =>
+        p.repo.name(a, p.s).localeCompare(p.repo.name(b, p.s)),
+      )
+    : actors(p.repo, p.m, true)
+  const rows = all.filter((k) => matches(p.repo.name(k, p.s) + ' ' + k, q))
   const members = faction(code) ? rows.filter((k) => p.s.data.nations[k]?.[0] === code) : []
   return (
     <aside className="r-countries">
-      <Field q={q} set={set} hint={msg.countryOrFaction} />
+      <Field q={q} set={set} hint={history ? msg.country : msg.countryOrFaction} />
       <div className="r-list">
         {[
+          [msg.lobbyCountries, rows.filter((k) => players.includes(k))],
           [msg.factions, rows.filter(faction)],
           [msg.inFaction, members],
-          [msg.countries, rows.filter((k) => !faction(k) && !members.includes(k))],
+          [msg.countries, rows.filter((k) => !faction(k) && !members.includes(k) && !players.includes(k))],
         ].map(
           ([name, list]) =>
             !!list.length && (
@@ -129,9 +153,13 @@ export function Reports() {
   const codes = p.codes(),
     code = area ? '' : codes.includes(p.side) ? p.side : codes[0] || ''
   const valid = (k: Tab) =>
-    k === 'units' || (!local && (k !== 'bureau' || !faction(code))) || (area && k === 'battles')
+    k === 'units' ||
+    k === 'evolution' ||
+    (!local && (k !== 'bureau' || !faction(code))) ||
+    (area && k === 'battles')
   const tab = valid(p.tab) ? p.tab : 'units',
     Body = tabs[tab][2]
+  const evolution = useEvolution(p, tab === 'evolution')
   const scroll = useRef<HTMLDivElement>(null)
   useEffect(() => {
     scroll.current?.scrollTo(0, 0)
@@ -162,7 +190,7 @@ export function Reports() {
   }
   return (
     <div className="reports">
-      <Countries p={p} code={local ? '' : code} pick={pick} />
+      <Countries p={p} code={local ? '' : code} pick={pick} history={evolution.data} />
       <div className="r-main">
         <div className="r-top">
           <div className="row between r-heading">
@@ -186,7 +214,7 @@ export function Reports() {
               </div>
             </div>
             <div className="row r-tools">
-              <SelectActor label={msg.changeCountry} onSelect={pick} />
+              {tab !== 'evolution' && <SelectActor label={msg.changeCountry} onSelect={pick} />}
               {!area && (
                 <Button tip={msg.showChart} icon={ChartNoAxesCombined} onClick={() => p.plot('soldiers')} />
               )}
@@ -233,7 +261,14 @@ export function Reports() {
                   key={k}
                   aria-pressed={k === tab}
                   onClick={() => {
+                    if (k === 'evolution' && (local || !code || faction(code))) {
+                      const tag =
+                        codes.find((t) => t && !faction(t)) || actors(r, p.m, true).find((t) => !faction(t))
+                      if (tag) p.report(k, tag, { kind: 'country', code: tag })
+                      return
+                    }
                     p.tab = k
+                    p.persist()
                     p.emit()
                   }}
                 >
@@ -246,25 +281,27 @@ export function Reports() {
         </div>
         <div className="r-body" ref={scroll}>
           <div className="r-context">
-            <div className="row between r-stamp">
-              {['economy', 'losses', 'sky'].includes(tab) ? (
-                <Since p={p} />
-              ) : (
-                <span>
-                  {dateLabel(p.date)} · {p.date.slice(11)}
+            {tab !== 'evolution' && (
+              <div className="row between r-stamp">
+                {['economy', 'losses', 'sky'].includes(tab) ? (
+                  <Since p={p} />
+                ) : (
+                  <span>
+                    {dateLabel(p.date)} · {p.date.slice(11)}
+                  </span>
+                )}
+                <span className="mono">
+                  {msg.reportsSave}
+                  {p.i + 1}
                 </span>
-              )}
-              <span className="mono">
-                {msg.reportsSave}
-                {p.i + 1}
-              </span>
-            </div>
+              </div>
+            )}
             {front && !p.front ? (
               <First track={sel.track} p={p} />
-            ) : !local && !r.series.values[code]?.[p.i] ? (
+            ) : tab !== 'evolution' && !local && !r.series.values[code]?.[p.i] ? (
               <p className="muted">{msg.noDataForTheSelectedSide}</p>
             ) : (
-              <Body {...props} />
+              <Body {...props} evolution={evolution} />
             )}
           </div>
         </div>

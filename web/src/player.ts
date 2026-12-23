@@ -28,7 +28,8 @@ import type { Occurrence } from './data'
 
 export type Page = 'map' | 'analysis' | 'events' | 'reports'
 export type Popup = '' | 'search' | 'settings' | 'camps' | 'library' | 'calendar' | 'bookmark' | 'help'
-export type Tab = 'overview' | 'units' | 'stock' | 'economy' | 'bureau' | 'losses' | 'battles' | 'sky'
+export type Tab =
+  'overview' | 'units' | 'stock' | 'economy' | 'bureau' | 'losses' | 'battles' | 'sky' | 'evolution'
 export type Board = 'detail' | 'fronts' | 'actors' | 'garrisons'
 export type Target = { cam: Camera } | Selection | { kind: 'home' | 'world' | 'in' | 'out' | 'route' }
 export type Subject = Extract<Selection, { kind: 'front' | 'garrison' }> | { kind: 'world'; codes: string[] }
@@ -185,6 +186,7 @@ export class Player {
   page: Page = 'map'
   modal: Popup = ''
   tab: Tab = 'units'
+  design = ''
   side = ''
   since = 1
   note = ''
@@ -226,6 +228,11 @@ export class Player {
         this.story = 'e' + n
         this.sel = { kind: 'province', id: site(this.episode, this.i + 1) }
       }
+    }
+    if (q.get('report') === 'evolution' && this.sel.kind === 'country' && !this.episode) {
+      this.tab = 'evolution'
+      this.page = 'reports'
+      this.design = q.get('design') ?? ''
     }
     const chart = initialChart(repo)
     this.compare = chart.codes
@@ -369,6 +376,8 @@ export class Player {
           ? episodeKey(this.episode)
           : '',
       sel: selectionKey(this.sel),
+      report: this.page === 'reports' && this.tab === 'evolution' ? this.tab : '',
+      design: this.page === 'reports' && this.tab === 'evolution' ? this.design : '',
       lens: this.options.lens === 'fronts' ? '' : this.options.lens,
       filter: this.options.filter,
       counter: this.options.counter === DEFAULT_OPTIONS.counter ? '' : this.options.counter,

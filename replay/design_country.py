@@ -168,7 +168,7 @@ def _list(text, name, depth):
 
 def _roles(text, appointments):
     """Use the character's actual role at this date, including promoted officers."""
-    for person in re.split(r"^character = \{\n", text, flags=re.MULTILINE)[1:]:
+    for person in ("\n" + text).split("\ncharacter = {\n")[1:]:
         ids = _blocks(person, "id", 1)
         if not ids:
             continue
@@ -296,7 +296,7 @@ class Effects:
             result.stdout.decode("utf-8", "replace") if result.returncode == 0 else ""
         )
 
-    def at(self, frame: int, tag: str, raw: bytes) -> list[dict]:
+    def at(self, frame: int, tag: str, raw: bytes, *, parts=None) -> list[dict]:
         if not re.fullmatch(r"[A-Za-z0-9_]{3}", tag):
             return []
         args = (frame, tag)
@@ -362,15 +362,22 @@ class Effects:
 
         if not raw or not self.tokens or not _INSPECTOR.is_file():
             return list(effects.values())
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "snapshot.hoi4"
-            path.write_bytes(raw)
-            country = self._inspect(path, "countries/" + tag)
-            if appointments and country:
-                for source, traits in _roles(
-                    self._inspect(path, "character_manager/*/character"), appointments
-                ):
-                    emit(source, traits=traits)
+        if parts is None:
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "snapshot.hoi4"
+                path.write_bytes(raw)
+                country = self._inspect(path, "countries/" + tag)
+                characters = (
+                    self._inspect(path, "character_manager/*/character")
+                    if appointments and country
+                    else ""
+                )
+        else:
+            country = parts.get("countries/" + tag, "")
+            characters = parts.get("character_manager/*/character", "")
+        if appointments and country:
+            for source, traits in _roles(characters, appointments):
+                emit(source, traits=traits)
 
         for source, equipment in _named_bonuses(country):
             emit(source, equipment=equipment)

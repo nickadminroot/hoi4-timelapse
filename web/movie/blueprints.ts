@@ -2,7 +2,7 @@
 // alongside the drawing, not the outline, specifies the actual saved design.
 import { clamp } from '../src/data'
 import { enter, mix } from './pageArt'
-import type { DesignSeries, DesignStage } from './designData'
+import type { DesignSeries, DesignStage } from '../src/designData'
 
 type Pen = {
   fill: (path: string, shade?: number) => void
