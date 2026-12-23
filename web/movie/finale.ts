@@ -14,6 +14,8 @@ import {
   fronts,
   groups,
   outputYears,
+  producerBands,
+  type Band,
   rank,
   register,
   subtypes,
@@ -71,7 +73,12 @@ const pigments = [
   '#65754e',
   '#b69876',
 ]
-type Item = Slice & { color: string; name: string; image?: HTMLImageElement }
+type Item = Slice & {
+  color: string
+  name: string
+  image?: HTMLImageElement
+  producers?: Band[]
+}
 type Spread = {
   title: string
   rows: Item[]
@@ -132,7 +139,7 @@ const shapes: Dict<string> = {
   air: 'M49 1 Q52 -2 55 8 L56 19 L93 32 L93 36 L55 32 L53 49 L64 54 L64 57 L50 55 L36 57 L36 54 L47 49 L45 32 L7 36 L7 32 L44 19 L45 8 Q46 3 49 1Z',
   tanks:
     'M6 33 L11 26 L25 26 L30 16 L39 16 L39 12 L50 12 L51 16 L57 16 L62 21 L94 21 L94 24 L62 25 L62 28 L70 28 L81 35 L81 38 L5 38Z M10 40 H78 L72 50 L65 52 H20 L13 49Z',
-  guns: 'M8 48 L36 35 L39 22 L48 22 L83 4 L89 11 L53 31 L53 36 L37 42 L13 55Z M65 33 A15 15 0 1 1 35 42 A15 15 0 0 1 65 33Z M57 37 A7 7 0 1 0 43 37 A7 7 0 1 0 57 37Z',
+  guns: 'M5 50L33 35L35 23L43 18L48 21L83 3L88 10L62 24Q57 20 49 21Q34 22 32 42L9 56Z M66 40A15 15 0 1 1 36 40A15 15 0 1 1 66 40Z M58 40A7 7 0 1 0 44 40A7 7 0 1 0 58 40Z',
   support: 'M16 16H37V6H63V16H84V28H16Z M43 12V16H57V12Z M16 32H30V53H16Z M35 32H65V53H35Z M70 32H84V53H70Z',
   transport:
     'M5 9H57V38H5Z M61 16H78L92 33V46H84A10 10 0 0 0 64 46H37A10 10 0 0 0 17 46H5V41H61Z M67 22V32H84L76 22Z M35 47A8 8 0 1 1 19 47A8 8 0 1 1 35 47Z M82 47A8 8 0 1 1 66 47A8 8 0 1 1 82 47Z',
@@ -141,12 +148,54 @@ const shapes: Dict<string> = {
   cas: 'M45 6Q50 0 55 6L57 19L71 17L73 10H78L79 16L92 14L93 22L78 27L76 35H72L71 28L55 31L54 46L69 49V55L50 54L31 55V49L46 46L45 31L29 28L28 35H24L22 27L7 22L8 14L21 16L22 10H27L29 17L43 19Z',
   bomber:
     'M43 17L46 5Q50 -1 54 5L57 17L62 17L64 9H70L71 18L78 19L80 12H85L87 20L98 23V29L86 29L84 36H80L78 29H70L68 36H64L62 29H56L54 47L72 48V55H54L50 59L46 55H28V48L46 47L44 29H38L36 36H32L30 29H22L20 36H16L14 29L2 29V23L13 20L15 12H20L22 19L29 18L30 9H36L38 17Z',
+  anti_air: 'M12 49H30L40 34H48L61 11L66 14L55 34H59L76 4L81 7L63 39L79 49H90V55H12Z M36 18H45V31H36Z',
+  anti_tank:
+    'M4 50L35 32V13H46V21L96 15V20L46 27V34H56L63 39L34 40L7 56Z M64 42A13 13 0 1 1 38 42A13 13 0 0 1 64 42M57 42A6 6 0 1 0 45 42A6 6 0 1 0 57 42',
+  train:
+    'M4 7H39V12H35V22H49V17H58V22H70L66 8H83L79 22H85V38H90L97 49H85L80 38H6V13H4Z M13 14V25H26V14Z M31 47a9 9 0 1 1-18 0a9 9 0 1 1 18 0M56 47a9 9 0 1 1-18 0a9 9 0 1 1 18 0M80 47a9 9 0 1 1-18 0a9 9 0 1 1 18 0',
+  mechanized:
+    'M4 13H55L61 21H78L93 34V44H86A11 11 0 0 0 64 44H59V35H6Z M64 25V33H84L76 25Z M10 38H55V47L48 53H17L10 47Z M83 46a8 8 0 1 1-16 0a8 8 0 1 1 16 0',
+  armored:
+    'M5 36L13 24H31L36 14H53L58 19H78V22H58V25H68L91 33V42H5Z M30 48a8 8 0 1 1-16 0a8 8 0 1 1 16 0M54 48a8 8 0 1 1-16 0a8 8 0 1 1 16 0M81 48a8 8 0 1 1-16 0a8 8 0 1 1 16 0',
+  helicopter:
+    'M28 5H94V8H63V15H73L91 30Q96 41 83 43H51L40 33L9 27L3 13H10L15 21L43 24L50 15H59V8H28Z M70 20V31H85L74 20Z M51 45H56V50H77V45H82V50H89L93 47L95 50L90 54H43V50H51Z',
+  light: 'M13 32L21 26H31V16H49L56 21H84V24H56V28H64L75 36H13Z M14 39H75L66 50H23Z',
+  heavy:
+    'M3 29H18L24 12H30V8H44V12H56L63 17H95V23H63V29H74L84 36H3Z M4 39H83L72 53H14Z M15 43L19 48H67L71 43Z',
+  flame:
+    'M6 28H23L29 15H52L58 20H72V25H57V28H65L74 36H6Z M9 39H73L64 50H18Z M74 23Q78 9 97 7L90 15L100 17Q98 36 74 23Z',
+  destroyer: 'M4 35L13 23H29L36 11H55L64 22L99 20V24L65 27L80 35Z M6 39H79L69 51H15Z',
+  spg: 'M6 16H43L52 30H72L80 36H6Z M9 39H80L69 51H17Z M47 18L85 2L89 8L51 24Z',
+  aa: 'M7 29H24V19H48L56 29H68L78 37H7Z M10 40H78L69 51H19Z M49 18L72 2L75 6L52 22Z M55 23L83 6L86 10L58 27Z',
+  heavy_fighter:
+    'M46 6Q50 0 54 6L57 18L66 21L67 10H73L75 24L95 31V37L73 32L72 39H67L66 31L55 29L54 47L69 52V56L50 54L31 56V52L46 47L45 29L34 31L33 39H28L27 32L5 37V31L25 24L27 10H33L34 21L43 18Z',
+  tac_bomber:
+    'M45 7Q50 -2 55 7L57 19L68 17L69 10H75L77 17L97 17V26L76 29L74 37H69L68 30L56 32L54 46L69 48V55H31V48L46 46L44 32L32 30L31 37H26L24 29L3 26V17L23 17L25 10H31L32 17L43 19Z',
+  nav_bomber:
+    'M44 10L46 4H54L56 10V18L88 20L95 25L88 30H56L54 47L68 51V56L50 54L32 56V51L46 47L44 30H12L5 25L12 20L44 18Z M25 32H32V43L28 48L25 43Z M68 32H75V43L72 48L68 43Z',
+  transport_plane:
+    'M43 9Q50 -5 57 9L58 20H68V13H76V20H94V30H76V36H68V30H58L54 46H70V54H30V46H46L42 30H32V36H24V30H6V20H24V13H32V20H42Z',
   other: 'M18 23H32V37H18Z M43 23H57V37H43Z M68 23H82V37H68Z',
 }
-const aliases: Dict<string> = { infantry: 'general', armor: 'tanks', misc_air: 'other' }
+const aliases: Dict<string> = {
+  infantry: 'general',
+  artillery: 'guns',
+  motorized: 'transport',
+  armor: 'tanks',
+  medium: 'tanks',
+  super_heavy: 'heavy',
+  modern: 'tanks',
+  amphibious: 'light',
+  strat_bomber: 'bomber',
+  small: 'fighter',
+  medium_air: 'tac_bomber',
+  large: 'bomber',
+  misc_air: 'other',
+  rest: 'other',
+}
 function icon(key: string) {
   const id = aliases[key] ?? key
-  return (symbol[id] ??= new Path2D(shapes[id]))
+  return (symbol[id] ??= new Path2D(shapes[id] ?? shapes.other))
 }
 function background() {
   const canvas = document.createElement('canvas')
@@ -259,8 +308,9 @@ export class Finale {
     const weight = (item: Item) => 3.25 + 0.42 * subtypes(item).length
     const duration = equipment.reduce((s, item) => s + weight(item), 0)
     for (const group of equipment) {
-      const rows = subtypes(group).map((row, i) => ({
+      const rows = subtypes(group, data.producers[group.key]).map((row, i) => ({
         ...row,
+        producers: producerBands(row.parts, group.value),
         color: subtypeColor(group.color, i),
         name: equipmentName[row.key] ?? msg.other,
       }))
@@ -416,7 +466,6 @@ export class Finale {
           i % 10 === 0 ? 2 : 1,
         )
       }
-      this.segment(0, tau, 170, 171.3, hair, 0)
     })
   }
   private flagMark(image: HTMLImageElement, x: number, y: number, width: number) {
@@ -450,6 +499,46 @@ export class Finale {
       from = to
     }
   }
+  private producers(row: Item, bands: Band[], start: number, end: number, open: number) {
+    const inner = 322 - 63 * open,
+      r = (inner + 322) / 2
+    let a = start
+    for (const [i, { key, amount }] of bands.entries()) {
+      const b = a + ((end - start) * amount) / row.value,
+        angle = (a + b) / 2,
+        color = mix(row.color, '#fcfcf4', key === 'rest' ? 0.73 : i % 2 ? 0.44 : 0.19)
+      this.segment(a, b, inner, 322, color, 1.6)
+      if (key !== 'rest') {
+        // Account for the projection of an upright flag on the arc. Near
+        // the sides there is more space along the tangent than at the top.
+        const projection = Math.abs(Math.sin(angle)) + 0.634 * Math.abs(Math.cos(angle)),
+          size = Math.min(48, ((b - a) * r - 3) / projection),
+          x = cx + r * Math.cos(angle),
+          y = cy + r * Math.sin(angle),
+          flag = this.flag(key, this.focus!)
+        this.layer(enter(open, 0.78, 0.22), 0, 0, () => {
+          if (flag) this.flagMark(flag, x - size / 2, y, size)
+          else this.label(key, x, y, 21, 750, 'center', contrast(color), size)
+        })
+      }
+      a = b
+    }
+  }
+  private marker(row: Item, equipment: boolean, ratio: number, radius: number, angle: number, alpha: number) {
+    if (ratio < (equipment ? 0.026 : 0.032) || !alpha) return
+    const x = cx + radius * Math.cos(angle),
+      y = cy + radius * Math.sin(angle),
+      color = contrast(row.color),
+      shareVisible = ratio >= (row.image || equipment ? 0.08 : 0.06),
+      markY = y - (shareVisible ? 17 : 0),
+      width = Math.min(equipment ? 58 : 50, ratio * radius * 4.3)
+    this.layer(alpha, 0, 0, () => {
+      if (row.image) this.flagMark(row.image, x - width / 2, markY, width)
+      else if (equipment) this.glyph(row.key, x, markY, width, color)
+      if (shareVisible)
+        this.label(share(ratio), x, y + (row.image || equipment ? 19 : 0), 27, 760, 'center', color, 80)
+    })
+  }
   private wheel(page: Spread, t: number, detail: number, year: number, zoom: number, exit: number) {
     const { rows, group, kind } = page,
       sum = total(rows),
@@ -457,8 +546,10 @@ export class Finale {
       expand = annual || kind === 'groups',
       p = annual ? 1 : enter(t, 0, 1.52),
       settle = annual ? 1 : ease(t / 1.48)
-    const outer = 316 - 39 * (group ? 1 - zoom : detail),
-      inner = 182
+    const open = group ? detail : 0,
+      outer = group ? 277 + 39 * zoom - 62 * open : 316 - 39 * detail,
+      inner = 182 - 24 * open
+    this.segment(0, tau, inner - 11, inner - 9.7, hair, 0)
     this.segment(-Math.PI / 2, Math.PI * 1.5, inner, outer, '#344c5d0b', 0)
     let start = -Math.PI / 2
     const parent = this.pages.find((x) => x.spread.kind === 'groups')!.spread.rows
@@ -484,6 +575,7 @@ export class Finale {
         angle = (start + end) / 2
       const color = group ? mix(group.color, row.color, zoom) : row.color
       this.segment(start, end, inner, outer, color, group ? zoom * 2.5 : 2.5)
+      if (open > 0 && row.producers) this.producers(row, row.producers, start, end, open)
       if (expand && detail > 0) this.outer(page, row, start, end, detail, year)
       if ((kind === 'inflicted' || kind === 'lost') && detail > 0 && row.key !== 'rest') {
         const angle = ((end - start) * Math.max(...Object.values(row.parts))) / row.value
@@ -491,29 +583,30 @@ export class Finale {
         this.segment(start, start + angle * detail, outer + 5, outer + 5 + 37 * detail, color)
       }
       start = end
-      if (ratio < 0.032 || (!annual && !row.image && kind !== 'groups')) continue
-      const r = (inner + outer) / 2,
-        x = cx + r * Math.cos(angle),
-        y = cy + r * Math.sin(angle)
-      // The ranking already gives each percentage. Only the yearly bars
-      // replace that column, so the shares move onto the ring for this view.
-      const showShare = annual && ratio >= (row.image ? 0.09 : 0.055)
-      const visible = enter(ratio * extent, 0.024, 0.008) * settle * exit
-      this.layer(visible, 0, 0, () => {
-        if (row.image) {
-          const width = Math.min(58 - 12 * detail, ratio * 1080)
-          this.flagMark(row.image, x - width / 2, y - (showShare ? 18 * detail : 0), width)
-        }
-        if (kind === 'groups') this.glyph(row.key, x, y, Math.min(66, ratio * extent * 1180), contrast(color))
-        if (showShare)
-          this.layer(detail, 0, 0, () =>
-            this.label(share(ratio), x, y + (row.image ? 18 : 0), 27, 760, 'center', contrast(color), 88),
-          )
-      })
+      const visible = group ? enter(zoom, 0.62, 0.38) : enter(extent, 0.64, 0.36)
+      this.marker(
+        row,
+        kind === 'groups' || kind === 'detail',
+        ratio,
+        (inner + outer) / 2,
+        angle,
+        visible * exit,
+      )
     }
     const final = group ? ease(t / 1.35) : settle
     this.layer(enter(t, 0, 0.65) * exit, 0, 7 * (1 - final), () => {
-      this.label(sum ? fixed(sum * final) : '—', cx, cy - 16, 60, 800, 'center', ink, 302, face, -1.1)
+      this.label(
+        sum ? fixed(sum * final) : '—',
+        cx,
+        cy - 16,
+        60,
+        800,
+        'center',
+        ink,
+        302 - 40 * open,
+        face,
+        -1.1,
+      )
       this.label(page.unit, cx, cy + 41, 28, 700, 'center', muted, 230, face, 1)
     })
   }
@@ -562,7 +655,7 @@ export class Finale {
       xVal = 1643,
       rowH = Math.min(161, 646 / n),
       y0 = cy - (n - 1) * 0.5 * rowH
-    const barStart = countries ? 1227 : 1302,
+    const barStart = countries ? 1227 : kind === 'detail' ? 1320 : 1302,
       width = 1459 - barStart
     if (!n) {
       this.label(text.noData, list, cy, 33)
@@ -582,8 +675,8 @@ export class Finale {
       this.layer(p, (1 - p) * 26, 0, () => {
         this.bar(list, y - 17, 7, 34, row.color)
         if (row.image) this.flagMark(row.image, list + 25, y, 52)
-        if (isMain) this.glyph(row.key, list + 58, y, 71, row.color)
-        const nameStart = list + (isMain ? 110 : row.image ? 94 : 22)
+        if (isMain || kind === 'detail') this.glyph(row.key, list + 58, y, isMain ? 71 : 57, row.color)
+        const nameStart = list + (isMain ? 110 : row.image || kind === 'detail' ? 94 : 22)
         this.label(
           row.name,
           nameStart,
@@ -642,14 +735,15 @@ export class Finale {
       this.title(spread.title, show)
       // Keep the chart on screen across connected pages. Country sectors
       // stay locked when their outer band opens to reveal the annual mix.
-      const split = years
-        ? enter(elapsed, 0, 0.93)
-        : spread.kind === 'groups'
-          ? enter(elapsed, 1.1, 0.9)
-          : phase
-      const selected = ((elapsed - 0.45) / 3.3) * this.stats.years.length
       const drill = next?.spread.kind === 'detail'
-      const zoom = enter(elapsed, 0, 1.13) * (drill ? enter(remaining, 0, 0.87) : 1)
+      // Wait until the subtype occupies the wheel before opening the national
+      // band. Collapse in reverse order only when returning to the overview.
+      const zoom = enter(elapsed, 0, 1) * (drill ? enter(remaining, 0, 0.75) : 1)
+      let split = phase
+      if (years) split = enter(elapsed, 0, 0.93)
+      if (spread.kind === 'groups') split = enter(elapsed, 1.1, 0.9)
+      if (spread.group) split = enter(elapsed, 1, 0.66) * (drill ? enter(remaining, 0.75, 0.58) : 1)
+      const selected = ((elapsed - 0.45) / 3.3) * this.stats.years.length
       const keep = spread.kind === 'countries' || drill
       const opening = years || spread.group ? 1 : entry
       this.layer((keep ? 1 : exit) * opening, 0, 0, () => {

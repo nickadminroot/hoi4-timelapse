@@ -6,6 +6,7 @@ import {
   comparison,
   fronts,
   outputYears,
+  producerBands,
   rank,
   register,
   subtypes,
@@ -260,6 +261,22 @@ test('the detail view disambiguates medium airframes and self-propelled guns', (
   expect(subtypes(groups[0]).map((r) => r.key)).toEqual(['medium', 'spg'])
   expect(subtypes(groups[1]).map((r) => r.key)).toEqual(['fighter', 'medium_air'])
   for (const group of groups) expect(total(subtypes(group))).toBeCloseTo(group.value, 8)
+})
+
+test('producer arcs stay within their subtype, including grouped countries and grouped equipment', () => {
+  const [group] = rank({ air: { medium: 100, fighter: 900 } })
+  const rows = subtypes(group, { medium: { EE: 100 }, fighter: { AA: 140, BB: 740, CC: 12, DD: 8 } })
+  expect(rows[1]).toEqual({ key: 'medium_air', value: 100, parts: { EE: 100 } })
+  expect(producerBands(rows[0].parts, group.value)).toEqual([
+    { key: 'BB', amount: 740 },
+    { key: 'AA', amount: 140 },
+    { key: 'rest', amount: 20 },
+  ])
+  const gear = Object.fromEntries(Array.from({ length: 11 }, (_, i) => ['variant' + i, { AA: i, BB: 2 }]))
+  const [general] = rank({ general: Object.fromEntries(Object.keys(gear).map((k, i) => [k, i + 2])) })
+  const types = subtypes(general, gear)
+  expect(types.at(-1)).toEqual({ key: 'rest', value: 9, parts: { AA: 3, BB: 6 } })
+  expect(total(types)).toEqual(general.value)
 })
 
 test('front comparisons include closed tracks, subtract prior losses and mark estimates per side', () => {

@@ -54,6 +54,22 @@ class Finale(unittest.TestCase):
         )
         self.assertEqual([d["flags"]["C"][0] for d in (a, b)], ["first", "last"])
 
+    def test_equipment_producers_keep_the_camp_at_time_of_production(self):
+        self.db.executescript("""
+            INSERT INTO output_rates VALUES
+                (1,'A','M','aircraft','small_plane_airframe',4),
+                (2,'C','M','aircraft','small_plane_airframe',6),
+                (3,'B','M','aircraft','small_plane_airframe',1);
+        """)
+        sides = breakdown(self.db, self.plan, 1, 4)["sides"]
+        self.assertEqual(sides[A]["producers"]["air"]["fighter"], {"C": 8, "A": 4})
+        self.assertEqual(sides[B]["producers"]["air"]["fighter"], {"C": 6, "B": 1})
+        for side in sides.values():
+            for group, types in side["equipment"].items():
+                for name, amount in types.items():
+                    producers = side["producers"][group][name]
+                    self.assertAlmostEqual(sum(producers.values()), amount)
+
     def test_directed_war_peaks_survive_corrections_and_midwar_cut(self):
         self.db.execute(
             "INSERT INTO wars VALUES(4,'C','A',?,9,4)", (self.midnight + 40,)

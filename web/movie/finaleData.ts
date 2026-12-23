@@ -14,6 +14,7 @@ export type Totals = {
   sides: Record<
     Side,
     Report & {
+      producers: Dict<Matrix>
       production: Matrix
       casualties: Matrix
       aircraft: Matrix | null
@@ -97,7 +98,7 @@ export function register(data: Report) {
     lost: sum(data.lost[id]),
   })).sort((a, b) => b.output - a.output || b.inflicted - a.inflicted || b.lost - a.lost)
 }
-export function subtypes(group: Slice) {
+export function subtypes(group: Slice, producers?: Matrix) {
   const types: Matrix = {}
   for (const [key, n] of Object.entries(group.parts)) {
     const name =
@@ -106,9 +107,22 @@ export function subtypes(group: Slice) {
         : group.key === 'tanks' && key === 'artillery'
           ? 'spg'
           : key
-    types[name] = { value: n }
+    types[name] = producers?.[key] ?? { value: n }
   }
   return rank(types)
+}
+// A flag needs about 26 px of arc on the outer ring. Pool smaller
+// contributions within each subtype, preserving its full angle and total.
+export function producerBands(parts: Dict<number>, total: number): Band[] {
+  const bands: Band[] = []
+  let rest = 0
+  for (const [key, amount] of Object.entries(parts)) {
+    if (amount >= total * 0.014) bands.push({ key, amount })
+    else rest += amount
+  }
+  bands.sort((a, b) => b.amount - a.amount)
+  if (rest > 0) bands.push({ key: 'rest', amount: rest })
+  return bands
 }
 export type Pair = { name: string; values: (number | null)[]; estimated?: boolean[] }
 export function fronts(repo: Replay, scene: Scene, selected: [number, string][]): Pair[] {

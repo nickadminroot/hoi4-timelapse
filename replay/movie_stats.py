@@ -127,6 +127,7 @@ def breakdown(db, plan, first, last):
         key: {
             "output": defaultdict(Counter),
             "equipment": defaultdict(Counter),
+            "producers": defaultdict(lambda: defaultdict(Counter)),
             "inflicted": defaultdict(Counter),
             "lost": defaultdict(Counter),
             "production": defaultdict(Counter),
@@ -173,6 +174,7 @@ def breakdown(db, plan, first, last):
                 value = days * rate
                 result[side]["output"][tag][year] += value
                 result[side]["equipment"][main][sub] += value
+                result[side]["producers"][main][sub][tag] += value
                 result[side]["production"][main][year] += value
 
     # Match Timeline::step's directed war counter. Never attribute the

@@ -23,19 +23,30 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     const frames = await page.evaluate(() => {
       const canvas = document.querySelector('canvas')!,
         c = canvas.getContext('2d')!
-      const empty = { flags: {}, inflicted: {}, lost: {}, aircraft: {}, casualties: {}, airGaps: [] }
+      const flagA = document.createElement('canvas'),
+        flagB = document.createElement('canvas')
+      const flags = new Map([
+        ['AA', flagA],
+        ['BB', flagB],
+      ])
       const side = {
-        ...empty,
-        output: { AA: { 1940: 357 } },
-        equipment: { air: { fighter: 357 } },
+        flags: {},
+        inflicted: { AA: { BB: 100 } },
+        lost: { AA: { BB: 50 } },
+        aircraft: {},
+        casualties: {},
+        airGaps: [],
+        output: { AA: { 1940: 257 }, BB: { 1940: 100 } },
+        equipment: { air: { fighter: 350, cas: 7 } },
+        producers: { air: { fighter: { AA: 250, BB: 100 }, cas: { AA: 7 } } },
         production: { air: { 1940: 357 } },
       }
       const { Finale } = (window as any).report
       const movie: Finale = new Finale(
         c,
         {
-          labels: { countries: { AA: 'Alba' } },
-          nationalFlag: () => null,
+          labels: { countries: { AA: 'Alba', BB: 'Bora' } },
+          nationalFlag: (code: string) => code,
           meta: { frames: [{ date: '1940-01-01 00:00' }, { date: '1941-01-01 00:00' }] },
         },
         {
@@ -43,7 +54,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
           finale: [{ side: 'F:A' }, { compare: 'production' }],
         },
         { years: [1940], ends: [2], partial: [], sides: { 'F:A': side, 'F:B': side } },
-        new Map(),
+        flags,
         canvas,
         (key: string) => (key === 'F:A' ? '#73734c' : '#6791da'),
       )
@@ -51,16 +62,34 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       c.fillText = (label, x, y) => {
         strings.push({ label, x, y })
       }
+      const marks: string[] = []
+      let paths = 0
+      const fill = c.fill.bind(c)
+      c.fill = ((path?: Path2D) => {
+        if (path instanceof Path2D) {
+          paths++
+          fill(path, 'evenodd')
+        } else fill()
+      }) as typeof c.fill
+      c.drawImage = (image: CanvasImageSource) => {
+        if (image === flagA || image === flagB) marks.push(image === flagA ? 'AA' : 'BB')
+      }
       function frame(chapter: number, t: number) {
+        marks.length = paths = 0
         movie.chapter(chapter)
         movie.draw(t)
         return strings.splice(0)
       }
       const pages = [4, 13, 18, 29, 44, 53, 60].map((t) => frame(0, t / 63))
+      frame(0, 20.9 / 63)
+      const opening = [...marks]
+      frame(0, 29 / 63)
+      const producers = [...marks]
+      const icons = paths
       const chart = frame(1, 0.8)
       // Inspect an unobscured point in the same equipment band on each side.
       const colors = [845, 1075].map((x) => Array.from(c.getImageData(x, 420, 1, 1).data))
-      return { pages, chart, colors }
+      return { pages, chart, colors, producers, opening, icons }
     })
     const { pages, chart, colors } = frames
     for (const page of [...pages, chart]) {
@@ -70,7 +99,16 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(
       details.filter(({ label }) => label.toLowerCase().includes(messages.aircraft.toLowerCase())),
     ).toHaveLength(1)
-    expect(details.filter(({ x, y }) => x < 800 && y > 230).map(({ label }) => label)).toEqual(['357', 'IC'])
+    expect(
+      details.filter(({ x, y }) => x === 467 && Math.abs(y - 603) < 100).map(({ label }) => label),
+    ).toEqual(['357', 'IC'])
+    for (const slide of pages.slice(0, 6)) {
+      expect(slide.some(({ x, label }) => x < 800 && label.endsWith('%'))).toBeTruthy()
+    }
+    expect(details.filter(({ x, label }) => x < 800 && label.endsWith('%'))).toHaveLength(1)
+    expect(frames.opening).toEqual([])
+    expect(frames.producers).toEqual(['AA', 'BB', 'AA'])
+    expect(frames.icons).toBe(3) // One large sector and both ranking rows.
     expect(pages[6].map((t) => t.label)).toContain('Alba')
     expect(chart.map((t) => t.label)).toContain('1940')
     expect(colors[0][2]).toBeLessThan(colors[0][1])
