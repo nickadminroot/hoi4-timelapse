@@ -34,7 +34,7 @@ const hash = (s: string) => {
 const ivory = 0xf2eece
 // Only borrow the country's colour. Its membership and the camp leader stay unchanged.
 export function campColorTag(repo: Replay, anchor: string, side: string) {
-  if (side !== 'F:A' && side !== 'F:B') return
+  if (anchor === 'multi' ? !/^F:M[1-9]\d*$/.test(side) : side !== 'F:A' && side !== 'F:B') return
   const tag = repo.c.campColors?.[anchor]?.[side]
   if (typeof tag === 'string' && repo.atlas.colors[tag] != null) return tag
 }
@@ -57,7 +57,9 @@ export function pigment(repo: Replay, code: string, s?: Snapshot) {
     if (nation?.[5] && palette[nation[5]] != null) return palette[nation[5]]
     if (nation?.[2] != null && nation[2] !== 0xb8b8b8) return nation[2]
   }
-  return repo.meta.factions[code]?.color ?? value(seriesColors[hash(code) % seriesColors.length])
+  // Match the leader's fallback hue in older recordings without a palette.
+  const fallback = tag && repo.plan?.groups && repo.meta.factions[code]?.leader ? tag : code
+  return repo.meta.factions[fallback]?.color ?? value(seriesColors[hash(fallback) % seriesColors.length])
 }
 // Lighten dark inks for thin strokes and text on navy. Never substitute
 // another hue to increase the distance from a neighbouring series.

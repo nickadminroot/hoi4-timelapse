@@ -655,11 +655,15 @@ export const en: typeof ru = {
   // CampSettings
   inGameFactions: 'In-game factions',
   twoCamps: 'Two camps',
+  multipleCamps: 'Multiple camps',
+  campCount: (value) => `Camps · ${value}`,
+  multipleCampsHint:
+    'The player determines the number of camps from wars and alliances throughout the campaign. Independent wars have their own camps. Only countries at war are coloured on the map. A side switch takes effect at the first save that confirms it.',
   campWarColors: 'Camp colours only for countries at war',
   campsHint:
     'The default is the largest military producer in the war with the most casualties. The player traces wars and alliances. Statistics include future members from the start or when their country emerges. Only countries at war receive a colour on the map, regardless of their opponent. A side switch takes effect at the first save that confirms it.',
   factionsHint:
-    'Membership changes as countries join and leave in-game factions. Two camps lets you compare future allies and opponents from the start of the campaign.',
+    'Membership changes as countries join and leave in-game factions. Both camp modes let you compare future allies and opponents from the start of the campaign.',
   anchorCountry: 'Anchor country',
   checkingWarsAndFactionsAcrossSaves: 'Checking wars and factions across saves…',
   thisRecordingHasNoWarsBetween: 'This recording has no wars between countries.',

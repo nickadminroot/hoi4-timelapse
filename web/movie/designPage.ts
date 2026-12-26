@@ -40,7 +40,7 @@ function duration(s: DesignSeries) {
   return 6 + 3 * s.stages.length
 }
 function countryName(a: PageArt, s: DesignSeries) {
-  return repoName(a.repo, s.tag, a.stats.sides[s.side ?? 'F:A'].flags[s.tag]?.[1])
+  return repoName(a.repo, s.tag, a.stats.sides[s.side ?? 'F:A']?.flags[s.tag]?.[1])
 }
 function title(a: PageArt, s: DesignSeries, print?: { first: number; last: number; color: string }) {
   const flag = a.flag(s.tag, s.side ?? 'F:A'),

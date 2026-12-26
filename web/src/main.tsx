@@ -99,7 +99,7 @@ function Top() {
           lit={!!p.repo.plan}
           onClick={() => p.popup('camps')}
         >
-          <span>{p.repo.plan ? msg.twoCamps : msg.factions}</span>
+          <span>{p.repo.plan?.groups ? msg.multipleCamps : p.repo.plan ? msg.twoCamps : msg.factions}</span>
         </Button>
         <Button tip={msg.playerSettings} icon={Settings2} onClick={() => p.popup('settings')} />
       </div>

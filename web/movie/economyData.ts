@@ -46,7 +46,7 @@ export type EconomyData = {
   resources: Record<string, { ru: string; en: string; energy: boolean }>
   flows?: Record<string, { ru: string; en: string }>
   balances?: Record<string, { ru: string; en: string }>
-  sides: Record<'F:A' | 'F:B', EconomySide>
+  sides: Record<import('./finaleData').Side, EconomySide>
 }
 
 export type IndustryKind = 'civ' | 'mil' | 'dock'

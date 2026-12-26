@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .camps import camps
 from .core import ROOT, packed, snapshot
 from .image_war import choose_anchor
 
@@ -31,6 +32,13 @@ def _branches(campaign):
             )
         branches = []
         for first, last in spans:
+            if preferred == "multi":
+                if db.execute(
+                    "SELECT 1 FROM wars WHERE frame BETWEEN ? AND ? LIMIT 1",
+                    (first, last),
+                ).fetchone():
+                    branches.append((first, last, preferred))
+                continue
             if (
                 preferred
                 and db.execute(
@@ -46,6 +54,35 @@ def _branches(campaign):
         if not branches:
             raise ValueError("В записи нет войн для сравнения лагерей")
         return branches
+
+
+def multi_finale(database, first, last, chapters):
+    """Keep the replay's stable group order and codes across rollbacks."""
+    if not chapters:
+        chapters = json.loads((WEB / "movie/report.json").read_bytes())["finale"]
+    plan = camps(database, "multi")
+    active = {
+        side
+        for tag in plan["actors"]
+        for start, end, side in plan["spans"].get(tag, ())
+        if start <= last and end >= first
+    }
+    sides = [
+        {"side": group["code"], "title": group["leader"]}
+        for group in plan["groups"]
+        if group["code"] in active
+    ]
+    if not sides:
+        raise ValueError("В записи нет войн для сравнения лагерей")
+    return [
+        {"compare": "camps", "title": "Сравнение лагерей", "titleEn": "Camp comparison"},
+        *sides,
+        *(
+            p
+            for p in chapters
+            if p.get("compare") in ("frontHistory", "designs", "honours")
+        ),
+    ]
 
 
 def _render(folder, script, destination, progress):
@@ -82,6 +119,7 @@ def export(campaign, language, report):
     branches = _branches(campaign)
     plan = json.loads((WEB / "movie/report.json").read_bytes())
     plan["language"] = language
+    chapters = plan["finale"]
     title = re.sub(r"[^\w .()-]+", "-", campaign.item["title"]).strip(" .-")[:52]
     parent = Path.home() / "Documents/Chronos/Отчёты"
     parent.mkdir(parents=True, exist_ok=True)
@@ -101,6 +139,8 @@ def export(campaign, language, report):
         for index, (first, last, anchor) in enumerate(branches, 1):
             plan["camps"] = anchor
             plan["scene"] = {"from": first, "to": last}
+            if anchor == "multi":
+                plan["finale"] = multi_finale(campaign.database, first, last, chapters)
             script.write_bytes(packed(plan))
             destination = (
                 result if len(branches) == 1 else result / f"{index:02}-{first}-{last}"
@@ -113,6 +153,10 @@ def export(campaign, language, report):
 
 
 if __name__ == "__main__":
-    database, folder, first, last = sys.argv[1:]
-    with snapshot(Path(database)) as db:
-        print(choose_anchor(db, Path(folder), int(first), int(last)) or "")
+    database, folder, first, last, *script = sys.argv[1:]
+    if script:
+        chapters = json.loads(Path(script[0]).read_bytes()).get("finale")
+        print(json.dumps(multi_finale(Path(database), int(first), int(last), chapters)))
+    else:
+        with snapshot(Path(database)) as db:
+            print(choose_anchor(db, Path(folder), int(first), int(last)) or "")

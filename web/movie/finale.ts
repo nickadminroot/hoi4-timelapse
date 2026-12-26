@@ -9,6 +9,7 @@ import { annualBalance, annualGeometry, balanceText, reading, signed, type Annua
 import { callout, type Component, type LabelBox } from './bandLabels'
 import { panels, type Sheet } from './sheets'
 import { designSheets, designSection } from './designPage'
+import { campSheets } from './campPage'
 import { economySection } from './economyPage'
 import { navalSection, shipyards } from './navalPage'
 import { camps } from '../src/camps'
@@ -193,6 +194,7 @@ export class Finale extends PageArt {
         this.section = economySection(this, metric)
         return
       }
+      if (metric === 'camps' && !this.map) return
       if (metric === 'designs') {
         if (this.map) this.section = designSection(this, part.series)
         return
@@ -982,9 +984,13 @@ export class Finale extends PageArt {
       if (this.stats.naval) cells.push(full(() => shipyards(this, side, Infinity)))
       for (let page = 0; page * 22 < this.members.length; page++)
         cells.push(full(() => this.roll(page * 7 + 5)))
-      return [panels(this, side === 'F:A' ? 'camp-a' : 'camp-b', this.names[side] || title, cells, 2)]
+      return [panels(this, 'camp-' + side.slice(2).toLowerCase(), this.names[side] || title, cells, 2)]
     }
     const { compare } = part
+    if (compare === 'camps') {
+      const sides = this.plan.finale!.flatMap((part) => (part.side ? [part.side] : []))
+      return campSheets(this, sides, title)
+    }
     if (compare === 'designs') return designSheets(this, part.series, title)
     if (this.histories.length || (compare === 'frontHistory' && this.stats.playerFronts))
       return this.histories.map(front)

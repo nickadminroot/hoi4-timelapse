@@ -13,7 +13,7 @@ from math import ceil
 from typing import NamedTuple
 
 from . import industry
-from .camps import CAMPS, side_at
+from .camps import camp_codes, side_at
 from .movie_stats import split_years
 
 _CAPACITY = ("civ", "mil", "dock")
@@ -561,7 +561,7 @@ def prepare(db, data, first, last, root, plan, film):
         for year, span in split_years(start, end):
             years[year].append((i, round(span * 24)))
     sides = {}
-    for camp in CAMPS:
+    for camp in camp_codes(plan):
         members = [[] for _ in hours]
         countries = {}
         for tag in sorted(actors):

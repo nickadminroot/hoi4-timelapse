@@ -34,12 +34,13 @@ export const comparisons = [...Object.values(productionCharts), 'navalProduction
 export type AnnualMetric = (typeof comparisons)[number] | 'equipment' | 'aircraft' | 'navalLoss'
 export type EconomyMetric = 'industry' | 'construction' | 'fuel' | 'resources'
 export type FinalePart = { title: string; seconds: number } & (
-  | { side: 'F:A' | 'F:B' }
+  | { side: import('./finaleData').Side }
   | {
       side?: never
       category?: keyof typeof productionCharts
       compare?:
         | Exclude<AnnualMetric, 'aircraftProduction' | 'tankProduction' | 'equipmentProduction'>
+        | 'camps'
         | 'fronts'
         | 'frontHistory'
         | 'honours'

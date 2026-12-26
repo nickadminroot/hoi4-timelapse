@@ -174,3 +174,12 @@ test('quick empty picks omit sheets and legacy print and video retain their limi
   await pages[0].draw()
   expect(legacy.text.some((t) => /Бои|Выпуск/.test(t.value))).toBe(false)
 })
+
+test('unassigned designs have a country label without the original F:A side', async () => {
+  const { art, sheets, text } = renderer([family('line', 'division', 1)])
+  art.stats.sides = { 'F:M3': art.stats.sides['F:A'] }
+  const [sheet] = sheets()
+  await sheet.draw()
+  expect(sheet.title).toContain('A')
+  expect(text.some(({ value }) => value.includes('line-1'))).toBe(true)
+})

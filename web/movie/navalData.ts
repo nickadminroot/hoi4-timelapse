@@ -23,7 +23,7 @@ export type NavalMetric = NavalTotal & {
   annual: Dict<NavalTotal> // by calendar year, empty for final snapshots
 }
 export type NavalData = Record<
-  'F:A' | 'F:B',
+  import('./finaleData').Side,
   {
     output: NavalMetric // new construction including convoys, excluding repairs and refits
     owned: NavalMetric // active and reserve ships on the final save, no convoys

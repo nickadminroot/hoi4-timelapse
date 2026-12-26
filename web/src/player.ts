@@ -1,4 +1,5 @@
 import { msg } from './i18n'
+import { campCodes } from './camps'
 import { createContext, useContext, useSyncExternalStore } from 'react'
 import {
   DEFAULT_OPTIONS,
@@ -117,6 +118,10 @@ export function initialChart(repo: Replay) {
         .filter((row) => row.peak > 0)
         .sort((a, b) => b.peak - a.peak)
       if (ranked.length >= (alliances ? 2 : 1)) {
+        if (alliances && repo.plan?.groups) {
+          const active = new Set(ranked.map((row) => row.code))
+          return { metric, codes: campCodes(repo.plan).filter((code) => active.has(code)) }
+        }
         const codes = ranked.slice(0, 4).map((row) => row.code)
         if (repo.plan && alliances) return { metric, codes: codes.sort() }
         return { metric, codes }
@@ -584,7 +589,10 @@ export class Player {
   }
   compareTo(code: string) {
     const list = this.scope.kind === 'world' ? this.scope.codes : this.codes()
-    this.plot(this.metric, { kind: 'world', codes: Array.from(new Set([...list, code])).slice(-8) })
+    this.plot(this.metric, {
+      kind: 'world',
+      codes: Array.from(new Set([...list, code])).slice(-Math.max(8, this.repo.plan?.groups?.length ?? 0)),
+    })
   }
   report(tab: Tab = 'units', code?: string, sel: Selection = this.sel) {
     this.exact()

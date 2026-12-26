@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 
-from .camps import CAMPS, side_at
+from .camps import camp_codes, side_at
 from .clashes import _branches
 from .movie_ship_units import Deliveries, count_units
 from .movie_stats import YEAR, split_years
@@ -64,7 +64,7 @@ def prepare(db, data, first, last, root, plan):
         "convoyOwned": navy.pool,
     }
     result = {}
-    for side in CAMPS:
+    for side in camp_codes(plan):
         active = set()
         for spans in plan["spans"].values():
             for a, b, camp in spans:
@@ -137,7 +137,7 @@ def prepare(db, data, first, last, root, plan):
                 covered.add(side)
                 if qty is None:
                     count_units(result[side]["convoyOwned"], tag, "convoy", None)
-        for side in set(CAMPS) - covered:
+        for side in set(camp_codes(plan)) - covered:
             result[side]["convoyOwned"].pop("units", None)
     data["naval"] = result
     return result
