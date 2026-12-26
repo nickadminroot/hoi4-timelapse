@@ -15,6 +15,12 @@ struct Input {
   std::string resource;
   int64_t amount = 0, need = 0;
 };
+// These queues consume resources independently of ordinary production.
+// Keep them out of factory totals, output rates and new hull counts.
+struct ResourceLine {
+  int active = 0;
+  std::vector<Input> inputs;
+};
 struct Line {
   char kind = 'M'; // military, naval or construction
   int id = 0, priority = 0, model = 0, manufacturer = 0;
@@ -89,6 +95,7 @@ struct Industry {
   std::vector<License> licenses;
   int64_t bank = 0;
   std::vector<Line> lines;
+  std::map<char, std::vector<ResourceLine>> extra_lines;
   std::vector<Trade> exports;
   Report report;
 };

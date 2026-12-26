@@ -354,6 +354,34 @@ struct Decoder {
       });
     });
   }
+  void line_inputs(vector<Input> &inputs) {
+    r.each([&](Token, Token resource) {
+      if (!resource.object())
+        return;
+      Input input;
+      r.each([&](Token a, Token b) {
+        if (a.code == key::resource)
+          input.resource = label(b);
+        if (a.code == key::amount)
+          input.amount = b.num();
+        if (a.code == key::need)
+          input.need = b.num();
+      });
+      if (!input.resource.empty())
+        inputs.push_back(std::move(input));
+    });
+  }
+  void extra_line(Industry &ind, char kind) {
+    auto &line = ind.extra_lines[kind].emplace_back();
+    r.each([&](Token k, Token v) {
+      if (k.code == key::active_factories)
+        line.active = v.num();
+      if (k.code == key::resources)
+        line_inputs(line.inputs);
+    });
+    if (line.active < 0)
+      r.fail("Invalid extra production line");
+  }
   void production_line(Industry &ind, char kind) {
     auto &line = ind.lines.emplace_back();
     line.kind = kind;
@@ -418,21 +446,7 @@ struct Decoder {
           r.each([&](Token, Token b) { line.efficiency.push_back(b.num()); });
         break;
       case key::resources:
-        r.each([&](Token, Token resource) {
-          if (!resource.object())
-            return;
-          Input input;
-          r.each([&](Token a, Token b) {
-            if (a.code == key::resource)
-              input.resource = label(b);
-            if (a.code == key::amount)
-              input.amount = b.num();
-            if (a.code == key::need)
-              input.need = b.num();
-          });
-          if (!input.resource.empty())
-            line.inputs.push_back(std::move(input));
-        });
+        line_inputs(line.inputs);
         break;
       }
     });
@@ -484,6 +498,10 @@ struct Decoder {
         production_line(ind, 'M');
       if (k.code == key::naval_lines)
         production_line(ind, 'N');
+      if (k.code == key::railway_gun_lines)
+        extra_line(ind, 'M');
+      if (k.code == key::ship_refit_lines)
+        extra_line(ind, 'N');
       if (k.code == key::general_lines)
         r.each([&](Token a, Token v) {
           if (v.object() &&

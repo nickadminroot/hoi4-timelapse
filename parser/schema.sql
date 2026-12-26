@@ -131,6 +131,10 @@ CREATE VIEW military_factories AS SELECT s.*,s.efficiency_raw/32768.0 AS efficie
  CASE WHEN p.active=count(*) OVER slots THEN p.speed*s.efficiency_raw/nullif(sum(s.efficiency_raw) OVER slots,0) END AS estimated_factory_ic
  FROM factory_slots s JOIN production p USING(frame,tag,line) WHERE p.kind='M' WINDOW slots AS (PARTITION BY s.frame,s.tag,s.line);
 CREATE TABLE line_resources(frame INTEGER,tag TEXT,kind TEXT,line INTEGER,resource TEXT,amount REAL,need REAL);
+-- Railway guns (M) and ship refits (N). Line is the one-based queue position
+-- within this frame, tag and kind, independent of production line IDs.
+CREATE TABLE extra_line_resources(frame INTEGER,tag TEXT,kind TEXT,line INTEGER,active INTEGER,
+ resource TEXT,amount REAL,need REAL,PRIMARY KEY(frame,tag,kind,line,resource)) WITHOUT ROWID;
 CREATE TABLE reports(frame INTEGER,tag TEXT,report_hours INTEGER,days INTEGER,report_index INTEGER,kind TEXT,category TEXT,total REAL,
  PRIMARY KEY(frame,tag,kind,category)) WITHOUT ROWID;
 CREATE TABLE ships(frame INTEGER,ship INTEGER,tag TEXT,model INTEGER,definition TEXT,fleet INTEGER,force_type INTEGER,task_force INTEGER,

@@ -88,18 +88,43 @@ string save(int day, bool complete, bool divisions = false) {
                                  field(k::amount, fp(amount)));
   };
   auto supply = [](int x) { return field(str("coal"), fp(x * scale)); };
-  string country =
-      obj(k::production,
-          obj(k::military_lines, obj(k::id, field(k::id, num(30))) +
-                                     obj(k::equipment_variant_index,
-                                         field(k::id, num(77))) +
-                                     field(k::is_converting, num(1))) +
-              obj(k::military_lines, obj(k::id, field(k::id, num(31))) +
-                                         field(k::is_converting, num(0))) +
-              obj(k::equipments, eq(150000) + eq(-20000)) +
-              obj(k::energy_production_cost, field(k::resource, str("coal")) +
-                                                 field(k::amount, fp(300000)) +
-                                                 field(k::need, fp(50000))));
+  auto input = [](const string &name, int amount, int need = 0) {
+    return block(field(k::resource, str(name)) + field(k::amount, fp(amount)) +
+                 field(k::need, fp(need)));
+  };
+  // Refits have no IDs here. Gun orders reuse both a normal line ID and
+  // each other's ID. Only their resource consumption belongs in this import.
+  auto gun = obj(k::id, field(k::id, num(30))) +
+             field(k::active_factories, num(2)) +
+             field(k::speed, fp(8 * scale)) +
+             obj(k::factory_efficiencies, xp(32768) + xp(32768));
+  auto queues =
+      obj(k::railway_gun_lines,
+          gun + obj(k::resources, input("steel", 150000, 50000) + block("") +
+                                      input("tungsten", 0, 2 * scale))) +
+      obj(k::ship_refit_lines,
+          field(k::speed, fp(12 * scale)) +
+              obj(k::resources, input("steel", 3 * scale)) +
+              field(k::active_factories, num(3))) +
+      obj(k::railway_gun_lines,
+          gun + obj(k::resources, input("steel", 4 * scale))) +
+      obj(k::ship_refit_lines, obj(k::resources, input("steel", 0)));
+  string country = obj(
+      k::production,
+      obj(k::military_lines,
+          obj(k::id, field(k::id, num(30))) +
+              obj(k::equipment_variant_index, field(k::id, num(77))) +
+              field(k::is_converting, num(1))) +
+          queues +
+          obj(k::military_lines, obj(k::id, field(k::id, num(31))) +
+                                     field(k::is_converting, num(0)) +
+                                     field(k::active_factories, num(1)) +
+                                     field(k::speed, fp(4 * scale)) +
+                                     obj(k::resources, input("steel", scale))) +
+          obj(k::equipments, eq(150000) + eq(-20000)) +
+          obj(k::energy_production_cost, field(k::resource, str("coal")) +
+                                             field(k::amount, fp(300000)) +
+                                             field(k::need, fp(50000))));
   auto queued = [&](int64_t amount) {
     return obj(k::military_deployment_line,
                field(k::amount, num(8)) +
@@ -482,6 +507,33 @@ void national_data() {
          "line=30 AND model=77 AND conversion=1",
          3);
   expect("SELECT count(*) FROM production WHERE line=31 AND conversion=0", 3);
+  expect("SELECT count(*) FROM production", 6);
+  expect("SELECT count(*) FROM factory_slots", 0);
+  expect("SELECT count(*) FROM line_resources", 3);
+  expect("SELECT count(*) FROM line_resources WHERE kind='M' AND line=31 AND "
+         "resource='steel' AND amount=1 AND need=0",
+         3);
+  expect("SELECT count(*) FROM extra_line_resources", 15);
+  expect("SELECT count(*) FROM extra_line_resources WHERE tag='A' AND kind='M' "
+         "AND line=1 AND active=2 AND resource='steel' AND amount=1.5 AND "
+         "need=0.5",
+         3);
+  expect("SELECT count(*) FROM extra_line_resources WHERE kind='M' AND line=1 "
+         "AND resource='tungsten' AND amount=0 AND need=2",
+         3);
+  expect("SELECT count(*) FROM extra_line_resources WHERE kind='M' AND line=2 "
+         "AND resource='steel' AND active=2 AND amount=4",
+         3);
+  expect("SELECT count(*) FROM extra_line_resources WHERE kind='N' AND line=1 "
+         "AND resource='steel' AND active=3 AND amount=3 AND need=0",
+         3);
+  expect("SELECT count(*) FROM extra_line_resources WHERE kind='N' AND line=2 "
+         "AND resource='steel' AND active=0 AND amount=0 AND need=0",
+         3);
+  expect("SELECT count(*) FROM country_stats WHERE tag='A' AND active_mil=1 "
+         "AND mil_ic=4 AND active_dock=0 AND naval_ic=0 AND ships_built=0 "
+         "AND observed_hulls=0 AND observed_refits=0",
+         3);
   expect("SELECT count(*) FROM deployment_stock WHERE tag='A' AND model=77 AND "
          "amount_raw=625000",
          3);

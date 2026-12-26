@@ -88,6 +88,8 @@ enum : unsigned short {
   general_lines = 12210,
   military_lines = 12208,
   naval_lines = 12209,
+  railway_gun_lines = 10779,
+  ship_refit_lines = 15231,
   produced = 12204,
   active_factories = 13774,
   queued_factories = 12206,

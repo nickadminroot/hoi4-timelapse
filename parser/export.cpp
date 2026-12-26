@@ -386,6 +386,15 @@ struct Writer {
           db.row("line_resources", n, tag, kind, l.id, x.resource,
                  fixed(x.amount), fixed(x.need));
       }
+      for (auto &[kind, lines] : ind.extra_lines) {
+        int index = 0;
+        for (auto &line : lines) {
+          ++index;
+          for (auto &x : line.inputs)
+            db.row("extra_line_resources", n, tag, string(1, kind), index,
+                   line.active, x.resource, fixed(x.amount), fixed(x.need));
+        }
+      }
       auto &r = ind.report;
       for (auto &[k, v] : r.output)
         db.row("reports", n, tag, r.date, r.days, r.index, "equipment", k,
