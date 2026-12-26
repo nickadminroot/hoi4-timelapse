@@ -230,6 +230,31 @@ const useSupply =
     return !part.side && part.compare === 'frontHistory'
   })
 const root = fileURLToPath(new URL('../', import.meta.url))
+const pocketKeys = new Set(
+  [scene, ...(scene.insets ?? [])]
+    .flatMap((s) => [s.event, ...(s.events ?? []).map((e) => e.key)])
+    .filter((key) => key?.startsWith('ring-')),
+)
+let armor = {}
+if (jobs.some((j) => j.index === 0) && pocketKeys.size) {
+  const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
+  const { stdout } = await promisify(execFile)(
+    process.env.PYTHON || 'python3',
+    [
+      '-B',
+      '-m',
+      'replay.movie_armor',
+      db,
+      resolve(repo),
+      resolve(script),
+      String(scene.from),
+      String(scene.to),
+      JSON.stringify([...pocketKeys]),
+    ],
+    { cwd: resolve(root, '..'), maxBuffer: 32 * 1024 * 1024 },
+  )
+  armor = JSON.parse(stdout)
+}
 const bundle = await build({
   configFile: false,
   root,
@@ -394,8 +419,8 @@ try {
   await page.addStyleTag({ content: css })
   await page.addScriptTag({ content: code })
   const mapTitle = await page.evaluate(
-    ([c, plan, scale]) => studio.open(c, plan, scale),
-    [c, plan, images ? scale : 0],
+    ([c, plan, scale, armor]) => studio.open(c, plan, scale, armor),
+    [c, plan, images ? scale : 0, armor],
   )
   const report =
     images &&

@@ -136,9 +136,12 @@ test('a pocket correction keeps the naval journal intact and honours the last kn
   expect(before[1].members).toEqual(['A'])
   expect(() => withPockets(before, [e, e])).toThrow(/supplement/)
   expect(() => withPockets(before, [b])).toThrow(/supplement/)
-  const result = incidentBadge(repo, moment(1), e, { key: episodeKey(e) })!
+  const result = incidentBadge(repo, moment(1), e, { key: episodeKey(e) }, { samples: {}, lost: 1 })!
   expect(result.badge.title).toBe('Вероятное отсечение')
-  expect(result.badge.rows[0][0]).toEqual({ flags: ['B'] })
+  expect(result.badge.rows).toEqual([
+    [{ flags: ['B'] }, 'Потери ≈1 (1 танк.) див.'],
+    [{ icon: 'escaped' }, 'Вышло 1 див.'],
+  ])
 })
 
 test('a crowded caption searches the edges of occupied positions before giving up', () => {
@@ -154,4 +157,42 @@ test('a crowded caption searches the edges of occupied positions before giving u
   expect(box?.x).toBe(150)
   expect(Math.abs(box!.y - point.y)).toBeGreaterThan(65)
   expect(freeCaption(point, bounds, bounds, [], () => false)).toBeUndefined()
+})
+
+test('the studio shows tank subsets at the observation and each outcome without spoiling the result', () => {
+  const e = {
+    frame: 2,
+    province: 14,
+    a: 'A',
+    episode: {
+      type: 'pocket',
+      end: 4,
+      reason: 'escaped',
+      lost: 2,
+      out: 1,
+      unknown: 0,
+      roster: [
+        { id: 1, tag: 'A', first: 2, until: 3, status: 'lost' },
+        { id: 2, tag: 'A', first: 2, until: 4, status: 'lost' },
+        { id: 3, tag: 'A', first: 3, until: 4, status: 'out' },
+      ],
+      samples: [
+        { frame: 2, province: 14, ring: true, count: 2, people: 42 },
+        { frame: 3, province: 14, ring: true, count: 2, people: 37 },
+      ],
+    },
+  } as Occurrence
+  const armor = { samples: { 2: 1, 3: 0 }, lost: 1, out: 1 }
+  const read = (i: number) => incidentBadge(repo, moment(i), e, { key: episodeKey(e) }, armor)!.badge
+  expect(read(1).rows).toEqual([[{ flags: ['A'] }, '2 (1 танк.) див.', { icon: 'soldier' }, '42']])
+  expect(read(1).small).toEqual([{ flags: ['A'] }, '2 (1 танк.) див.'])
+  expect(read(2).rows[0][1]).toBe('2 див.')
+  expect(read(3)).toMatchObject({
+    title: 'Вышло 1 (1 танк.) из 3 (2 танк.) див.',
+    rows: [[{ flags: ['A'] }, 'Потери ≈2 (1 танк.) див.']],
+    small: [{ flags: ['A'] }, { icon: 'lost' }, '≈2 (1 танк.)', { icon: 'escaped' }, '1 (1 танк.)'],
+  })
+  expect(read(4)).toEqual(read(3))
+  expect(read(2).small).toEqual([{ flags: ['A'] }, '2 див.'])
+  expect(incidentBadge(repo, moment(1), e, spec)!.badge.rows[0][1]).toBe('2 див.')
 })

@@ -1,5 +1,5 @@
-import { clamp, type Moment, type Occurrence, type Replay } from '../src/data'
-import { language } from '../src/i18n'
+import { clamp, fmt, type Moment, type Occurrence, type Replay } from '../src/data'
+import { language, msg } from '../src/i18n'
 import { episodeKey, lastFrame, stage } from '../src/episodes'
 import { episodeBadge, type Badge } from '../src/eventBadge'
 import { signs, type Sign } from '../src/symbols'
@@ -85,7 +85,10 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
     return { spec, e, frame: e.frame, start, end, until, placement: undefined as Placement | undefined }
   })
 }
-export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature) {
+export type PocketArmor = { samples: Record<number, number>; lost?: number; out?: number; unknown?: number }
+const tankCount = (n = 0) => (n > 0 ? ` (${fmt(n)} ${language === 'ru' ? 'танк.' : 'arm.'})` : '')
+
+export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature, armor?: PocketArmor) {
   // Film seconds, including a custom hold, decide how long to keep a result.
   const v = stage(r, m, e, Infinity)
   if (!v) return
@@ -100,7 +103,27 @@ export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature
     const lost = ep.roster.filter((unit) => unit.status === 'lost')
     if (lost.length && lost.length === ep.lost) v.parties = [[...new Set(lost.map((unit) => unit.tag))]]
   }
+  if (ep.type === 'pocket' && armor) {
+    if (v.finished) {
+      for (const row of v.values) {
+        if (row.sign === 'lost') row.value += tankCount(armor.lost)
+        if (row.sign === 'escaped') row.value += tankCount(armor.out)
+        if (row.sign === 'unknown') row.value += tankCount(armor.unknown)
+      }
+    } else {
+      const sample = ep.samples.findLast((s) => s.frame <= m.left.i + 1)
+      if (sample) v.values[0].value += tankCount(armor.samples[sample.frame])
+    }
+  }
   const badge = episodeBadge(e, v, '', spec.sides)
+  // On a mixed breakout the escaping force is in the heading, not a row.
+  if (armor && ep.type === 'pocket' && v.finished && ep.reason === 'escaped' && ep.lost && ep.out) {
+    const total = (armor.lost ?? 0) + (armor.out ?? 0) + (armor.unknown ?? 0)
+    badge.title = msg.escapedDivisions(
+      fmt(ep.out) + tankCount(armor.out),
+      fmt(ep.roster.length) + tankCount(total),
+    )
+  }
   if ('ships' in v && v.ships) badge.title = ''
   return { id: v.province, badge }
 }

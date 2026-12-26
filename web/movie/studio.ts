@@ -30,7 +30,7 @@ import {
   type Options,
   type Snapshot,
 } from '../src/data'
-import { incidentBadge, freeCaption, withPockets } from './events'
+import { incidentBadge, freeCaption, withPockets, type PocketArmor } from './events'
 import { eventPulse, placeEvent, type Point, type Box } from '../src/eventPulse'
 import { cityBadge, drawBadge, layoutBadge } from '../src/eventBadge'
 import { drawRivers } from '../src/rivers'
@@ -131,7 +131,9 @@ async function loadFlags() {
   )
 }
 let imageMode = false
-export async function open(c: Campaign, p: Plan, scale = 0) {
+let pocketArmor: Record<string, PocketArmor>
+export async function open(c: Campaign, p: Plan, scale = 0, armor: Record<string, PocketArmor> = {}) {
+  pocketArmor = armor
   imageMode = scale > 0
   if (language !== (p.language ?? 'ru')) throw Error('Unsupported language: ' + p.language)
   document.documentElement.lang = language
@@ -481,7 +483,7 @@ function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec:
   for (const event of events) {
     const { spec, e, start, end, until } = event
     if (sec < start || sec >= until || m.left.i + 1 < event.frame) continue
-    const info = e ? incidentBadge(repo, m, e, spec) : event.marker
+    const info = e ? incidentBadge(repo, m, e, spec, pocketArmor[spec.key]) : event.marker
     if (!info) continue
     const { id, badge } = info,
       point = layer.project(id),
