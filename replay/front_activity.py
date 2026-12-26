@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from .clashes import _branches
 
+DAMAGE_CACHE = "front-damage-v1.gz"
 WEEK = 7 * 24
 LAST_BATTLES = 10
 LOSSES = [
@@ -141,8 +142,8 @@ class Battle:
     owner: tuple | None = None
 
 
-def _combats(db, i):
-    participants = {
+def _participants(db, i):
+    return {
         (b, attack): (men, hp)
         for b, attack, men, hp in db.execute(
             """
@@ -152,6 +153,10 @@ def _combats(db, i):
             (i,),
         )
     }
+
+
+def _combats(db, i, *, losses):
+    participants = _participants(db, i) if losses else None
     current = {}
     for bid, p, d, attack, tags, people, org, hp, air_org, air_hp in db.execute(
         """
@@ -162,6 +167,8 @@ def _combats(db, i):
         b = current.setdefault(bid, Battle(p, d))
         b.tags.append(tags.split())
         b.counters.append((org, hp, air_org, air_hp))
+        if participants is None:
+            continue
         # The running manpower counter may only cover departed divisions.
         # Convert observed HP loss at the participating divisions' men/HP ratio.
         men, strength = participants.get((bid, attack), (0, 0))
@@ -170,10 +177,55 @@ def _combats(db, i):
     return {key: b for key, b in current.items() if len(b.tags) == 2}
 
 
+class FrontDamage:
+    """Share counter continuity and attribution with older, read-only imports."""
+
+    def __init__(self, db, *, losses=False):
+        self.db = db
+        self.losses = losses
+        self.intervals = {}
+        self.reset()
+
+    def reset(self):
+        self.running = None
+
+    def add(self, i, lines):
+        daily = Counter()
+        first = self.running is None
+        closed = self.running or {}
+        self.running = _combats(self.db, i, losses=self.losses)
+        for bid, b in self.running.items():
+            old = closed.get(bid)
+            if old and old.province == b.province and old.duration <= b.duration:
+                closed.pop(bid)
+            else:
+                old = None
+            b.owner = lines.match(b.province, b.tags) or (old.owner if old else None)
+            if not b.owner:
+                continue
+            track, codes = b.owner
+            for side, received in enumerate(b.counters):
+                # The game puts damage on the victim. Display it on the inflicter.
+                key = track, codes[1 - side]
+                for j, total in enumerate(received):
+                    before = old.counters[side][j] if old else 0
+                    daily[key, DAMAGE[j]] += max(0, total - before)
+        # The first observation includes fighting before the branch. Keep it
+        # for the existing weekly display and as the next interval's baseline.
+        if not first:
+            for track, slots in lines.slots.items():
+                self.intervals.setdefault(str(track), {})[str(i)] = {
+                    side: [round(daily[(track, slot), k], 5) for k in DAMAGE[:2]]
+                    for side, slot in slots.items()
+                }
+        return daily, closed
+
+
 class FrontActivity:
     def __init__(self, db, labels, *, active=None):
         self.db = db
         self.zones = {int(p): z for p, z in labels.get("zone", {}).items()}
+        self.combats = FrontDamage(db, losses=True)
         self.reports = _reports(db)
         version = db.execute("PRAGMA user_version").fetchone()[0]
         self.active = version >= 6 if active is None else active
@@ -188,7 +240,7 @@ class FrontActivity:
 
     def _reset(self):
         self.previous = Lines([], {})
-        self.running = {}
+        self.combats.reset()
         self.people = defaultdict(Counter)
         self.recent = defaultdict(lambda: deque(maxlen=LAST_BATTLES))
         self.week = deque()
@@ -206,25 +258,7 @@ class FrontActivity:
             self.recent[track, k].append((hour, lost))
 
     def _battles(self, i, hour, lines):
-        daily = Counter()
-        closed = self.running
-        self.running = _combats(self.db, i) if self.active else {}
-        for bid, b in self.running.items():
-            old = closed.get(bid)
-            if old and old.province == b.province and old.duration <= b.duration:
-                closed.pop(bid)
-            else:
-                old = None
-            b.owner = lines.match(b.province, b.tags) or (old.owner if old else None)
-            if not b.owner:
-                continue
-            track, codes = b.owner
-            for side, received in enumerate(b.counters):
-                # The game puts damage on the victim. Display it on the inflicter.
-                key = track, codes[1 - side]
-                for j, total in enumerate(received):
-                    before = old.counters[side][j] if old else 0
-                    daily[key, DAMAGE[j]] += max(0, total - before)
+        daily, closed = self.combats.add(i, lines) if self.active else (Counter(), {})
         for h, p, tags, lost in sorted(self.reports.get(i, ())):
             owner = lines.match(p, tags) or self.previous.match(p, tags)
             for bid, b in closed.items():

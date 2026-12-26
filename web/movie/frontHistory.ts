@@ -10,6 +10,7 @@ import { smooth, type Plan, type PlayerPeriod, type Scene, type View } from './s
 const coverage = ['estimated_losses', 'loss_unpriced_ground_ic', 'air_gaps']
 // Track → save → original combat side → [priced equipment in IC, units without a price].
 export type FrontStock = Record<number, Record<number, Record<string, [number, number]>>>
+export type FrontDamage = Record<number, Record<number, Record<string, [number, number]>>>
 export const forces = ['soldiers', 'issued_ic', 'field_artillery', 'tanks', 'planes']
 export const damage = ['org_damage', 'str_damage']
 export type Reading = { value: number | null; sign: string }
@@ -22,6 +23,7 @@ type Sample = {
   supply: Counts[]
   losses: Reading[][]
   battles: number | null
+  inflicted?: (number[] | undefined)[]
 }
 export type History = {
   track: number
@@ -86,6 +88,7 @@ function history(
   { from, to }: Range,
   stock?: FrontStock[number],
   periods?: PlayerPeriod[],
+  hits?: FrontDamage[number],
 ) {
   const { clock } = repo
   const points = series.points.filter(([n]) => n >= from && n <= to)
@@ -161,7 +164,19 @@ function history(
     for (const key of ['soldiers', ...weeklyRows])
       maxima[key] = Math.max(maxima[key] ?? 0, ...values[key].map((v) => v.value ?? 0))
     values[supplyKey] = sides.map((side) => ({ value: supplyRatio(side), sign: '' }))
-    samples.push({ n, period, codes, values, losses, battles, supply: sides })
+    const sample: Sample = { n, period, codes, values, losses, battles, supply: sides }
+    if (hits) {
+      const dealt = hits[n] ?? {}
+      const aligned = new Map<string, number[]>()
+      for (const [key, amount] of Object.entries(dealt)) {
+        const code = repo.plan && !codes.includes(key) ? campAt(repo.plan, key, n) : key
+        if (code && codes.includes(code)) aligned.set(code, amount)
+      }
+      // A scenario starts at a snapshot. Its first interval ends at the
+      // next save, even if the first counters already contain old damage.
+      sample.inflicted = codes.map((k) => (n === from ? [0, 0] : aligned.get(k)))
+    }
+    samples.push(sample)
     const total = (key: string) => values[key].reduce((sum, v) => sum + (v.value ?? 0), 0)
     peak = Math.max(peak, total('soldiers'))
     peakIC = Math.max(peakIC, total('issued_ic'))
@@ -197,6 +212,7 @@ export function frontHistories(
   stock?: FrontStock,
   periods?: Plan['playerFronts'],
   allPlayers = false,
+  hits?: FrontDamage,
 ): History[] {
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
@@ -204,10 +220,9 @@ export function frontHistories(
   const rows = Object.entries(repo.series.fronts).flatMap(([key, v]) => {
     if ((allPlayers || periods) && !periods?.[+key]?.length) return []
     if (!allPlayers && selected && !titles.has(+key)) return []
-    return history(+key, v, repo, scene, stock?.[+key], periods?.[+key]) ?? []
+    return history(+key, v, repo, scene, stock?.[+key], periods?.[+key], hits?.[+key]) ?? []
   })
-  // A static report has room for every confirmed contact, even a single
-  // observation before the ledger records losses. Film titles are optional.
+  // Static reports receive prefiltered intervals. Never apply the film ranking twice.
   if (allPlayers)
     return rows
       .sort((a, b) => a.last - b.last || a.track - b.track)

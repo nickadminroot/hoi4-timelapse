@@ -24,7 +24,7 @@ const margin = 76,
   right = 1920 - margin,
   middle = (left + right) / 2
 const text = msg.finale
-const rows: Record<string, [Sign, string]> = {
+export const rows: Record<string, [Sign, string]> = {
   soldiers: ['soldier', msg.manpower],
   issued_ic: ['crate', msg.equipmentIc],
   field_artillery: ['gun', msg.companiesGuns],
@@ -36,7 +36,7 @@ const rows: Record<string, [Sign, string]> = {
   week_ground_ic: ['crate', msg.equipmentIc],
   week_aircraft: ['plane', msg.aircraft],
 }
-function amount({ value, sign }: Reading, digits = 0) {
+export function amount({ value, sign }: Reading, digits = 0) {
   if (value == null) return '—'
   if (value > 0 && value < 0.005) return sign === '≥' ? '—' : '<' + fmt(0.01, 2)
   const places = value < 1 ? 2 : digits
@@ -50,12 +50,7 @@ function fraction(key: string, [a, b]: Reading[]) {
   return advantage(key, a.value, b.value)
 }
 
-export function drawFrontPage(
-  c: CanvasRenderingContext2D,
-  repo: Replay,
-  frame: FrontFrame,
-  staticSummary?: () => void,
-) {
+export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: FrontFrame) {
   const { page, map, title, sides } = frame
   const { row, progress, hour, values } = page
   const first = row.hours[0],
@@ -183,9 +178,8 @@ export function drawFrontPage(
   c.globalAlpha *= page.fade
   c.translate(0, 10 * (1 - page.fade))
   const date = (h: number) => dateLabel(repo.date(h), 'numbers')
-  const final = staticSummary || row.first === row.last ? 1 : smooth((page.elapsed - finish) / 0.4)
-  if (staticSummary) staticSummary()
-  else {
+  const final = row.first === row.last ? 1 : smooth((page.elapsed - finish) / 0.4)
+  {
     label(title, margin, 65, 51, 810, ink, 'left', mapWidth, face)
     c.drawImage(map, margin, 113, mapWidth, mapHeight)
     label(date(hour), margin, 536, 32, 740, ink, 'left')
@@ -211,8 +205,7 @@ export function drawFrontPage(
     const width = Math.min(room, c.measureText(name).width)
     for (const [n, { image, first: entry }] of flags.entries()) {
       c.save()
-      c.globalAlpha *=
-        staticSummary || entry <= first ? 1 : smooth((hour - entry) / Math.max(1, 0.035 * (last - first)))
+      c.globalAlpha *= entry <= first ? 1 : smooth((hour - entry) / Math.max(1, 0.035 * (last - first)))
       const fx = x + dir * (width + 41 + 51 * n) - 22
       c.drawImage(image, fx, 52, 44, 29)
       c.strokeStyle = '#17263550'

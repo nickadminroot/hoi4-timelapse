@@ -14,7 +14,7 @@ from .core import rows, store
 from .division_stats import DivisionStats
 from .episodes import encirclements
 from .forces import is_artillery
-from .front_activity import FrontActivity
+from .front_activity import DAMAGE_CACHE, FrontActivity
 from .history import history
 from .naval_events import naval_battles
 from .postings import DEFAULT_RADIUS, Postings, districts, range_km
@@ -690,6 +690,8 @@ def build_timeline(
         if i % 10 == 0 or i == n:
             status(i, n)
     store(dest / front_lines.CACHE, lines)
+    if activity.active:
+        store(dest / DAMAGE_CACHE, activity.combats.intervals)
     store(
         dest / "series.gz",
         {

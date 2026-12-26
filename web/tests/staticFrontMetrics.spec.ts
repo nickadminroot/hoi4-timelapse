@@ -1,0 +1,115 @@
+import { expect, test } from '@playwright/test'
+import { frontHistories, type FrontDamage, type FrontStock } from '../movie/frontHistory'
+import { overview } from '../movie/staticFrontMetrics'
+import type { Counts, Replay, Track } from '../src/data'
+
+function report(dates: number[], values: number[], losses: number[], periods = [[1, dates.length]]) {
+  const frames = dates.map((hours) => ({ run: 1, hours }))
+  // Deliberately compress the playback clock and reverse the order of the
+  // combatants. Neither choice should affect the time average or attribution.
+  const stock: FrontStock = { 1: {} },
+    hits: FrontDamage = { 1: {} }
+  const points: Track['points'] = dates.map((_, i) => {
+    const n = i + 1,
+      qty = values[i]
+    const a = {
+      soldiers: qty,
+      tanks: qty / 10,
+      field_artillery: qty,
+      planes: qty,
+      supply_need: n,
+      supply_met: i === 0 ? 0 : n,
+      front_losses: losses[i],
+      loss_ground_ic: 0,
+      loss_aircraft: 0,
+      week_casualties: 99999,
+      org_damage: 777,
+      str_damage: 888,
+    } as Counts
+    const b = { ...a, soldiers: 10, front_losses: 0 }
+    stock[1][n] = { A: [3 * qty, 0], B: [400, 0] }
+    hits[1][n] = { A: [n, n + 1], B: [n * 10, 0] }
+    return [n, 1, i % 2 ? { B: b, A: a } : { A: a, B: b }]
+  })
+  const repo = {
+    clock: dates.map((_, i) => 24 * i),
+    meta: { frames },
+    series: { fronts: { 1: { points, a: 'A', b: 'B' } } },
+  } as unknown as Replay
+  const range = periods.map(([from, to]) => ({ from, to, players: ['A', 'B'] }))
+  const [row] = frontHistories(
+    repo,
+    { from: 1, to: dates.length },
+    undefined,
+    stock,
+    { 1: range },
+    true,
+    hits,
+  )
+  return { row, frames, ...overview(row, frames) }
+}
+
+test('static charts weight fielded strength by actual time and supply by demand; both sides share dates', () => {
+  const { days, time, series: s, totals } = report([0, 24, 96], [0, 100, 200], [500, 540, 600])
+  expect(days).toBe(4)
+  expect(time).toEqual([0, 0.25, 1])
+  expect(s.soldiers[0].mean.value).toBe(125)
+  expect(s.soldiers[1].mean.value).toBe(10)
+  expect(s.issued_ic[0].mean).toEqual({ value: 375, sign: '≈' })
+  expect(s.tanks[0].mean.value).toBe(12.5)
+  expect(s.planes[0].mean.value).toBe(125)
+  expect(s.supply_ratio[0].mean.value).toBeCloseTo((100 * 17) / 18)
+  expect(s.org_damage[0].mean.value).toBe(1.25)
+  expect(s.org_damage[1].mean.value).toBe(12.5)
+  expect(s.str_damage[0].mean.value).toBe(1.75)
+  expect(s.people[0].mean.value).toBe(25)
+  expect(s.people[0].points).toEqual([40, 40, 20])
+  expect(totals[0][0].points).toEqual([0, 40, 100])
+})
+
+test('a gap contributes no time or losses to the selected intervals', () => {
+  const {
+    days,
+    starts,
+    series: s,
+    totals,
+  } = report(
+    [0, 24, 48, 200, 224],
+    [0, 100, 9999, 200, 300],
+    [0, 8, 4000, 4007, 4010],
+    [
+      [1, 2],
+      [4, 5],
+    ],
+  )
+  expect(days).toBe(2)
+  expect(starts).toEqual([true, false, true, false])
+  expect(s.soldiers[0].mean.value).toBe(150)
+  expect(s.people[0].mean.value).toBe(9)
+  expect(s.org_damage[0].mean.value).toBe(5.5)
+  expect(totals[0][0].points).toEqual([0, 8, 15, 18])
+})
+
+test('repeat saves add no time and missing counters do not become zero or a seven-day estimate', () => {
+  const { series, days, row, frames } = report([0, 24, 24, 72], [100, 100, 400, 400], [0, 5, 9, 17])
+  expect(days).toBe(3)
+  expect(series.soldiers[0].mean.value).toBe(300)
+  expect(series.people[0].points).toEqual([5, 5, null, 6])
+  expect(series.people[0].mean.value).toBeCloseTo(17 / 3)
+  for (const s of row.samples) {
+    delete s.inflicted
+    s.values.issued_ic[0].value = null
+  }
+  const missing = overview(row, frames).series
+  expect(missing.org_damage[0].mean.value).toBeNull()
+  expect(missing.issued_ic[0].mean.value).toBeNull()
+  expect(missing.issued_ic[1].mean.value).toBe(400)
+})
+
+test('an individual save has no daily rate', () => {
+  const { days, series: s } = report([1], [100], [300])
+  expect(days).toBe(0)
+  expect(s.soldiers[0].mean.value).toBe(100)
+  expect(s.people[0].mean.value).toBeNull()
+  expect(s.org_damage[0].mean.value).toBeNull()
+})

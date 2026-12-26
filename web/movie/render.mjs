@@ -334,9 +334,15 @@ const launch = (vulkan) =>
       (images && !existsSync(chromium.executablePath()) && existsSync('/usr/bin/chromium')
         ? '/usr/bin/chromium'
         : undefined),
-    args: vulkan
-      ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=vulkan']
-      : ['--enable-unsafe-swiftshader'],
+    // Keep WebGL terrain on the GPU, but compose PNG sheets on the CPU.
+    // Chromium's accelerated 2D layer can leave a one-pixel border around
+    // the union of successive WebGL snapshots on a large output canvas.
+    args: [
+      ...(vulkan
+        ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=vulkan']
+        : ['--enable-unsafe-swiftshader']),
+      ...(images ? ['--disable-accelerated-2d-canvas'] : []),
+    ],
   })
 async function openBrowser() {
   // Software rendering is expensive on large historical front maps. Only

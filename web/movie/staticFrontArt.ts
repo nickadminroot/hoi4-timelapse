@@ -263,7 +263,7 @@ export function mapArt(
   })
 }
 
-// Use the same dated background and aspect ratio for every snapshot.
+// The controller texture and the contact path come from the same save.
 export function miniature(
   c: CanvasRenderingContext2D,
   ground: HTMLCanvasElement,
@@ -280,14 +280,23 @@ export function miniature(
   c.translate(x + w / 2, y + h / 2)
   c.scale(scale, scale)
   c.translate(-map.w / 2, -map.h / 2)
+  c.beginPath()
+  c.rect(0, 0, map.w, map.h)
+  c.clip()
   c.drawImage(ground, 0, 0, map.w, map.h)
-  c.fillStyle = '#faf9ef62'
+  c.fillStyle = '#faf9ef33'
   c.fillRect(0, 0, map.w, map.h)
   c.lineJoin = c.lineCap = 'round'
-  c.lineWidth = 4.4 / scale
+  c.strokeStyle = hair
+  c.lineWidth = 2 / scale
+  c.strokeRect(0, 0, map.w, map.h)
+  c.lineWidth = 9 / scale
+  c.strokeStyle = '#0c273964'
+  c.stroke(path)
+  c.lineWidth = 6.6 / scale
   c.strokeStyle = light
   c.stroke(path)
-  c.lineWidth = 2.45 / scale
+  c.lineWidth = 3.6 / scale
   c.strokeStyle = color
   c.stroke(path)
   c.restore()

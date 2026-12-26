@@ -10,6 +10,7 @@ from . import movie_stats
 from .camps import camps
 from .core import packed, snapshot
 from .design_players import cache_dir, save_cache
+from .front_activity import DAMAGE_CACHE
 from .library import PARSER
 from .loss_cost import CACHE
 
@@ -41,6 +42,7 @@ def cache_path(path, root, first, last, film):
                 "recording/saves.tar.zst",
                 "frames",
                 CACHE,
+                DAMAGE_CACHE,
                 "meta.gz",
                 "rules.gz",
                 "labels.gz",
@@ -88,10 +90,14 @@ def export(path, root, first, last, film, selected):
                 defer_designs=True,
                 quick=quick,
             )
-            if quick and "frontHistory" in compare:
-                data["playerFronts"] = image_players.fronts(
-                    db, root, first, last, periods
-                )
+            if "frontHistory" in compare:
+                from .image_damage import front_damage
+
+                data["frontDamage"] = front_damage(db, root)
+                if quick:
+                    data["playerFronts"] = image_players.fronts(
+                        db, root, first, last, periods
+                    )
             save_cache(key, gzip.compress(packed(data), compresslevel=2))
         if not any(p.get("compare") == "designs" for p in film["finale"]):
             data.pop("designs", None)

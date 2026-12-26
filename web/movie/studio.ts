@@ -731,7 +731,8 @@ let lens: FrontMap | undefined
 async function baseMap(hour: number, view: View, width: number, height: number) {
   const layer = new MapLayer(document.createElement('canvas'), width, height, lens!.ground)
   const i = locate(repo.clock, hour)
-  await Promise.all([repo.fetch(i), repo.fetchWindow(i)])
+  // A dated still uses no tween or neighbouring snapshots.
+  await repo.fetch(i)
   const m = repo.at(hour)!
   palette(m.left)
   layer.begin(m, view, true)

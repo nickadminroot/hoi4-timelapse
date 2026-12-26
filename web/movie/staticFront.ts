@@ -2,7 +2,8 @@ import { clamp, dateLabel, fmt, type Replay } from '../src/data'
 import { results } from '../src/episodes'
 import { language, msg } from '../src/i18n'
 import type { History } from './frontHistory'
-import { drawFrontPage, type FrontFrame } from './frontPage'
+import type { FrontFrame } from './frontPage'
+import { drawSummary, summaryHeight } from './staticFrontSummary'
 import { type View } from './scene'
 import { face, sans } from './sidebar'
 import { badge, colorsFor, hair, ink, mapArt, miniature, muted, paper } from './staticFrontArt'
@@ -36,8 +37,15 @@ function layout(row: History, repo: HistorySource) {
   const mapHeight = wide ? clamp(ideal, 624, 1230) : clamp(Math.max(ideal, keyHeight), 824, 1460)
   const main = wide && rows ? mapHeight + 46 + keyHeight : Math.max(keyHeight, mapHeight)
   const previews = steps.length > 1 && steps.some((s) => s.edges !== steps[0].edges)
-  const side = !wide && mapHeight - keyHeight >= 456
-  const previewHeight = previews && !side ? 300 : 0
+  // The geographic frame stays fixed. Let the thumbnails occupy two rows
+  // when a single row would make a winding border hard to follow.
+  const side = !wide && mapHeight - keyHeight >= 580 && steps.length <= 4
+  const across =
+    !side && (steps.length <= 4 || mapWidth / mapHeight < 0.82) ? steps.length : Math.ceil(steps.length / 2)
+  const rowsOfMaps = previews ? Math.ceil(steps.length / across) : 0
+  const thumbnailHeight =
+    clamp(Math.ceil(((inside / Math.max(1, across)) * mapHeight) / mapWidth), 210, 408) + 65
+  const previewHeight = previews && !side ? rowsOfMaps * thumbnailHeight + 18 : 0
   return {
     steps,
     events,
@@ -46,19 +54,28 @@ function layout(row: History, repo: HistorySource) {
     mapHeight,
     columns,
     wide,
+    extra:
+      !wide && (!previews || !side) && mapHeight - keyHeight >= 445
+        ? {
+            x: margin + mapWidth + 40,
+            y: mapY + keyHeight + 48,
+            w: inside - mapWidth - 40,
+            h: mapHeight - keyHeight - 48,
+          }
+        : undefined,
     preview: previews
       ? {
           x: side ? margin + mapWidth + 40 : margin,
           y: mapY + (side ? keyHeight + 20 : main + 52),
-          columns: side ? Math.ceil(steps.length / 2) : steps.length,
-          height: side ? Math.floor((mapHeight - keyHeight - 20) / 2) : previewHeight - 20,
+          columns: across,
+          height: side ? Math.floor((mapHeight - keyHeight - 20) / rowsOfMaps) : thumbnailHeight,
         }
       : undefined,
     statsY: mapY + main + previewHeight + 52,
   }
 }
 export function staticFrontSize(row: History, repo: HistorySource): [number, number] {
-  return [width, layout(row, repo).statsY + 1074]
+  return [width, layout(row, repo).statsY + summaryHeight]
 }
 
 type BaseMap = (hour: number, view: View, width: number, height: number) => Promise<HTMLCanvasElement>
@@ -84,7 +101,7 @@ export async function drawStaticFront(
   frame: FrontFrame,
   baseMap: BaseMap,
 ): Promise<void> {
-  const { page, sides } = frame,
+  const { page } = frame,
     { row } = page
   const sheet = layout(row, repo)
   const { steps, events, bounds, mapWidth, mapHeight, wide, columns, statsY } = sheet
@@ -129,7 +146,7 @@ export async function drawStaticFront(
       : msg.finale.closed
   c.save()
   c.fillStyle = paper
-  c.fillRect(0, 0, width, statsY + 1074)
+  c.fillRect(0, 0, width, statsY + summaryHeight)
   label(frame.title, margin, 71, 59, 810, ink, 1030, 'left', face)
   const interval = row.first === row.last ? last : `${first}  —  ${last}`
   label(interval, right, 61, 36, 770, ink, 685, 'right')
@@ -150,6 +167,9 @@ export async function drawStaticFront(
     const ground = await baseMap(row.hours[mapStep.i], map.view, mapWidth, mapHeight)
     c.save()
     c.translate(margin, mapY)
+    c.beginPath()
+    c.rect(-1, -1, mapWidth + 2, mapHeight + 2)
+    c.clip()
     c.drawImage(ground, 0, 0, mapWidth, mapHeight)
     c.fillStyle = '#faf9ef57'
     c.fillRect(0, 0, mapWidth, mapHeight)
@@ -162,14 +182,28 @@ export async function drawStaticFront(
       const gap = 16,
         w = (right - x + gap) / columns - gap
       for (const [i, s] of steps.entries()) {
-        const left = x + (i % columns) * (w + gap),
-          top = y + Math.floor(i / columns) * height
-        miniature(c, ground, map, paths[i], colors[i], left, top, w, height - 52)
-        swatch(left, top + height - 27, i, 39)
-        label(date(s.n), left + 48, top + height - 26, 22, 650, ink, w - 50)
+        const top = y + Math.floor(i / columns) * height,
+          pad = (columns - Math.min(columns, steps.length - Math.floor(i / columns) * columns)) / 2,
+          left = x + ((i % columns) + pad) * (w + gap),
+          h = height - 65,
+          scale = Math.min(w / mapWidth, h / mapHeight),
+          edge = left + (w - scale * mapWidth) / 2
+        const snapshot =
+          i === 0
+            ? ground
+            : await baseMap(
+                row.hours[s.i],
+                [map.view[0], map.view[1], map.view[2] * scale],
+                Math.round(mapWidth * scale),
+                Math.round(mapHeight * scale),
+              )
+        miniature(c, snapshot, map, paths[i], colors[i], left, top, w, h)
+        const start = Math.max(left, Math.min(edge, left + w - 234))
+        swatch(start, top + h + 28, i, 46)
+        label(date(s.n), start + 61, top + h + 29, 26, 720, ink, w - 65)
       }
     }
-    const note = [tr('Фон всех карт', 'All base maps') + ' ' + date(mapStep.n)]
+    const note = [tr('Фон обзора на', 'Overview as of') + ' ' + date(mapStep.n)]
     if (arrows.length) note.push(tr('Цвет стрелки — дата новой линии', 'Arrow colour — date of new line'))
     if (steps.length > 1)
       note.push(tr('Чередование цветов — совпадение линий', 'Alternating colours — shared line'))
@@ -262,25 +296,14 @@ export async function drawStaticFront(
   }
   line(margin, statsY, inside, ink, 2.5)
   c.translate(0, statsY)
-  drawFrontPage(c, repo, frame, () => {
-    label(tr('Численность войск', 'Troop strength'), margin, 65, 36, 790, ink, 670, 'left', face)
-    line(margin, 100, 670)
-    label(tr('Дата', 'Date'), margin, 132, 23, 600, muted)
-    for (const [j, side] of sides.entries())
-      label(side.name, margin + 454 + 216 * j, 132, 23, 730, side.color, 188, 'right')
-    for (const [i, step] of steps.entries()) {
-      const y = 181 + 52 * i
-      swatch(margin, y, i)
-      label(date(step.n), margin + 69, y + 1, 24, 640, ink, 180)
-      const sample = row.samples[step.i]
-      for (const [j, s] of sides.entries()) {
-        const { value } = sample.values.soldiers[j]
-        label(fmt(value), margin + 454 + 216 * j, y + 1, 29, 750, s.color, 197, 'right')
-      }
-      line(margin, y + 26, 670)
-    }
-    const note = tr('Показатели на', 'Figures as of') + ' ' + last
-    label(note, margin, 531, 25, 670, muted, 670)
-  })
+  drawSummary(
+    c,
+    repo,
+    frame,
+    steps,
+    colors,
+    date,
+    sheet.extra && { ...sheet.extra, y: sheet.extra.y - statsY },
+  )
   c.restore()
 }
