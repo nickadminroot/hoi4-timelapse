@@ -40,6 +40,7 @@ export type FinalePart = { title: string; seconds: number } & (
       category?: keyof typeof productionCharts
       compare?:
         | Exclude<AnnualMetric, 'aircraftProduction' | 'tankProduction' | 'equipmentProduction'>
+        | 'camps'
         | 'fronts'
         | 'frontHistory'
         | 'honours'

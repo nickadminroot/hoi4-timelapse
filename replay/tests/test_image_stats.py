@@ -50,6 +50,41 @@ class ImageStats(unittest.TestCase):
         self.assertEqual(annotate.call_count, 2)
         self.assertEqual(len(self.film["finale"]), 2)
 
+    def test_quick_multi_subset_keeps_leader_below_honours_threshold(self):
+        plan = {
+            "actors": ["A", "B", "C"],
+            "groups": [
+                {"code": f"F:M{i}", "leader": tag}
+                for i, tag in enumerate("ABC", 1)
+            ],
+            "spans": {tag: [(3, 7, f"F:M{i}")] for i, tag in enumerate("ABC", 1)},
+        }
+        self.film.update(quick=True, camps="multi")
+        data = {
+            "sides": {
+                g["code"]: {
+                    "output": {g["leader"]: {1940: 10}},
+                    "lost": {},
+                    "inflicted": {},
+                    "visible": [],
+                }
+                for g in plan["groups"]
+            },
+            "honours": {"flags": {}},
+        }
+        with (
+            patch("replay.image_report.camps", return_value=plan),
+            patch("replay.image_stats.camps", return_value=plan),
+            patch("replay.image_players.players", return_value={}),
+            patch("replay.movie_stats.report", return_value=data) as report,
+        ):
+            result = self.export([3])
+        self.assertEqual(
+            report.call_args.args[6]["finale"], [{"side": "F:M3", "title": "C"}]
+        )
+        self.assertEqual(result["sides"]["F:M3"]["visible"], ["C"])
+        self.assertEqual(result["honours"]["flags"], {})
+
     def test_cache_changes_with_source_and_report(self):
         def key(film, last=7):
             return image_stats.cache_path(self.path, self.root, 3, last, film)

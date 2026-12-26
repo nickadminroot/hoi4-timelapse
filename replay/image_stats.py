@@ -57,6 +57,16 @@ def cache_path(path, root, first, last, film):
 
 
 def export(path, root, first, last, film, selected):
+    # A direct CLI export can still point to the original two-camp template.
+    # Resolve the same chapter numbers as the renderer before taking a subset.
+    if (
+        film.get("quick")
+        and film["camps"] == "multi"
+        and (not film.get("finale") or film["finale"][0].get("compare") != "camps")
+    ):
+        from .image_report import multi_finale
+
+        film = dict(film, finale=multi_finale(path, first, last, film.get("finale")))
     key = cache_path(path, root, first, last, film)
     # Reuse a completed report. On a cold cache avoid scanning unrelated
     # chapters and never store a subset under the key of the entire report.
@@ -79,10 +89,11 @@ def export(path, root, first, last, film, selected):
                 film = dict(
                     film, playerCountries=sorted(periods), playerPeriods=periods
                 )
+            plan = camps(path, film["camps"])
             data = movie_stats.report(
                 db,
                 path,
-                camps(path, film["camps"]),
+                plan,
                 first,
                 last,
                 root,
@@ -90,6 +101,16 @@ def export(path, root, first, last, film, selected):
                 images=True,
                 quick=quick,
             )
+            if quick and film["camps"] == "multi":
+                # A small camp may have no one above the honours threshold.
+                # Keep its leader identifiable without changing the rankings.
+                for group in plan["groups"]:
+                    side = data["sides"][group["code"]]
+                    leader = group["leader"]
+                    if "visible" in side and any(
+                        leader in side[k] for k in ("output", "lost", "inflicted")
+                    ):
+                        side["visible"] = sorted({*side["visible"], leader})
             if "frontHistory" in compare:
                 from .image_damage import front_damage
 

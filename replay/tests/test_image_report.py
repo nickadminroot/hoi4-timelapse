@@ -77,6 +77,50 @@ class LibraryReport(unittest.TestCase):
         self.assertEqual(output.parent, self.home / "Documents/Chronos/Отчёты")
         self.assertEqual(len(list(output.glob("*/page.png"))), 2)
 
+    def test_multi_keeps_only_active_groups_on_each_rollback(self):
+        campaign = self.lib.get("example")
+        self.lib.set_camps(campaign, "multi")
+        db = sqlite3.connect(campaign.database)
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE countries(frame,tag,side,original,fighting,cosmetic);
+            CREATE TABLE nations(frame,tag,autonomy,ruling_party);
+            CREATE TABLE sunk_ships(frame,hours,tag,killer_tag);
+            CREATE TABLE sunk_convoys(frame,month,owner,convoys);
+            INSERT INTO wars VALUES (4,'A','C',0,2,1),(4,'B','C',0,1,2);
+            INSERT INTO countries
+                SELECT frame,t,t,t,1,'' FROM frames
+                CROSS JOIN (SELECT 'A' AS t UNION SELECT 'B' UNION SELECT 'C')
+                WHERE run=2;
+            INSERT INTO countries
+                SELECT frame,t,t,t,1,'' FROM frames
+                CROSS JOIN (SELECT 'X' AS t UNION SELECT 'Y') WHERE run=3;
+        """)
+        with patch.object(image_report, "_render", self.render):
+            self.lib.manage("images", self.params, background=False)
+        self.assertEqual([p["camps"] for p in self.plans], ["multi", "multi"])
+        self.assertEqual([p["scene"]["from"] for p in self.plans], [3, 5])
+        for plan, leaders in zip(self.plans, ["BAC", "XY"]):
+            chapters = plan["finale"]
+            self.assertEqual(chapters[0]["compare"], "camps")
+            self.assertEqual([p["title"] for p in chapters[1:-3]], list(leaders))
+            self.assertEqual(
+                [p["compare"] for p in chapters[-3:]],
+                ["frontHistory", "designs", "honours"],
+            )
+        # The strongest producer is on the last branch. Never renumber the
+        # first branch's sheets to start at M1, or mix in the other branch.
+        self.assertEqual(
+            image_report.multi_finale(campaign.database, 3, 4, None),
+            self.plans[0]["finale"],
+        )
+        self.assertEqual(self.plans[0]["finale"][1]["side"], "F:M2")
+        self.assertEqual(self.plans[1]["finale"][1]["side"], "F:M1")
+        self.assertEqual(
+            {p["side"] for plan in self.plans for p in plan["finale"] if "side" in p},
+            {f"F:M{i}" for i in range(1, 6)},
+        )
+
     def test_preserve_explicit_preference_and_no_half_report(self):
         self.lib.set_camps(self.lib.get("example"), "A")
 

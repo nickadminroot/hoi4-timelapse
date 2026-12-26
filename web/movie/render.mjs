@@ -30,7 +30,12 @@ const preference = (name) =>
   json(resolve(repo, name)).catch((e) => {
     if (e.code !== 'ENOENT') throw e
   })
-c.camps = plan.camps ?? (await preference('camps.json')) ?? ''
+const quick = images && plan.quick === true
+c.camps =
+  plan.camps ??
+  (quick ? await preference('multiple-camps.json') : undefined) ??
+  (await preference('camps.json')) ??
+  ''
 if (plan.shots && (plan.scene || !Array.isArray(plan.shots) || plan.shots.length !== 1))
   throw Error('Expected one European scene')
 const scene = (plan.scene ??= plan.shots?.[0] ?? (images ? {} : undefined))
@@ -128,14 +133,25 @@ function videoOptions() {
 }
 scene.from ??= 1
 scene.to ??= c.count
-if (images && !c.camps) {
+const multi = quick && c.camps === 'multi'
+if ((images && !c.camps) || (multi && plan.finale?.[0]?.compare !== 'camps')) {
   const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
   const { stdout } = await promisify(execFile)(
     process.env.PYTHON || 'python3',
-    ['-B', '-m', 'replay.image_report', db, resolve(repo), String(scene.from), String(scene.to)],
+    [
+      '-B',
+      '-m',
+      'replay.image_report',
+      db,
+      resolve(repo),
+      String(scene.from),
+      String(scene.to),
+      ...(multi ? [resolve(script)] : []),
+    ],
     { cwd: fileURLToPath(new URL('../../', import.meta.url)) },
   )
-  c.camps = stdout.trim()
+  if (multi) plan.finale = JSON.parse(stdout)
+  else c.camps = stdout.trim()
   if (!c.camps) throw Error('В выбранной ветке нет войн для сравнения лагерей')
 }
 if (c.camps) {
@@ -146,10 +162,10 @@ const onlyFinale = images || mode === 'finale' || mode === 'proof'
 const parts = [scene, ...(mode === 'audit' ? [] : (plan.finale ?? []))]
 if (onlyFinale && parts.length === 1) throw Error('Missing finale')
 if (parts.length > 1 && (!c.camps || !plan.scene || plan.shots))
-  throw Error('The finale requires a two-camp scene')
+  throw Error('The finale requires a camp scene')
 for (const part of parts.slice(1)) {
   if (images && plan.quick && plan.language === 'en' && part.titleEn) part.title = part.titleEn
-  if (!part.title || (part.side != null && !['F:A', 'F:B'].includes(part.side)))
+  if (!part.title || (part.side != null && !(multi ? /^F:M[1-9]\d*$/ : /^F:[AB]$/).test(part.side)))
     throw Error('Invalid finale chapter')
 }
 const fractions =
@@ -411,7 +427,7 @@ try {
       for (const [i, sheet] of sheets.entries()) {
         png = resolve(stage, 'current.png')
         sheet.title = await page.evaluate((i) => studio.saveSheet(i), i)
-        const name = report.add(index + 1, title, sheet)
+        const name = report.add(index + 1, multi && part.side ? sheet.title : title, sheet)
         await rename(png, resolve(stage, name))
         png = undefined
         console.log(name, sheet.width + '×' + sheet.height, sheet.title)
