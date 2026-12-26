@@ -1,6 +1,6 @@
 import type { Replay } from '../src/data'
 import { supplyKey } from '../src/supply'
-import { costKeys, damage, forces, type History, type Reading } from './frontHistory'
+import { costKeys, damage, forces, lossCounts, type History, type Reading } from './frontHistory'
 
 export type Trace = { mean: Reading; points: (number | null)[] }
 export type Profile = [Trace, Trace]
@@ -24,7 +24,7 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
 
   // Average quantities and costs independently. A missing price must not erase
   // the count, and the mean cost cannot be inferred from the mean count.
-  for (const key of [...forces, ...costKeys, supplyKey])
+  for (const key of [...forces, ...costKeys, 'issued_units', supplyKey])
     series[key] = pair((j) => {
       const values = samples.map((s) => s.values[key][j])
       const points = values.map((v) => v.value)
@@ -115,5 +115,13 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
     })
     return ledger
   })
-  return { series, totals, days, time, starts }
+  // Counters are already clipped to the same PvP periods as the IC totals.
+  // Keep the count and its daily rate separate from all chart geometry.
+  const counts = lossKeys.map((_, k) =>
+    k === 0 ? totals[0].map((v) => v.mean) : samples.at(-1)!.values[lossCounts[k]],
+  )
+  const daily = counts.map((pair) =>
+    pair.map(({ value, sign }) => (days && value != null ? { value: value / days, sign } : missing)),
+  )
+  return { series, totals, counts, daily, days, time, starts }
 }

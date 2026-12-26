@@ -227,6 +227,7 @@ export class Finale extends PageArt {
           this.stats.playerFronts ?? this.plan.playerFronts,
           this.stats.playerFronts != null,
           this.stats.frontDamage,
+          this.stats.frontCounts,
         )
         if (!this.histories.length && this.map) throw Error('No major fronts in the selected scene')
         return

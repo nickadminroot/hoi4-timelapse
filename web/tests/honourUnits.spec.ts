@@ -228,6 +228,8 @@ test('air lines plot replacement IC and reject legacy counts, including hidden c
   }
   const page = graph([row('A', 210), row('B', 50)])
   expect(contributionAt(page.trend!, Infinity).amounts).toEqual([210, 50])
+  expect(contributionAt(page.trend!, Infinity).counts).toEqual([9, 9])
+  expect(contributionAt(page.trend!, at(0.5)).counts).toEqual([4.5, 4.5])
   expect(contributionAt(page.trend!, at(0.5)).amounts).toEqual([105, 25])
   expect(labels(page, 0).text).toContain('СБИТО САМОЛЁТОВ, IC')
   expect(graph([row('A'), row('B')]).trend!.peak).toBe(0)

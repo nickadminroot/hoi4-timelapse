@@ -347,9 +347,11 @@ def report(db, path, plan, first, last, root, film, *, images=False, quick=False
 
             movie_naval.prepare(db, data, first, last, root, plan)
     if history:
+        from .front_counts import front_counts
         from .movie_stock import front_stock
 
         data["frontStock"] = front_stock(db, root)
+        data["frontCounts"] = front_counts(db, root)
     return data
 
 

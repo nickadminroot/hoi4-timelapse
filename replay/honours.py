@@ -117,10 +117,11 @@ def table(data, dates, years, *, air=False, gaps=(), include=(), timeline=False)
 
     annual = Counter()
     increments = defaultdict(list)
-    # The absolute lines and the unadjusted exchange table use the same fields.
-    # Use a separate event key so an old aircraft count cannot be labelled IC.
+    # The air chart needs both measures for the same victory: aircraft on
+    # the sector, replacement cost on the vertical axis. Keep legacy counts.
     events = defaultdict(list)
-    field = "ic" if air else "men"
+    ic_events = defaultdict(list)
+    field = "kills" if air else "men"
     indexes = {i: j for j, i in enumerate(sorted(dates))}
     start = dates[min(dates)]
     for (i, tag), values in data.items():
@@ -129,6 +130,8 @@ def table(data, dates, years, *, air=False, gaps=(), include=(), timeline=False)
         annual[tag, hour // YEAR - 5000] += amount
         if timeline and values[field]:
             events[tag].append((indexes[i], values[field]))
+        if timeline and air and values["ic"]:
+            ic_events[tag].append((indexes[i], values["ic"]))
         if timeline and amount:
             increments[tag].append((indexes[i], amount))
 
@@ -167,7 +170,8 @@ def table(data, dates, years, *, air=False, gaps=(), include=(), timeline=False)
                 **(
                     {
                         "increments": sorted(increments[tag]),
-                        ("icEvents" if air else "events"): sorted(events[tag]),
+                        "events": sorted(events[tag]),
+                        **({"icEvents": sorted(ic_events[tag])} if air else {}),
                     }
                     if timeline
                     else {}

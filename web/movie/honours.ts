@@ -18,7 +18,6 @@ type Row = Contribution & {
   visible: boolean
   gap: boolean
   values: Dict<number>
-  icEvents?: [number, number][]
 }
 type Table = { rows: Row[]; total: Dict<number> }
 export type Honours = {
@@ -76,17 +75,14 @@ export function honoursPages(
       result.push({ air, mode: 'missing', years, rows: [] })
       continue
     }
-    // Older air reports used events for aircraft counts. Only use explicitly
-    // priced observations on an IC axis, including every hidden participant.
-    const rows = air ? data.rows.map((r) => ({ ...r, events: r.icEvents })) : data.rows
-    const visible = rows
+    const visible = data.rows
       .filter((r) => r.visible)
       .map((r, i) => ({
         ...r,
         ...identity(r.tag),
         color: palette[i % palette.length],
       }))
-    const other = rows.filter((r) => !r.visible && r.impact > 0)
+    const other = data.rows.filter((r) => !r.visible && r.impact > 0)
     const chart = visible.filter((r) => r.impact > 0).sort((a, b) => b.impact - a.impact)
     if (other.length)
       chart.push({
@@ -100,6 +96,7 @@ export function honoursPages(
         history: years.map((_, i) => other.reduce((n, r) => n + r.history[i], 0)),
         gap: other.some((r) => r.gap),
         events: other.flatMap((r) => r.events ?? []),
+        icEvents: other.flatMap((r) => r.icEvents ?? []),
         increments: other.every((r) => r.increments) ? other.flatMap((r) => r.increments!) : undefined,
       })
     if (chart.length)
@@ -108,7 +105,7 @@ export function honoursPages(
         mode: 'impact',
         years,
         rows: chart,
-        trend: contributionHistory(chart, years, h.hours, other),
+        trend: contributionHistory(chart, years, h.hours, other, air),
       })
     visible.sort(
       (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.impact - a.impact || a.tag.localeCompare(b.tag),
@@ -227,8 +224,8 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
     mode === 'impact'
       ? air
         ? tr(
-            'Вклад учитывает воздушные победы и урон наземным и морским целям.',
-            'Contribution includes air victories and damage to ground and naval targets.',
+            'На секторах показано число сбитых самолётов. Вклад учитывает также урон наземным и морским целям.',
+            'Sectors show aircraft shot down. Contribution also includes damage to ground and naval targets.',
           )
         : tr(
             'Вклад поровну учитывает потери противника в людях и стоимости техники за вычетом урона авиации.',
@@ -251,7 +248,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
     .join(' ')
   if (foot) text(foot, 960, 1043, 21, 1704, 'center', muted, 530)
   if (mode === 'impact') {
-    const trend = page.trend ?? contributionHistory(rows, years)
+    const trend = page.trend ?? contributionHistory(rows, years, undefined, [], air)
     const current = contributionAt(trend, legend == null ? time : Infinity)
     const cx = 401,
       cy = 626,
@@ -275,7 +272,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
         pad = Math.min(0.006, (to - from) * 0.095)
       ring(from + pad, to - pad, 164, 272, row.color)
       if (row.player) ring(from + pad, to - pad, 279, 286, gold)
-      const count = current.amounts[i]
+      const count = current.counts[i]
       sectorLabel(
         c,
         cx,

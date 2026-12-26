@@ -151,6 +151,7 @@ class AirExchange(unittest.TestCase):
             baseline = report()
             add_costs(db, Path(name), dates, rows)
             actual = report()
+            self.assertEqual(actual["A"]["events"], [(1, 2), (2, 1)])
             self.assertEqual(actual["A"]["icEvents"], [(1, 62), (2, 41)])
             self.assertEqual(actual["A"]["values"]["ic"], 103)
             self.assertEqual(actual["V"]["values"]["icLost"], 31 * 4 + 63 * 3 + 41)

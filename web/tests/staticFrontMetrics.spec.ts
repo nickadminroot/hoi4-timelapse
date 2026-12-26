@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { frontHistories, type FrontDamage, type FrontStock } from '../movie/frontHistory'
+import { frontHistories, type FrontCounts, type FrontDamage, type FrontStock } from '../movie/frontHistory'
 import { overview } from '../movie/staticFrontMetrics'
 import type { Counts, Replay, Track } from '../src/data'
 
@@ -8,6 +8,7 @@ function report(dates: number[], values: number[], losses: number[], periods = [
   // Deliberately compress the playback clock and reverse the order of the
   // combatants. Neither choice should affect the time average or attribution.
   const stock: FrontStock = { 1: {} },
+    counts: FrontCounts = { 1: {} },
     hits: FrontDamage = { 1: {} }
   const points: Track['points'] = dates.map((_, i) => {
     const n = i + 1,
@@ -35,6 +36,7 @@ function report(dates: number[], values: number[], losses: number[], periods = [
       A: [3 * qty, 0, qty / 5, 0, (qty * n) / 2, 0, (8 - n) * qty, 0],
       B: [400, 0], // Legacy rows have counts but no IC by type.
     }
+    counts[1][n] = { A: [qty * 5, losses[i] * 3, 7], B: [0, 0, 0] }
     hits[1][n] = { A: [n, n + 1], B: [n * 10, 0] }
     return [n, 1, i % 2 ? { B: b, A: a } : { A: a, B: b }]
   })
@@ -52,17 +54,19 @@ function report(dates: number[], values: number[], losses: number[], periods = [
     { 1: range },
     true,
     hits,
+    counts,
   )
   return { row, frames, ...overview(row, frames) }
 }
 
 test('static charts weight fielded strength by actual time and supply by demand; both sides share dates', () => {
-  const { days, time, series: s, totals } = report([0, 24, 96], [0, 100, 200], [500, 540, 600])
+  const { days, time, series: s, totals, counts, daily } = report([0, 24, 96], [0, 100, 200], [500, 540, 600])
   expect(days).toBe(4)
   expect(time).toEqual([0, 0.25, 1])
   expect(s.soldiers[0].mean.value).toBe(125)
   expect(s.soldiers[1].mean.value).toBe(10)
   expect(s.issued_ic[0].mean).toEqual({ value: 375, sign: '≈' })
+  expect(s.issued_units[0].mean.value).toBe(625)
   expect(s.tanks[0].mean.value).toBe(12.5)
   expect(s.planes[0].mean.value).toBe(125)
   expect(s.field_artillery_ic[0].mean.value).toBe(25)
@@ -82,6 +86,8 @@ test('static charts weight fielded strength by actual time and supply by demand;
   expect(s.air[0].points).toEqual([120, 120, 60])
   expect(s.air[0].mean.value).toBe(75)
   expect(totals[2][0].points).toEqual([0, 120, 300])
+  expect(counts.map((p) => p[0].value)).toEqual([100, 300, 10])
+  expect(daily.map((p) => p[0].value)).toEqual([25, 75, 2.5])
 })
 
 test('a gap in prices breaks the cost trace and hides the split while retaining the mean count', () => {
@@ -99,6 +105,8 @@ test('a gap contributes no time or losses to the selected intervals', () => {
     starts,
     series: s,
     totals,
+    counts,
+    daily,
   } = report(
     [0, 24, 48, 200, 224],
     [0, 100, 9999, 200, 300],
@@ -114,6 +122,8 @@ test('a gap contributes no time or losses to the selected intervals', () => {
   expect(s.people[0].mean.value).toBe(9)
   expect(s.org_damage[0].mean.value).toBe(5.5)
   expect(totals[0][0].points).toEqual([0, 8, 15, 18])
+  expect(counts[1][0].value).toBe(54)
+  expect(daily[2][0].value).toBeCloseTo(0.9)
 })
 
 test('repeat saves add no time and missing counters do not become zero or a seven-day estimate', () => {

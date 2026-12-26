@@ -6,6 +6,9 @@ import { signs, type Sign } from '../src/symbols'
 import { face, sans } from './sidebar'
 import {
   chartKey,
+  forceLabel,
+  lossCounts,
+  weeklyCounts,
   damage,
   forces,
   lossMetrics,
@@ -34,21 +37,23 @@ const margin = 76,
   right = 1920 - margin,
   middle = (left + right) / 2
 const text = msg.finale
+const ground = tr('Техника · шт.', 'Equipment · units')
 export const rows: Record<string, [Sign, string]> = {
   soldiers: ['soldier', msg.manpower],
-  issued_ic: ['crate', msg.equipmentIc],
+  issued_ic: ['crate', ground],
   field_artillery: ['gun', msg.companiesGuns],
   tanks: ['tank', msg.tanks],
   planes: ['plane', msg.aircraft],
   org_damage: ['battle', text.toOrg],
   str_damage: ['shield', text.toStrength],
   week_casualties: ['soldier', msg.lossesManpower],
-  week_ground_ic: ['crate', msg.equipmentIc],
-  week_air_ic: ['plane', msg.airForce + ' · IC'],
+  week_ground_ic: ['crate', ground],
+  week_air_ic: ['plane', msg.aircraft + ' · ' + msg.lossesUnits],
 }
+export const byCost = tr('по IC', 'by IC')
 export const equipmentNote = tr(
-  'Орудия, танки и самолёты в строю указаны в штуках. Сравнение по известной стоимости в IC.',
-  'Fielded guns, tanks and aircraft are counted in units and compared by known cost in IC.',
+  'Техника и самолёты в штуках. Графики, полосы и соотношения по стоимости в IC.',
+  'Equipment and aircraft are counted in units. Curves, bars and ratios use replacement cost in IC.',
 )
 export function amount({ value, sign }: Reading, digits = 0) {
   if (value == null) return '—'
@@ -57,10 +62,10 @@ export function amount({ value, sign }: Reading, digits = 0) {
   return fmt(sign === '≥' ? Math.floor(value * 10 ** places) / 10 ** places : value, places)
 }
 
-// A shared region can attribute fractions of IC to different fronts. Keep
-// precision for small totals and round large ones in both layouts.
+// Some aircraft and ground losses are allocated across several fronts.
+// Round the final count once, after combining all intervals.
 export function lossTotal(row: Reading) {
-  return amount(row, (row.value ?? 0) < 100 ? 2 : 0)
+  return amount(row)
 }
 
 // Both values always refer to the column's own side. The longer bar favours
@@ -309,7 +314,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
           span - 8,
         )
       label(
-        amount(values[key][j], small ? 1 : 0),
+        amount(values[forceLabel(key)][j], small ? 1 : 0),
         j ? end : x,
         y + 1,
         small ? 28 : 32,
@@ -358,9 +363,8 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     const y = 591 + 54 * i,
       pair = values[key]
     for (const j of [0, 1]) {
-      const digits = key.endsWith('_ic') && (pair[j].value ?? 0) < 10 ? 2 : 0
       label(
-        amount(pair[j], digits),
+        lossTotal(values[weeklyCounts[i]][j]),
         j ? right : left,
         y + 1,
         32,
@@ -380,8 +384,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     const x = lerp(margin, right - width, metric / 2)
     caption(weeklyRows[metric], x + width / 2, 819, 27)
     for (const j of [0, 1]) {
-      const { value, sign } = pair[j]
-      const total = lossTotal({ value, sign })
+      const total = lossTotal(metric === 0 ? pair[j] : values[lossCounts[metric]][j])
       label(total, j ? x + width : x, 819, 35, 770, sides[j].color, j ? 'right' : 'left', 166)
     }
     trend(metric, x, 859, width, 128)
@@ -399,8 +402,19 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
           740,
           sides[j].color,
           j ? 'left' : 'right',
-          115,
+          90,
         )
+        if (metric > 0 && j === 1)
+          label(
+            byCost,
+            centre + 23 + Math.min(90, c.measureText(fmt(ratio, ratio < 10 ? 2 : 1)).width),
+            1019,
+            20,
+            580,
+            muted,
+            'left',
+            53,
+          )
       }
     }
     if (first !== last) {

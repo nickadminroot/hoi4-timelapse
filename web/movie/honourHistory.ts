@@ -8,6 +8,7 @@ export type Contribution = {
   history: number[]
   increments?: [number, number][]
   events?: [number, number][]
+  icEvents?: [number, number][]
   player: boolean
 }
 
@@ -28,10 +29,10 @@ function cumulativeImpact(rows: Contribution[], clock: number[], dated: boolean 
   })
 }
 
-function countryTotals(rows: Contribution[], length: number) {
+function countryTotals(rows: Contribution[], length: number, key: 'events' | 'icEvents') {
   return rows.map((row) => {
     const line = new Float64Array(length)
-    for (const [i, amount] of row.events ?? []) line[i] += amount
+    for (const [i, amount] of row[key] ?? []) line[i] += amount
     for (let j = 1; j < length; j++) line[j] += line[j - 1]
     return line
   })
@@ -44,6 +45,7 @@ export function contributionHistory(
   years: number[],
   hours?: number[],
   minors: Contribution[] = [],
+  air = false,
 ) {
   const dated = hours && hours.length > 1 && hours.at(-1)! > hours[0] && rows.every((r) => r.increments)
   const clock = dated ? hours : Array.from({ length: years.length + 1 }, (_, i) => i)
@@ -51,8 +53,10 @@ export function contributionHistory(
     span = clock.at(-1)! - from || 1
   const x = clock.map((h) => (h - from) / span)
   const curves = cumulativeImpact(rows, clock, dated)
-  const lines = dated ? countryTotals(rows, clock.length) : []
-  const minorLines = dated ? countryTotals(minors, clock.length) : []
+  const metric = air ? 'icEvents' : 'events'
+  const lines = dated ? countryTotals(rows, clock.length, metric) : []
+  const minorLines = dated ? countryTotals(minors, clock.length, metric) : []
+  const labels = dated && air ? countryTotals(rows, clock.length, 'events') : lines
   const peak = Math.max(0, ...lines.map((line) => line.at(-1)!))
   const axis = absoluteAxis(peak)
   const ticks = dated ? yearTicks(from, clock.at(-1)!) : []
@@ -68,6 +72,7 @@ export function contributionHistory(
     x,
     curves,
     lines,
+    labels,
     minorLines,
     axis,
     peak,
@@ -104,6 +109,7 @@ export function contributionAt(history: ContributionHistory, time: number) {
     i,
     edge: dated ? progress : x[i],
     amounts: history.lines.map(read),
+    counts: history.labels.map(read),
     minorValues: history.minorLines.map(read),
     values,
     shares,

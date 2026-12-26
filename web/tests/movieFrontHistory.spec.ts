@@ -11,6 +11,7 @@ import {
   participants,
   secondsPerFront,
   theatre,
+  type FrontCounts,
   type FrontStock,
 } from '../movie/frontHistory'
 import type { Counts, Replay, Track } from '../src/data'
@@ -440,9 +441,17 @@ function marks(draw: (c: CanvasRenderingContext2D) => void) {
   }
 }
 
-test('film and PNG compare tank costs, print counts, and label both air loss charts in IC', () => {
+test('film and PNG plot IC and label deployed and lost equipment in units even with opposite ranks', () => {
   const army = (tanks: number, ic: number) =>
-    side(0, { tanks, loss_aircraft: tanks, week_aircraft: tanks, loss_air_ic: ic, week_air_ic: ic })
+    side(0, {
+      tanks,
+      loss_aircraft: ic ? tanks : 0,
+      week_aircraft: tanks,
+      loss_air_ic: ic,
+      week_air_ic: ic,
+      loss_ground_ic: ic * 3,
+      week_ground_ic: ic * 3,
+    })
   const r = repo({ 1: track(line(1, army(2, 0), army(8, 0)), line(2, army(2, 90), army(8, 30))) })
   r.meta.frames.forEach((f, i) => (f.hours = r.clock[i]))
   r.date = () => '1940-01-01 00:00'
@@ -452,9 +461,18 @@ test('film and PNG compare tank costs, print counts, and label both air loss cha
       2: { 'F:A': [800, 0, 0, 0, 120, 0, 0, 0], 'F:B': [800, 0, 0, 0, 40, 0, 0, 0] },
     },
   }
+  const units: FrontCounts = {
+    1: {
+      1: { 'F:A': [12, 31, 0], 'F:B': [20, 2, 0] },
+      2: { 'F:A': [14, 46, 7], 'F:B': [24, 33, 19] },
+    },
+  }
   const render = () => {
     const frame: FrontFrame = {
-      page: historyAt(frontHistories(r, scene, [[1, 'Front']], stock), finish),
+      page: historyAt(
+        frontHistories(r, scene, [[1, 'Front']], stock, undefined, false, undefined, units),
+        finish,
+      ),
       title: 'Front',
       map: {} as HTMLCanvasElement,
       sides: ['#aa0000', '#0000aa'].map((color) => ({ name: color, color, flags: [] })),
@@ -468,20 +486,27 @@ test('film and PNG compare tank costs, print counts, and label both air loss cha
   // At the last save 2 tanks cost 3 times as much as 8. The time average is 2:1.
   expect(film.text(369)).toEqual(['×3', '2', '8'])
   expect(film.widths(355)).toEqual([-207, -207, 207, 69])
-  expect(png.text(252)).toEqual(['800', '800'])
+  expect(png.text(252)).toEqual(['13', '22'])
   expect(png.text(400)).toEqual(['2', '8'])
   expect(png.widths(417)).toEqual([138, -69, 2])
   expect(png.lines).toContainEqual([408, 408, 376])
-  const air = msg.airForce + ' · IC'
+  const air = msg.aircraft + ' · ' + msg.lossesUnits
   expect(film.text(692)).toContain(air)
-  expect(film.text(700)).toEqual(['90', '30'])
+  expect(film.text(700)).toEqual(['2', '8'])
+  expect(film.text(646).slice(-2)).toEqual(['7', '19'])
   expect(film.widths(711)).toEqual([56, 167, 3])
-  expect(film.text(819)).toEqual(expect.arrayContaining([air, '90', '30']))
+  expect(film.text(819)).toEqual(expect.arrayContaining([air, '2', '8', '15', '31']))
   expect(png.text(863)).toContain(air)
-  expect(png.text(869)).toEqual(['90', '30'])
+  expect(png.text(869)).toEqual(['2', '8'])
+  expect(png.text(793)).toEqual(['15', '31'])
   expect(png.text(1017)).toContain(air)
-  expect(png.text(1016)).toEqual(expect.arrayContaining(['90', '30']))
+  expect(png.text(1016)).toEqual(expect.arrayContaining(['2', '8', '15', '31']))
 
+  expect(png.text(1261)).toContain('3 ∶ 1')
+  expect(png.text(1261).filter((s) => s === 'по IC')).toHaveLength(2)
+  expect(film.text(1019).filter((s) => s === 'по IC')).toHaveLength(2)
+  delete units[1][2]
+  expect(render().png.text(1016).slice(2, 4)).toEqual(['—', '—'])
   for (const n of [1, 2]) stock[1][n] = { 'F:A': [800, 0], 'F:B': [800, 0] }
   const legacy = render()
   expect(legacy.film.text(369)).toEqual(['2', '8'])
@@ -491,7 +516,7 @@ test('film and PNG compare tank costs, print counts, and label both air loss cha
   expect(legacy.png.lines.some((ys) => ys.some((y) => y >= 376 && y <= 424))).toBe(false)
 })
 
-test('cost labels keep small debits and omit accuracy signs in both layouts', () => {
+test('count labels keep small debits and omit accuracy signs in both layouts', () => {
   expect(lossTotal({ value: 24353.8, sign: '≈' })).toBe('24 354')
   expect(lossTotal({ value: 24353.8, sign: '≥' })).toBe('24 353')
   expect(amount({ value: 0.0002, sign: '≈' })).toBe('0,0002')

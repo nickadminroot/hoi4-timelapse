@@ -19,8 +19,14 @@ const unpriced: Record<string, string> = {
 type Price = [ic: number, unpricedUnits: number]
 type Stock = Price | [...Price, ...Price, ...Price, ...Price]
 export type FrontStock = Record<number, Record<number, Record<string, Stock>>>
+type Quantities = [issued: number | null, lost: number | null, week: number | null]
+export type FrontCounts = Record<number, Record<number, Record<string, Quantities>>>
 export type FrontDamage = Record<number, Record<number, Record<string, [number, number]>>>
-// The order of the four pairs in Stock. Only the three type labels use units.
+// Quantity labels follow the same snapshots, cuts and sides as the IC traces.
+export const weeklyCounts = [weekPeople, 'week_ground_units', 'week_aircraft']
+export const lossCounts = ['front_losses', 'loss_ground_units', 'loss_aircraft']
+export const forceLabel = (key: string) => (key === 'issued_ic' ? 'issued_units' : key)
+// The order of the four pairs in Stock.
 const equipment = ['field_artillery', 'tanks', 'planes']
 export const chartKey = (key: string) => (equipment.includes(key) ? key + '_ic' : key)
 export const costKeys = equipment.map(chartKey)
@@ -75,7 +81,9 @@ function reading(side: Counts, base: Counts | undefined, key: string): Reading {
   const people = key === 'front_losses'
   const partial = people
     ? increased('estimated_losses')
-    : increased(unpriced[key]) || supplyOnly || (key === 'loss_air_ic' && increased('air_gaps'))
+    : (key in unpriced && increased(unpriced[key])) ||
+      supplyOnly ||
+      (key.startsWith('loss_air') && increased('air_gaps'))
   if (value == null || (!value && partial)) return { value: null, sign: '' }
   return { value, sign: !partial ? '' : people ? '≈' : '≥' }
 }
@@ -110,6 +118,7 @@ function history(
   stock?: FrontStock[number],
   periods?: PlayerPeriod[],
   hits?: FrontDamage[number],
+  counts?: FrontCounts[number],
 ) {
   const { clock } = repo
   const points = series.points.filter(([n]) => n >= from && n <= to)
@@ -136,7 +145,26 @@ function history(
         : codes[1] === 'F:A' || codes[0] === 'F:B'
     )
       codes.reverse()
-    const sides = codes.map((k) => totals[k])
+    // Resolve the original combat side before clipping. A preceding, hidden
+    // snapshot may still be the baseline of the next PvP interval.
+    const align = <T>(items?: Record<string, T>) => {
+      const aligned = new Map<string, T>()
+      for (const [key, item] of Object.entries(items ?? {})) {
+        const code = repo.plan && !codes.includes(key) ? campAt(repo.plan, key, n) : key
+        if (code && codes.includes(code)) aligned.set(code, item)
+      }
+      return aligned
+    }
+    const pieces = align(counts?.[n])
+    const sides = codes.map((k) => {
+      const q = pieces.get(k)
+      if (!q) return totals[k]
+      const row: Counts = { ...totals[k] }
+      if (q[0] != null) row.issued_units = q[0]
+      if (q[1] != null) row.loss_ground_units = q[1]
+      if (q[2] != null) row.week_ground_units = q[2]
+      return row
+    })
     const period = periods?.find((p) => n >= p.from && n <= p.to)
     previous = codes
     if (periods && !period) {
@@ -167,15 +195,14 @@ function history(
     const before = start && last ? clock[n - 2] : hours.at(-1)
     playHours.push((playHours.at(-1) ?? 0) + (hour - (before ?? hour)))
     hours.push(hour)
-    const issued = new Map<string, Stock>()
-    for (const [key, amount] of Object.entries(stock?.[n] ?? {})) {
-      const code = repo.plan && !codes.includes(key) ? campAt(repo.plan, key, n) : key
-      if (code && codes.includes(code)) issued.set(code, amount)
-    }
+    const issued = align(stock?.[n])
     const values: Pairs = {}
+    for (const key of lossCounts.slice(1))
+      values[key] = sides.map((side, j) => carry(reading(side, bases[j], key), carried?.values[key][j]))
+    values.issued_units = sides.map((s) => current(s, 'issued_units'))
     for (const [index, key] of stockKeys.entries())
       values[chartKey(key)] = codes.map((code, j) => price(issued.get(code), index, sides[j][key]))
-    for (const key of ['soldiers', ...equipment, ...damage, ...weeklyRows])
+    for (const key of ['soldiers', ...equipment, ...damage, ...weeklyRows, ...weeklyCounts.slice(1)])
       values[key] = sides.map((side) =>
         hour - excluded < 7 * 24 && !forces.includes(key) ? { value: null, sign: '' } : current(side, key),
       )
@@ -187,12 +214,7 @@ function history(
     values[supplyKey] = sides.map((side) => ({ value: supplyRatio(side), sign: '' }))
     const sample: Sample = { n, period, codes, values, losses, battles, supply: sides }
     if (hits) {
-      const dealt = hits[n] ?? {}
-      const aligned = new Map<string, number[]>()
-      for (const [key, amount] of Object.entries(dealt)) {
-        const code = repo.plan && !codes.includes(key) ? campAt(repo.plan, key, n) : key
-        if (code && codes.includes(code)) aligned.set(code, amount)
-      }
+      const aligned = align(hits[n])
       // A scenario starts at a snapshot. Its first interval ends at the
       // next save, even if the first counters already contain old damage.
       sample.inflicted = codes.map((k) => (n === from ? [0, 0] : aligned.get(k)))
@@ -234,6 +256,7 @@ export function frontHistories(
   periods?: Plan['playerFronts'],
   allPlayers = false,
   hits?: FrontDamage,
+  counts?: FrontCounts,
 ): History[] {
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
@@ -241,7 +264,7 @@ export function frontHistories(
   const rows = Object.entries(repo.series.fronts).flatMap(([key, v]) => {
     if ((allPlayers || periods) && !periods?.[+key]?.length) return []
     if (!allPlayers && selected && !titles.has(+key)) return []
-    return history(+key, v, repo, scene, stock?.[+key], periods?.[+key], hits?.[+key]) ?? []
+    return history(+key, v, repo, scene, stock?.[+key], periods?.[+key], hits?.[+key], counts?.[+key]) ?? []
   })
   // Static reports receive prefiltered intervals. Never apply the film ranking twice.
   if (allPlayers)
