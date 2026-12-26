@@ -391,6 +391,10 @@ class Campaign:
         preference = folder / "camps.json"
         if preference.is_file():
             self.item["camps"] = json.loads(preference.read_text())
+        # A stable player/renderer sharing this library still understands
+        # camps.json. Keep the experimental mode as a separate preference.
+        if (folder / "multiple-camps.json").is_file():
+            self.item["camps"] = "multi"
         for name, key in (("camp-colors", "campColors"), ("camp-names", "campNames")):
             path = folder / f"{name}.json"
             if path.is_file():
@@ -567,10 +571,13 @@ class Library:
 
     def set_camps(self, campaign, anchor):
         with self.lock:
-            path = campaign.folder / "camps.json"
+            multiple = campaign.folder / "multiple-camps.json"
+            path = multiple if anchor == "multi" else campaign.folder / "camps.json"
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(anchor))
             tmp.replace(path)
+            if path != multiple:
+                multiple.unlink(missing_ok=True)
             campaign.item = dict(campaign.item, camps=anchor)
 
     def listing(self):

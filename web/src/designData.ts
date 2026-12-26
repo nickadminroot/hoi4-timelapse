@@ -82,7 +82,7 @@ export type DesignSeries = {
   id: string
   kind: DesignKind
   tag: string
-  side: 'F:A' | 'F:B' | null
+  side: `F:${string}` | null
   title: string
   // Family totals. A battle can include more than one revision.
   battles?: number

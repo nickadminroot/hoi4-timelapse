@@ -1,4 +1,4 @@
-"""Break the movie's two camp totals down without changing an imported replay."""
+"""Break camp totals down without changing an imported replay."""
 
 import json
 import sys
@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from functools import cache
 from pathlib import Path
 
-from .camps import CAMPS, camps, side_at
+from .camps import camp_codes, camps, side_at
 from .core import packed, snapshot
 from .forces import is_artillery
 from .prices import air_class
@@ -161,7 +161,7 @@ def breakdown(db, plan, first, last, *, trends=False):
             "airGaps": [],
             "flags": {},
         }
-        for key in CAMPS
+        for key in camp_codes(plan)
     }
     roles = {
         k: role.removeprefix("cv_")
@@ -241,7 +241,7 @@ def breakdown(db, plan, first, last, *, trends=False):
             (first, last),
         ):
             # As in flights(), an empty tag means the entire log is incomplete.
-            for side in CAMPS:
+            for side in result:
                 if tag and side_at(plan, tag, i) != side:
                     continue
                 gaps = result[side]["airGaps"]

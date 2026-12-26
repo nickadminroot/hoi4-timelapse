@@ -1,14 +1,21 @@
-"""Infer two camps from the diplomatic history of an immutable recording."""
+"""Infer camps from the diplomatic history of an immutable recording."""
 
 from bisect import bisect_right
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import groupby
 
 from .core import snapshot
+from .multiple_camps import multiple_camps
 
 CAMPS = ("F:A", "F:B")
+
+
+def camp_codes(plan) -> tuple[str, ...]:
+    if plan is not None and "groups" in plan:
+        return tuple(group["code"] for group in plan["groups"])
+    return CAMPS
 
 
 @dataclass
@@ -19,7 +26,14 @@ class Period:
     subject: str | None
     start: int
     end: int
-    fought: bool = False
+    first_war: int | None = None
+    last_war: int | None = None
+    # Separate simultaneous opponents from successive, unrelated wars.
+    opponent_sets: set[frozenset[int]] = field(default_factory=set, repr=False)
+
+    @property
+    def fought(self):
+        return self.first_war is not None
 
 
 class Relations:
@@ -81,7 +95,7 @@ def _naval_history(db, plan):
     ):
         hours.append(hour)
         starts[frame] = runs.setdefault(run, frame)
-    history = {side: defaultdict(lambda: [0, 0, 0]) for side in CAMPS}
+    history = {side: defaultdict(lambda: [0, 0, 0]) for side in camp_codes(plan)}
 
     def record(frame, hour, owner, killer=None, count=None):
         day = snapshot_at(hours, starts[frame], frame, hour)
@@ -168,12 +182,18 @@ def _history(frames):
             current[tag] = i
             periods[i].end = frame
             if opponents:
-                periods[i].fought = True
+                if not periods[i].fought:
+                    periods[i].first_war = frame
+                periods[i].last_war = frame
             if side != tag:
                 leader = factions.setdefault(side, i)
                 if leader != i:
                     allies.add((leader, i))
         for tag, opponents in enemies.items():
+            if tag in current and len(opponents) > 1:
+                periods[current[tag]].opponent_sets.add(
+                    frozenset(current[o] for o in opponents if o in current)
+                )
             for other in opponents:
                 if tag < other and tag in current and other in current:
                     wars.add((current[tag], current[other]))
@@ -181,8 +201,8 @@ def _history(frames):
     return periods, allies, wars, continuity
 
 
-def _append(rows, start, end, side):
-    if rows and rows[-1][1] + 1 == start and rows[-1][2] == side:
+def _append(rows, start, end, side, *, split=False):
+    if rows and not split and rows[-1][1] + 1 == start and rows[-1][2] == side:
         rows[-1][1] = end
     else:
         rows.append([start, end, side])
@@ -229,7 +249,8 @@ def _solve(history, anchor, result):
             result["conflicts"].append([max(p.start, q.start), p.tag, q.tag])
 
 
-def solve(histories, anchor=None):
+def solve(histories, anchor=None, *, db=None):
+    histories = tuple(histories)  # Both the actor list and the solver need each run.
     opponents = defaultdict(set)
     for periods, _, wars, _ in histories:
         for a, b in wars:
@@ -237,7 +258,7 @@ def solve(histories, anchor=None):
             opponents[left].add(right)
             opponents[right].add(left)
     actors = sorted(opponents, key=lambda tag: (-len(opponents[tag]), tag))
-    if anchor and anchor not in opponents:
+    if anchor and anchor != "multi" and anchor not in opponents:
         raise ValueError("Опорная страна не участвовала в войнах этой записи")
     anchor = anchor or (actors[0] if actors else None)
     result = {
@@ -246,8 +267,19 @@ def solve(histories, anchor=None):
         "spans": defaultdict(list),
         "conflicts": [],
     }
-    for history in histories:
-        _solve(history, anchor, result)
+    if anchor == "multi":
+        result["groups"], intervals = multiple_camps(histories, actors, db)
+        for tag, rows in intervals.items():
+            previous = None
+            for start, end, side, original in rows:
+                # Preserve the identity boundary even within one coalition.
+                _append(
+                    result["spans"][tag], start, end, side, split=original != previous
+                )
+                previous = original
+    else:
+        for history in histories:
+            _solve(history, anchor, result)
     return result
 
 
@@ -262,8 +294,9 @@ def _read(database):
 
 @lru_cache(maxsize=24)
 def camps(database, anchor=None):
-    plan = solve(_read(database), anchor)
+    histories = _read(database)
     with snapshot(database) as db:
+        plan = solve(histories, anchor, db=db)
         plan["navy"] = _naval_history(db, plan)
         # Avoid loading historical frames in the UI just to show a flag.
         plan["identity"] = {}

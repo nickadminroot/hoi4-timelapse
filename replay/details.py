@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from .camps import CAMPS, at, month_end, side_at, snapshot_at
+from .camps import at, camp_codes, month_end, side_at, snapshot_at
 from .core import rows
 from .flights import flights
 from .forces import _models, forces
@@ -304,7 +304,7 @@ def detail(
         return battle(db, frame, number)
     if what == "national":
         return national(db, frame, code)
-    membership = plan is not None and code in CAMPS
+    membership = plan is not None and code in camp_codes(plan)
     member_at = None
     if membership:
         tags = [k for k, v in sides.items() if v == code and not k.startswith("F:")]

@@ -749,7 +749,7 @@ export class Replay {
     navy?: NavalLedger,
   ) {
     addFrontLosses(meta, series, costs)
-    if (plan) groupReplay(meta, series, plan, this.name(plan.anchor), c.campNames?.[plan.anchor])
+    if (plan) groupReplay(meta, series, plan, (tag) => this.name(tag), c.campNames?.[plan.anchor])
     this.losses = new CountryLosses(meta, series, costs, plan, navy)
     this.clock = runTime(meta.frames)
     this.duration = this.clock.at(-1)!

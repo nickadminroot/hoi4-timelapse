@@ -5,7 +5,7 @@ import { msg } from '../src/i18n'
 import { frontHistories, type FrontStock } from './frontHistory'
 import type { AnnualMetric, Plan, Scene } from './scene'
 
-export type Side = (typeof camps)[number]
+export type Side = `F:${string}`
 export type Matrix = Dict<Dict<number>>
 export type National = 'output' | 'inflicted' | 'lost'
 type Report = Record<National | 'equipment', Matrix> & {
@@ -37,7 +37,7 @@ export type Totals = {
   partial: number[]
   ends: (number | null)[]
   sides: Record<
-    Side,
+    string,
     Report & {
       producers: Dict<Matrix>
       production: Matrix

@@ -367,6 +367,20 @@
 .d-camps {
   width: min(610px, 96vw);
 }
+.d-camps:has(.camp-multi) {
+  width: min(820px, 96vw);
+}
+.d-camps .camp-modes {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.camp-modes button {
+  white-space: normal;
+  height: auto;
+  padding: 6px;
+  text-align: center;
+}
 .camp-note {
   margin: 14px 0 20px;
 }
@@ -385,14 +399,34 @@
   margin-top: 18px;
   font-size: 13px;
 }
+.camp-tools {
+  flex-wrap: wrap;
+}
+.camp-tools > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+}
+.camp-tools b {
+  color: var(--ink);
+}
 .camp-roster {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(218px, 100%), 1fr));
+  align-items: start;
   gap: 22px;
   overflow: auto;
   max-height: min(36dvh, 350px);
   margin: 10px 0;
   padding-right: 6px;
+}
+.camp-multi .camp-roster {
+  max-height: min(45dvh, 430px);
+  gap: 12px 22px;
+}
+.camp-roster section {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .camp-roster h3 {
   position: sticky;
@@ -416,7 +450,40 @@
 .camp-changes button:hover:not(:disabled) { background: var(--hover); }
 .camp-changes .muted { min-width: 86px; }
 .camp-changes .actor { flex: 1; }
-.camp-swatch { width: 10px; height: 10px; border-radius: 2px; background: currentColor; box-shadow: 0 0 0 1px #ffffff40; }
+.camp-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #ffffff40;
+}
+.camp-transfer {
+  max-width: 57%;
+  overflow-wrap: anywhere;
+}
+.camp-transfer svg {
+  flex: none;
+}
+@media (max-width: 630px) {
+  .camp-changes button {
+    flex-wrap: wrap;
+  }
+  .camp-changes .camp-transfer {
+    order: 1;
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+  .d-camps .camp-roster {
+    row-gap: 10px;
+    overflow: visible;
+    max-height: none;
+    padding-right: 0;
+  }
+  .d-camps > footer {
+    padding: 12px 15px;
+  }
+}
 .camp-roster h3 span { gap: 7px; }
 .camp-changes p { margin-top: 12px; }
 .language-row {

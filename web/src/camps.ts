@@ -2,17 +2,20 @@ import { msg } from './i18n'
 import type { Dict, Frame, Meta, Series } from './data'
 
 export const camps = ['F:A', 'F:B'] as const
-type Camp = (typeof camps)[number]
 export type CampPlan = {
   anchor: string
+  groups?: { code: string; leader: string }[]
   identity?: Dict<[cosmetic: string, original: string, party: string]>
   navy?: Dict<Dict<[lost: number, sunk: number, convoys: number]>>
   actors: string[]
-  spans: Dict<[first: number, last: number, side: Camp][]>
+  spans: Dict<[first: number, last: number, side: string][]>
   conflicts: [frame: number, a: string, b: string][]
 }
+export function campCodes(plan: CampPlan): readonly string[] {
+  return plan.groups?.map(({ code }) => code) ?? camps
+}
 export function campNames(country: string, names?: Dict<string>): Dict<string> {
-  const label = (k: Camp) => typeof names?.[k] === 'string' && names[k].trim()
+  const label = (k: string) => typeof names?.[k] === 'string' && names[k].trim()
   return {
     'F:A': label('F:A') || msg.countryAndAllies(country),
     'F:B': label('F:B') || msg.opponentsOf(country),
@@ -65,7 +68,7 @@ function timing(field: string) {
     return 'end'
   return 'now'
 }
-function curves(meta: Meta, series: Series, plan: CampPlan) {
+function curves(meta: Meta, series: Series, plan: CampPlan, codes: readonly string[]) {
   const { fields, values } = series,
     modes = fields.map(timing)
   const rates = [
@@ -76,20 +79,22 @@ function curves(meta: Meta, series: Series, plan: CampPlan) {
   ] as const
   const ratios = rates.map(([k, x, y, s]) => [fields.indexOf(k), fields.indexOf(x), fields.indexOf(y), s])
   const actors = plan.actors.filter((tag) => plan.spans[tag] && values[tag])
+  const index = new Map(codes.map((code, i) => [code, i]))
   const timelines = actors.map((tag) => {
-    const side = new Int8Array(meta.frames.length).fill(-1)
-    for (const [a, b, c] of plan.spans[tag]) side.fill(camps.indexOf(c), a - 1, b)
+    const side = new Int32Array(meta.frames.length).fill(-1)
+    for (const [a, b, c] of plan.spans[tag]) side.fill(index.get(c) ?? -1, a - 1, b)
     return side
   })
-  const totals = camps.map(() => new Float64Array(fields.length))
+  const totals = codes.map(() => new Float64Array(fields.length))
   const navy = ['ships_lost', 'ships_sunk', 'convoys_lost'].map((key) => fields.indexOf(key))
   for (const code of Object.keys(values)) if (code.startsWith('F:')) delete values[code]
-  for (const code of camps) values[code] = []
+  for (const code of codes) values[code] = []
   for (const [i, f] of meta.frames.entries()) {
     const fresh = !i || meta.frames[i - 1].run !== f.run
     if (fresh) for (const total of totals) total.fill(NaN)
-    const rows = camps.map(() => Array<number | null>(fields.length).fill(null)),
-      active = [false, false]
+    // A camp may exist in a different run only. Allocate rows lazily so
+    // absent camps leave gaps without materialising all their fields.
+    const rows = new Array<(number | null)[]>(codes.length)
     for (let n = 0; n < actors.length; n++) {
       const now = timelines[n][i],
         then = fresh ? now : timelines[n][i - 1]
@@ -98,7 +103,7 @@ function curves(meta: Meta, series: Series, plan: CampPlan) {
         row = source[i],
         previous = fresh ? null : source[i - 1]
       if (!row) continue
-      if (now >= 0) active[now] = true
+      if (now >= 0) rows[now] ??= Array(fields.length).fill(null)
       for (let k = 0; k < fields.length; k++) {
         const value = row[k]
         if (value == null || modes[k] === 'country') continue
@@ -114,8 +119,12 @@ function curves(meta: Meta, series: Series, plan: CampPlan) {
         }
       }
     }
-    for (const [j, code] of camps.entries()) {
+    for (const [j, code] of codes.entries()) {
       const row = rows[j]
+      if (!row) {
+        values[code].push(null)
+        continue
+      }
       for (let k = 0; k < fields.length; k++) {
         if (!Number.isNaN(totals[j][k])) row[k] = totals[j][k]
       }
@@ -127,7 +136,7 @@ function curves(meta: Meta, series: Series, plan: CampPlan) {
       }
       for (const [k, x, y, s] of ratios)
         if (k >= 0) row[k] = row[y] && row[x] != null ? (row[x]! * s) / row[y]! : null
-      values[code].push(active[j] ? row : null)
+      values[code].push(row)
     }
   }
 }
@@ -142,16 +151,19 @@ function frontSide(plan: CampPlan, frame: number, a: string, b: string) {
   return (code: string) => (left === right ? code : (campAt(plan, code, frame) ?? code))
 }
 export function groupFrame(d: Frame, meta: Meta, plan: CampPlan) {
-  // Outside the two camps keep the actual belligerents for the map. A local
-  // alliance can fight as one side without becoming a third campaign total.
+  // Keep belligerents outside the plan together on the map even if their
+  // local alliance has no campaign total.
   const localSides = new Map<string, string>()
-  d.coalitions = {}
+  const present = new Set<string>()
   for (const [tag, nation] of Object.entries(d.nations)) {
     const side = campAt(plan, tag, d.frame)
     if (!side && nation[1]) localSides.set(tag, nation[0])
     nation[0] = side ?? tag
-    if (side) d.coalitions[side] = meta.factions[side].name
+    if (side) present.add(side)
   }
+  d.coalitions = {}
+  for (const side of plan.groups ? campCodes(plan) : present)
+    if (present.has(side)) d.coalitions[side] = meta.factions[side].name
   const byFront = new Map<number, (code: string) => string>()
   for (const f of d.fronts) {
     const side = frontSide(plan, d.frame, f.a, f.b)
@@ -189,23 +201,49 @@ export function opposition(plan: CampPlan, series: Series) {
   return leader
 }
 
+// The preview and the timeline use the same stable names. Count actual
+// countries across the recording, excluding the in-game faction aliases.
+export function campFactions(
+  plan: CampPlan,
+  series: Series,
+  name: (tag: string) => string,
+  customNames?: Dict<string>,
+): Meta['factions'] {
+  const color = 0xb8b8b8
+  if (!plan.groups) {
+    const names = campNames(name(plan.anchor), customNames)
+    return {
+      'F:A': { name: names['F:A'], leader: plan.anchor, color },
+      'F:B': { name: names['F:B'], leader: opposition(plan, series), color },
+    }
+  }
+  const leaders = new Map(plan.groups.map(({ code, leader }) => [code, leader]))
+  const allies = new Set<string>()
+  for (const tag of plan.actors)
+    for (const [, , code] of plan.spans[tag] ?? []) if (leaders.get(code) !== tag) allies.add(code)
+  const factions: Meta['factions'] = {}
+  for (const { code, leader } of plan.groups) {
+    const country = name(leader)
+    factions[code] = { name: allies.has(code) ? msg.countryAndAllies(country) : country, leader, color }
+  }
+  return factions
+}
+
 // Apply once to the newly decoded timeline. Disk snapshots stay untouched.
 export function groupReplay(
   meta: Meta,
   series: Series,
   plan: CampPlan,
-  country: string,
+  country: string | ((tag: string) => string),
   customNames?: Dict<string>,
 ) {
-  curves(meta, series, plan)
-  const names = campNames(country, customNames)
+  const codes = campCodes(plan)
+  curves(meta, series, plan, codes)
+  const name =
+    typeof country === 'function' ? country : (tag: string) => (tag === plan.anchor ? country : tag)
   // Original IDs and names are still needed by fronts in independent wars.
-  meta.tags = [...meta.tags, ...camps]
-  meta.factions = {
-    ...meta.factions,
-    'F:A': { name: names['F:A'], leader: plan.anchor, color: 0xb8b8b8 },
-    'F:B': { name: names['F:B'], leader: opposition(plan, series), color: 0xb8b8b8 },
-  }
+  meta.tags = [...meta.tags, ...codes]
+  meta.factions = { ...meta.factions, ...campFactions(plan, series, name, customNames) }
   for (const track of Object.values(series.fronts)) {
     for (const point of track.points) {
       const [a, b] = Object.keys(point[2])

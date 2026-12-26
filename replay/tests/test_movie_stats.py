@@ -42,6 +42,39 @@ class Finale(unittest.TestCase):
             "spans": {"A": [(1, 4, A)], "B": [(1, 4, B)], "C": [(1, 1, A), (2, 4, B)]},
         }
 
+    def test_three_camps_and_transfer_with_gaps(self):
+        a, b, c = codes = ("F:M1", "F:M2", "F:M3")
+        plan = {
+            "anchor": "multi",
+            "actors": self.plan["actors"],
+            "groups": [
+                {"code": k, "leader": leader} for k, leader in zip(codes, "ABX")
+            ],
+            "spans": {
+                "A": [(1, 4, a)],
+                "B": [(1, 4, b)],
+                "X": [(1, 4, c)],
+                "C": [(1, 1, a), (2, 4, c)],
+            },
+        }
+        self.db.executescript("""
+          CREATE TABLE air_losses(frame,tag,side,aircraft,total);
+          CREATE TABLE air_gaps(frame,tag);
+          INSERT INTO air_gaps VALUES (2,'X'), (3,'');
+          INSERT INTO air_losses VALUES (3,'C','own','fighter',11);
+        """)
+        sides = breakdown(self.db, plan, 1, 4)["sides"]
+        self.assertEqual(tuple(sides), codes)
+        self.assertEqual(sides[a]["output"], {"C": {1939: 4, 1940: 4}})
+        self.assertEqual(sides[b]["output"], {})
+        self.assertEqual(
+            sides[c]["output"], {"X": {1939: 450, 1940: 450}, "C": {1940: 12}}
+        )
+        self.assertEqual(sides[c]["aircraft"], {"fighter": {1940: 11}})
+        self.assertEqual(sides[c]["airGaps"], [1940])
+        self.assertEqual(sides[a]["airGaps"], [1940])
+        self.assertEqual(sides[b]["airGaps"], [1940])
+
     def test_production_by_initial_side_and_fractional_year(self):
         summary = breakdown(self.db, self.plan, 1, 4)
         a, b = (summary["sides"][k] for k in CAMPS)

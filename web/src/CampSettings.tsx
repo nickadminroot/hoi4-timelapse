@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Check, ChevronRight } from 'lucide-react'
 import { api, dateLabel, faction, request, saveParams } from './data'
 import { Actor, short } from './common'
-import { campAt, campNames, camps, changes, opposition, type CampPlan } from './camps'
+import { campAt, campCodes, campFactions, changes, type CampPlan } from './camps'
 import { campColorTag, color, hex, pigment } from './style'
 import type { Player } from './player'
 
@@ -11,31 +11,42 @@ export function CampSettings({ p }: { p: Player }) {
   const { repo } = p,
     active = repo.plan?.anchor ?? '',
     frame = p.closest + 1
-  const [on, toggle] = useState(!!active),
-    [anchor, choose] = useState(active)
-  const [plan, preview] = useState(repo.plan),
-    [busy, wait] = useState(false),
+  // Keep each preview when switching modes. An empty choice asks the server
+  // to pick an initial anchor for the two-camp view.
+  const [choice, choose] = useState(active || 'off')
+  const [pair, previewPair] = useState(active === 'multi' ? undefined : repo.plan)
+  const [multiple, previewMultiple] = useState(active === 'multi' ? repo.plan : undefined)
+  const [busy, wait] = useState(false),
     [error, fail] = useState('')
   const [history, view] = useState(false)
-  useEffect(() => {
-    if (!on || (plan && (!anchor || plan.anchor === anchor))) return
-    const abort = new AbortController()
+  const off = choice === 'off',
+    multi = choice === 'multi',
+    plan = multi ? multiple : pair
+  const loading = !off && (!plan || (!multi && !!choice && plan.anchor !== choice))
+  function select(value: string) {
     fail('')
+    choose(value)
+  }
+  useEffect(() => {
+    if (!loading || error) return
+    const abort = new AbortController()
     request<CampPlan>(
-      api(repo.c, `camps?${anchor ? 'anchor=' + encodeURIComponent(anchor) : 'frame=' + frame}`),
+      api(repo.c, `camps?${choice ? 'anchor=' + encodeURIComponent(choice) : 'frame=' + frame}`),
       abort.signal,
     )
       .then((data) => {
-        if (!abort.signal.aborted) preview(data)
+        if (abort.signal.aborted) return
+        if (multi) previewMultiple(data)
+        else previewPair(data)
       })
       .catch((e) => {
         if (!abort.signal.aborted) fail(e.message)
       })
     return () => abort.abort()
-  }, [on, anchor, plan, repo])
-  const loading = on && (!plan || (!!anchor && plan.anchor !== anchor))
-  const picked = on ? plan?.anchor : ''
-  const ready = !busy && !loading && picked != null && picked !== active
+  }, [loading, choice, multi, repo, error])
+  const usable = plan?.anchor && (!multi || !!plan.groups?.length)
+  const picked = off ? '' : usable && !loading ? plan.anchor : undefined
+  const ready = !busy && picked != null && picked !== active
   async function apply() {
     if (!ready) return
     wait(true)
@@ -54,32 +65,25 @@ export function CampSettings({ p }: { p: Player }) {
   const byName = (a: string, b: string) => repo.name(a, p.s).localeCompare(repo.name(b, p.s), locale)
   return (
     <>
-      <div className="d-body">
-        <div className="switcher">
-          <button
-            aria-pressed={!on}
-            onClick={() => {
-              fail('')
-              toggle(false)
-            }}
-          >
+      <div className={multi ? 'd-body camp-multi' : 'd-body'}>
+        <div className="switcher camp-modes">
+          <button aria-pressed={off} onClick={() => select('off')}>
             {msg.inGameFactions}
           </button>
-          <button aria-pressed={on} onClick={() => toggle(true)}>
+          <button aria-pressed={!off && !multi} onClick={() => select(pair?.anchor || '')}>
             {msg.twoCamps}
           </button>
+          <button aria-pressed={multi} onClick={() => select('multi')}>
+            {msg.multipleCamps}
+          </button>
         </div>
-        <p className="muted camp-note">{on ? msg.campsHint : msg.factionsHint}</p>
-        {on && plan?.anchor && (
+        <p className="muted camp-note">
+          {off ? msg.factionsHint : multi ? msg.multipleCampsHint : msg.campsHint}
+        </p>
+        {!off && !multi && plan?.anchor && (
           <label className="row between">
             {msg.anchorCountry}
-            <select
-              value={anchor || plan.anchor}
-              onChange={(e) => {
-                fail('')
-                choose(e.target.value)
-              }}
-            >
+            <select value={choice || plan.anchor} onChange={(e) => select(e.target.value)}>
               {[...plan.actors].sort(byName).map((tag) => (
                 <option key={tag} value={tag}>
                   {short(repo.name(tag, p.s))} · {tag}
@@ -88,14 +92,23 @@ export function CampSettings({ p }: { p: Player }) {
             </select>
           </label>
         )}
-        {error && <p role="alert">{error}</p>}
-        {on &&
+        {error && (
+          <div role="alert" className="row between">
+            {error}
+            {loading && (
+              <button className="action" onClick={() => fail('')}>
+                {msg.retry}
+              </button>
+            )}
+          </div>
+        )}
+        {!off &&
           !error &&
           (loading ? (
             <p role="status" className="empty-result">
               {msg.checkingWarsAndFactionsAcrossSaves}
             </p>
-          ) : !plan?.anchor ? (
+          ) : !usable ? (
             <p className="empty-result">{msg.thisRecordingHasNoWarsBetween}</p>
           ) : (
             <Roster {...{ p, plan, frame, history, view, byName }} canJump={active === plan.anchor} />
@@ -142,23 +155,27 @@ function Roster({
   byName: (a: string, b: string) => number
   canJump: boolean
 }) {
-  const names = campNames(p.repo.name(plan.anchor), p.repo.c.campNames?.[plan.anchor])
-  const colorTags = useMemo(
-    () => ({
-      'F:A': campColorTag(p.repo, plan.anchor, 'F:A') ?? plan.anchor,
-      'F:B': campColorTag(p.repo, plan.anchor, 'F:B') ?? opposition(plan, p.repo.series),
-    }),
+  const factions = useMemo(
+    () =>
+      campFactions(plan, p.repo.series, (tag) => short(p.repo.name(tag)), p.repo.c.campNames?.[plan.anchor]),
     [plan, p.repo],
   )
+  const codes = campCodes(plan)
+  const colorTag = (code: string) => campColorTag(p.repo, plan.anchor, code) ?? factions[code].leader
+  const members = new Map(codes.map((code) => [code, [] as string[]]))
+  for (const tag of plan.actors) {
+    const side = campAt(plan, tag, frame)
+    if (side) members.get(side)?.push(tag)
+  }
   const other = plan.actors.filter((tag) => !plan.spans[tag]).sort(byName)
-  const steps = changes(plan, p.repo.meta)
+  const steps = useMemo(() => changes(plan, p.repo.meta), [plan, p.repo])
   function go(frame: number) {
     p.popup('')
     p.jump(frame)
   }
   return (
     <div className="camp-preview">
-      <div className="row between">
+      <div className="row between camp-tools">
         <div className="switcher">
           <button aria-pressed={!history} onClick={() => view(false)}>
             {msg.boardComposition}
@@ -168,7 +185,10 @@ function Roster({
             {steps.length}
           </button>
         </div>
-        <span className="muted">{dateLabel(p.repo.meta.frames[frame - 1].date)}</span>
+        <span className="muted">
+          {plan.groups && <b>{msg.campCount(codes.length)}</b>}
+          {dateLabel(p.repo.meta.frames[frame - 1].date)}
+        </span>
       </div>
       {history ? (
         <div className="camp-changes">
@@ -176,13 +196,20 @@ function Roster({
             <button key={day + tag} disabled={!canJump} className="row" onClick={() => go(day)}>
               <span className="muted">{dateLabel(p.repo.meta.frames[day - 1].date, 'short')}</span>
               <HistoricalActor p={p} plan={plan} tag={tag} frame={day} />
-              <i
-                className="camp-swatch"
-                style={{ color: hex(pigment(p.repo, colorTags[from] ?? from, p.s)) }}
-                title={names[from]}
-              />
-              <ArrowRight size={14} />
-              <span style={{ color: color(p.repo, colorTags[side] ?? side, p.s) }}>{names[side]}</span>
+              <span className="row camp-transfer">
+                <span className="row" style={{ color: color(p.repo, colorTag(from) ?? from, p.s) }}>
+                  <i
+                    className="camp-swatch"
+                    style={{ color: hex(pigment(p.repo, colorTag(from) ?? from, p.s)) }}
+                    title={factions[from].name}
+                  />
+                  {plan.groups && factions[from].name}
+                </span>
+                <ArrowRight size={14} />
+                <span style={{ color: color(p.repo, colorTag(side) ?? side, p.s) }}>
+                  {factions[side].name}
+                </span>
+              </span>
               {canJump && <ChevronRight size={15} />}
             </button>
           ))}
@@ -193,25 +220,27 @@ function Roster({
         </div>
       ) : (
         <div className="camp-roster">
-          {camps.map((side) => {
-            const tag = colorTags[side] ?? side
-            const tags = plan.actors.filter((tag) => campAt(plan, tag, frame) === side).sort(byName)
+          {Array.from(members, ([side, tags]) => {
+            const { name, leader } = factions[side]
+            const ink = colorTag(side),
+              tag = ink ?? side
+            const solo = plan.groups && tags.length === 1 && tags[0] === leader
             return (
               <section key={side}>
                 <h3 className="row between" style={{ color: color(p.repo, tag, p.s) }}>
                   <span className="row gap">
                     <i className="camp-swatch" style={{ color: hex(pigment(p.repo, tag, p.s)) }} />
-                    {names[side]}
+                    {solo ? short(p.repo.name(tags[0])) : name}
                   </span>
                   <b>{tags.length}</b>
                 </h3>
-                {colorTags[side] && (
+                {ink && (!plan.groups || ink !== leader) && (
                   <span className="muted">
                     {msg.colour}
                     {p.repo.name(tag, p.s)}
                   </span>
                 )}
-                {tags.map((tag) => (
+                {tags.sort(byName).map((tag) => (
                   <Actor key={tag} p={p} code={tag} />
                 ))}
               </section>

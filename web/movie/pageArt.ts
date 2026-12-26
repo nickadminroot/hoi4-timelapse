@@ -111,8 +111,8 @@ export type Section = {
   sheets?: (title: string) => Sheet[]
 }
 export class PageArt {
-  readonly accent: Record<Side, string>
-  readonly names: Record<Side, string>
+  readonly accent: Record<string, string>
+  readonly names: Record<string, string>
   constructor(
     readonly c: CanvasRenderingContext2D,
     readonly repo: Replay,
@@ -121,15 +121,16 @@ export class PageArt {
     scene: Scene,
     paint: (code: string) => string,
   ) {
-    this.accent = { 'F:A': mix(paint('F:A'), ink, 0.22), 'F:B': mix(paint('F:B'), ink, 0.35) }
-    this.names = {
-      'F:A': scene.legend['F:A'] || repo.name('F:A'),
-      'F:B': scene.legend['F:B'] || repo.name('F:B'),
+    this.accent = {}
+    this.names = {}
+    for (const code of Object.keys(stats.sides)) {
+      this.accent[code] = mix(paint(code), ink, code === 'F:B' ? 0.35 : 0.22)
+      this.names[code] = scene.legend[code] || repo.name(code)
     }
   }
-  flag(code: string, k: Side) {
-    const info = this.stats.sides[k].flags[code] ??
-      this.stats.sides[k === 'F:A' ? 'F:B' : 'F:A'].flags[code] ?? ['', '', '']
+  flag(code: string, k: string) {
+    const info = this.stats.sides[k]?.flags[code] ??
+      Object.values(this.stats.sides).find((side) => side.flags[code])?.flags[code] ?? ['', '', '']
     return this.images.get(this.repo.nationalFlag(code, ...info) ?? '')
   }
   layer(alpha: number, dx: number, dy: number, draw: () => void) {

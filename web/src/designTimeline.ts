@@ -19,7 +19,7 @@ export type Version = DesignStage & {
   kind: DesignKind
   tag: string
   title: string
-  side: 'F:A' | 'F:B' | null
+  side: `F:${string}` | null
   previous: string | null
   fieldPrevious: string | null
   transferred: number | null
