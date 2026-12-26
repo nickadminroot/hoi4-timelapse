@@ -142,13 +142,132 @@ test('one dated observation drives cost lines, unit labels and current rank even
   const middle = track.at(1 / 3)
   expect(middle.value).toBe(320)
   expect(middle.amount.value).toBe(4)
-  expect(track.lines).toHaveLength(4)
-  expect(track.lines.map(([, x]) => middle.read(x))).toEqual([80, 200, 40, 0])
+  expect(track.lines.map(({ row }) => row.key)).toEqual(['BB', 'AA', 'rest'])
+  expect(track.lines.map(({ path }) => middle.read(path))).toEqual([80, 200, 40])
+  expect(track.lines[2].path[3]).toBe(60)
   expect(track.at(2 / 3).amount.value).toBe(10)
   expect(track.at(1).ranks).toEqual([1, 0, 2])
   expect(track.at(1).value).toBe(660)
   expect(track.at(1).amount.value).toBe(16)
   expect(track.at(1 / 3).ranks).toEqual([0, 1, 2])
+})
+
+test('typed graphs pool every producer into the same subtype, colour and count as its table row', () => {
+  const row = (key: string, color: string) => ({ key, color, parts: {}, name: key, value: 0 })
+  const groups: Spread = {
+    kind: 'groups',
+    unit: 'units',
+    title: 'Types',
+    rows: [row('tanks', '#964'), row('air', '#278'), row('general', '#983')],
+  }
+  const log: Parameters<typeof contributions>[0] = {
+    deliveries: [
+      [1, 'AA', 'tanks', 'medium', 500, 2, 0],
+      [1, 'BB', 'tanks', 'medium', 400, 6, 0],
+      [1, 'BB', 'air', 'medium', 70, 4, 0],
+      [2, 'AA', 'tanks', 'artillery', 350, 12, 0],
+      [2, 'AA', 'tanks', 'light', 50, 5, 0],
+      [2, 'BB', 'tanks', 'aa', 15, 1, 0],
+      [2, 'CC', 'general', 'infantry', 400, 100, 0],
+    ],
+    battles: [],
+  }
+  const types = contributions(log, [0, 12, 24], groups)
+  expect(types.lines.map(({ row, path }) => [row.key, row.color, ...path])).toEqual([
+    ['general', '#983', 0, 0, 100],
+    ['tanks', '#964', 0, 8, 26],
+    ['air', '#278', 0, 4, 4],
+  ])
+  expect(types.plots.map((plot) => plot.axis.max)).toEqual([100, 4])
+  const gear = contributions(log, [0, 12, 24], {
+    kind: 'detail',
+    group: groups.rows[0],
+    unit: 'units',
+    title: 'Tanks',
+    rows: [row('medium', '#964'), row('spg', '#278'), row('rest', '#584')],
+  })
+  expect(gear.lines.map(({ row, path }) => [row.key, ...path])).toEqual([
+    ['spg', 0, 0, 12],
+    ['medium', 0, 8, 8],
+    ['rest', 0, 0, 6],
+  ])
+  expect(gear.plots).toHaveLength(1)
+  for (const trend of [types, gear])
+    for (const t of [0, 0.5, 0.75, 1, 0.25]) {
+      const moment = trend.at(t)
+      for (const { row, path } of trend.lines) {
+        const entry = moment.rows.find((x) => x.key === row.key)!
+        expect(moment.read(path)).toBe(entry.units.value)
+        expect(row.color).toBe(entry.color)
+      }
+    }
+  expect(gear.at(1).rows[0].parts).toEqual({ AA: 500, BB: 400 })
+})
+
+test('a much larger equipment type has its own linear scale, with both starting at zero', () => {
+  const rows = ['tanks', 'air', 'general'].map((key) => ({
+    key,
+    color: '#123',
+    parts: {},
+    name: key,
+    value: 0,
+  }))
+  const actual = contributions(
+    {
+      deliveries: [
+        [1, 'AA', 'tanks', 'medium', 50, 125000, 0],
+        [2, 'AA', 'air', 'fighter', 40, 43000, 0],
+        [2, 'AA', 'general', 'infantry', 45, 1280000, 0],
+      ],
+      battles: [],
+    },
+    [0, 12, 24],
+    { kind: 'groups', unit: 'units', title: 'Types', rows },
+  )
+  expect(actual.plots.map((p) => p.lines.map((l) => l.row.key))).toEqual([['general'], ['tanks', 'air']])
+  expect(actual.plots.map((p) => p.axis.ticks[0])).toEqual([0, 0])
+  expect(actual.plots[1].axis.max).toBeLessThan(200000)
+  expect(actual.at(0.5).read(actual.plots[0].lines[0].path)).toBe(0)
+})
+
+test('the annual rim and columns follow the dated IC through New Year, including grouped countries', () => {
+  const clock = 6941 * 8760
+  const page: Spread = {
+    kind: 'years',
+    unit: 'IC',
+    title: 'Output',
+    rows: [
+      { key: 'AA', name: 'A', color: '#123', value: 120, parts: { 1940: 30, 1941: 90 } },
+      { key: 'rest', name: 'Other', color: '#345', value: 48, parts: { 1940: 12, 1941: 36 } },
+    ],
+  }
+  const trend = contributions(
+    {
+      deliveries: [
+        [1, 'AA', 'air', 'cas', 120, 2, 0],
+        [1, 'BB', 'air', 'cas', 36, 1, 0],
+        [1, 'CC', 'general', 'infantry', 12, 99, 0],
+      ],
+      battles: [],
+    },
+    [clock - 24, clock + 72],
+    page,
+  )
+  const annual = (t: number) => trend.at(t).rows.map((row) => row.parts)
+  expect(annual(0.25)).toEqual([
+    { 1940: 30, 1941: 0 },
+    { 1940: 12, 1941: 0 },
+  ])
+  expect(annual(0.5)).toEqual([
+    { 1940: 30, 1941: 30 },
+    { 1940: 12, 1941: 12 },
+  ])
+  expect(annual(1)).toEqual(page.rows.map((row) => row.parts))
+  expect(trend.at(1).value).toBe(168)
+  expect(annual(0)).toEqual([
+    { 1940: 0, 1941: 0 },
+    { 1940: 0, 1941: 0 },
+  ])
 })
 
 test('one export density for both dimensions with a cap on large panels', () => {

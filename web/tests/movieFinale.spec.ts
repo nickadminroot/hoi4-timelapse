@@ -7,7 +7,7 @@ import type { Finale } from '../movie/finale'
 test.skip(!process.env.CHROMIUM && !process.env.REPLAY_URL, 'Requires local Chromium')
 test.use({ launchOptions: { executablePath: process.env.CHROMIUM } })
 for (const [lang, { messages }] of Object.entries(languages)) {
-  test(`finale displays dated output quantities, cost shares and front totals (${lang})`, async ({
+  test(`finale displays dated IC overviews, equipment quantities and front totals (${lang})`, async ({
     page,
   }) => {
     const { build } = await import('vite')
@@ -140,7 +140,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         movie.draw(t)
         return strings.splice(0)
       }
-      const pages = [6.6, 13, 19, 36, 45, 55, 60].map((t) => frame(0, t / 63))
+      const pages = [6.6, 14, 19, 36, 45, 55, 60].map((t) => frame(0, t / 63))
       frame(0, 20.9 / 63)
       const opening = [...marks]
       frame(0, 30 / 63)
@@ -219,15 +219,31 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     const sums = frames.history.filter((s) => s.y === 819 && /^\d/.test(s.label)).sort((a, b) => a.x - b.x)
     expect(sums.map((s) => s.label)).toEqual(['13', '19', '26', '38', '39', '57'])
     expect(entries.filter((t) => t.includes('1941'))).toHaveLength(1)
-    // One title, a date over the clock, a unit-bearing total and the three
-    // adjacent areas (distribution, ranked table, dated lines).
+    // Overall production is denominated in IC. Only equipment breakdowns
+    // use delivered pieces, even when both counts are available.
     for (const page of pages.slice(0, 6)) {
       expect(page.some(({ x, y }) => y > 970 && y < 1030)).toBeFalsy()
       expect(page.some(({ x, y }) => y < 200 && x > 1600)).toBeTruthy()
       expect(page.some(({ x, label }) => x > 1240 && label.endsWith('%'))).toBeFalsy()
       expect(page.some(({ x, label }) => x < 1210 && label.endsWith('%'))).toBeTruthy()
-      expect(page.some(({ x, label }) => x < 1240 && label.includes('IC'))).toBeFalsy()
-      expect(page.some(({ x, label }) => x > 1240 && label.includes('IC'))).toBe(pages.indexOf(page) < 4)
+      const i = pages.indexOf(page)
+      expect(page.some(({ x, label }) => x < 1240 && label === 'IC')).toBe(i < 2)
+      expect(page.some(({ x, label }) => x > 1240 && label.endsWith(', IC'))).toBe(i === 0)
+    }
+    for (const page of pages.slice(0, 2)) {
+      const labels = page.map(({ label }) => label)
+      expect(labels).toEqual(expect.arrayContaining(['357', '257', '100', 'IC']))
+      expect(labels).not.toContain(lang === 'en' ? 'units' : 'шт.')
+      expect(labels).not.toContain('13')
+    }
+    // The annual page uses the full width beside the ring for stacked
+    // columns, with each total and its date centred on the same bar.
+    const year = pages[1].find(({ label }) => label === '1940')!
+    expect(year.y).toBeGreaterThan(850)
+    expect(pages[1].some(({ x, y, label }) => x === year.x && y < 346 && label === '357')).toBe(true)
+    for (const page of pages.slice(2, 4)) {
+      const heading = page.find(({ x, y }) => x === 1530 && y === 279)!
+      expect(heading.label).toBe(lang === 'en' ? 'UNITS BUILT BY TYPE' : 'ВЫПУСК ПО ТИПАМ, ШТ.')
     }
     const details = pages[3]
     expect(

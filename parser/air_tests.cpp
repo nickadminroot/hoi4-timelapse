@@ -2,6 +2,7 @@
 #include "air.hpp"
 #include "binary.hpp"
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -123,6 +124,25 @@ AirCounters losses(int count) {
   return a;
 }
 
+void signed_division_damage() {
+  AirTimeline t;
+  t.step(1, 24, sample(28, 0, 0, {}));
+  auto a = losses(2);
+  a[1] = -12500;
+  a[42] = -25000;
+  auto d = t.step(1, 48, sample(29, 0, 0, a));
+  check(d.gaps.empty() && d.losses.size() == 1 && d.losses[0].aa == 2,
+        "signed division damage preserves aircraft losses");
+  check(d.damage.size() == 2 && d.damage[0].side == "own" &&
+            d.damage[0].divisions == -0.125 && d.damage[1].side == "enemy" &&
+            d.damage[1].divisions == -0.25,
+        "signed division damage on both sides");
+  d = t.step(1, 72, sample(0, 1, 0, losses(1), 0, a));
+  check(d.gaps.empty() && d.damage.empty() && d.losses.size() == 1 &&
+            d.losses[0].aa == 1,
+        "negative values in a completed month are not counted again");
+}
+
 void rollovers() {
   AirTimeline t;
   auto f = sample(29, 10, 4, losses(5));
@@ -145,6 +165,17 @@ void rollovers() {
 }
 
 void invalid() {
+  for (int col : {0, 2, 3, 4, 36, 41, 43, 44, 45, 79}) {
+    AirCounters a{};
+    a[col] = -100000;
+    check(!sample(1, 0, 0, a).regions.begin()->second.valid,
+          "negative value outside division damage");
+  }
+  AirCounters extreme{};
+  extreme[42] = std::numeric_limits<std::int64_t>::min();
+  check(!sample(1, 0, 0, extreme).regions.begin()->second.valid,
+        "unsafe signed value");
+
   AirTimeline t;
   t.step(1, 24, sample(1, 1, 1, {}));
   auto bad = losses(3);
@@ -182,6 +213,8 @@ void receipts() {
     event(198, 10, 400000);
     event(198, 5, 50000);  // invalid fractional count
     event(576, 4, 300000); // sender
+    event(576, 2, 38505);  // positive damage, no aircraft debit
+    event(576, 2, -69000);
     b.field(10754, 15);
     b.code(tag.size());
     b.data += tag;
@@ -206,6 +239,18 @@ void receipts() {
             f.receipts[1].amount == 1 && f.receipts[2].reason == 10 &&
             f.receipts[2].amount == 4,
         "per-wing receiver channels");
+  const AirKey key{"AAA", 39};
+  check(f.strikes.size() == 1 && f.strikes.at(key).at(1000) == 38505,
+        "only own successful friend strikes count");
+  AirTimeline t;
+  check(t.step(1, 999, {}).strikes.empty(), "no prior history");
+  check(t.step(1, 1000, f).strikes.at(key) == 38505, "new hits at save hour");
+  check(t.step(1, 1000, f).strikes.empty(), "overlapping sortie");
+  f.strikes[key][1000] += 25000;
+  f.strikes[key][1001] = 10000;
+  check(t.step(1, 1001, f).strikes.at(key) == 35000,
+        "new hits at both boundaries, counted once");
+  check(t.step(2, 1000, f).strikes.empty(), "no strikes across a rollback");
 }
 
 void wing() {
@@ -245,6 +290,7 @@ void wing() {
 
 int main() try {
   channels();
+  signed_division_damage();
   rollovers();
   invalid();
   receipts();

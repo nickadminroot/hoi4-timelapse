@@ -292,6 +292,10 @@ CREATE INDEX air_losses_region ON air_losses(region,side,frame);
 CREATE TABLE air_receipts(frame INTEGER, tag TEXT, region INTEGER, hours INTEGER,
  unit INTEGER, reason INTEGER, amount INTEGER);
 CREATE INDEX air_receipts_frame ON air_receipts(frame);
+-- Positive division hits in the attacker's short sortie history for this
+-- interval. Raw fixed point, 1e5. This overlaps the signed air_damage row.
+CREATE TABLE air_strikes(frame INTEGER, tag TEXT, region INTEGER, amount_raw INTEGER,
+ PRIMARY KEY(frame,tag,region)) WITHOUT ROWID;
 -- Game graph units (AIRVIEW_DETAILS_CHANNEL_*). Buildings, divisions and
 -- ships are bombing statistics, not counts of buildings/units destroyed.
 -- Logistics losses may overlap with the independent supply log.
@@ -300,6 +304,20 @@ CREATE TABLE air_damage(
  buildings REAL, divisions REAL, ships REAL, trains REAL, trucks REAL, railway_guns REAL,
  PRIMARY KEY(frame,tag,region,side)) WITHOUT ROWID;
 CREATE INDEX air_damage_tag ON air_damage(tag,side,frame);
+-- Each source is a lower bound on positive damage. A short combat history
+-- may be incomplete, and negative game modifiers can conceal real strikes
+-- inside the signed net. Take the larger observation, never their sum.
+CREATE VIEW air_impact AS
+ SELECT d.frame,d.tag,d.region,d.side,d.buildings,
+        max(0,d.divisions,coalesce(s.amount_raw / 100000.0,0)) AS divisions,
+        d.ships,d.trains,d.trucks,d.railway_guns
+ FROM air_damage d LEFT JOIN air_strikes s ON d.side='enemy'
+  AND d.frame=s.frame AND d.tag=s.tag AND d.region=s.region
+ UNION ALL
+ SELECT s.frame,s.tag,s.region,'enemy',0,s.amount_raw / 100000.0,0,0,0,0
+ FROM air_strikes s WHERE NOT EXISTS (
+   SELECT 1 FROM air_damage d WHERE d.frame=s.frame AND d.tag=s.tag
+     AND d.region=s.region AND d.side='enemy');
 -- Current wing state, join air_wings USING(frame,tag,unit). mission is the
 -- original type bitmask, executing a token name. No sortie counts. Region
 -- refers to the current mission, not necessarily the site of an accident.

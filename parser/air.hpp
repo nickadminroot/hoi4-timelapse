@@ -42,6 +42,8 @@ struct AirHistory {
   std::map<AirKey, AirRegion> regions;
   std::vector<AirWing> wings;
   std::vector<AirReceipt> receipts;
+  // Own, positive sender type 2 records by region and game hour.
+  std::map<AirKey, std::map<int, std::int64_t>> strikes;
 };
 
 // Called for fields inside strategic_air/<tag> and air_wings, respectively.
@@ -58,11 +60,13 @@ struct AirLoss {
 struct AirDamage {
   std::string tag, side;
   int region;
+  // Keep the sign of the game's division damage statistic.
   double buildings, divisions, ships, trains, trucks, railway_guns;
 };
 struct AirChanges {
   std::vector<AirLoss> losses;
   std::vector<AirDamage> damage;
+  std::map<AirKey, std::int64_t> strikes;
   std::map<AirKey, std::string> gaps;
   std::vector<std::optional<int>> accidents; // same order as AirHistory::wings
 };
@@ -75,6 +79,7 @@ class AirTimeline {
   };
   std::map<AirKey, Previous> regions;
   std::map<AirKey, int> wings;
+  std::map<AirKey, std::int64_t> at_boundary;
   int last_run = 0, last_date = 0;
   bool present = false;
 
@@ -94,6 +99,8 @@ public:
     for (const auto &x : delta.damage)
       db.row("air_damage", frame, x.tag, x.region, x.side, x.buildings,
              x.divisions, x.ships, x.trains, x.trucks, x.railway_guns);
+    for (const auto &[key, amount] : delta.strikes)
+      db.row("air_strikes", frame, key.first, key.second, amount);
     for (const auto &[key, reason] : delta.gaps)
       db.row("air_gaps", frame, key.first, key.second, reason);
     std::size_t i = 0;

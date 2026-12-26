@@ -19,6 +19,14 @@ _LOSSES = (
 _DAMAGE = ("buildings", "divisions", "ships", "trains", "trucks", "railway_guns")
 
 
+def damage_source(db):
+    # Old imports contain only non-negative regional deltas. New ones also
+    # reconcile the signed values with individual, time-matched strikes.
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE name='air_impact'").fetchone():
+        return "air_impact"
+    return "air_damage"
+
+
 def _score():
     return {"own": dict.fromkeys(_LOSSES, 0), "enemy": dict.fromkeys(_LOSSES, 0)}
 
@@ -50,7 +58,7 @@ def _interval(db, result, match, params):
     sums = ",".join(f"sum({key})" for key in _DAMAGE)
     for region, side, *values in db.execute(
         f"""
-            SELECT region,side,{sums} FROM air_damage
+            SELECT region,side,{sums} FROM {damage_source(db)}
             WHERE {where} GROUP BY region,side""",
         params,
     ):

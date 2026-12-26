@@ -48,11 +48,7 @@ export function moment(clock: number[], progress: number) {
 export function contributions(log: ContributionLog, clock: number[], page: Spread) {
   const n = clock.length,
     combat = page.kind === 'lost' || page.kind === 'inflicted'
-  const series = new Map<string, Signal>()
-  const signal = (tag: string) => {
-    if (!series.has(tag)) series.set(tag, new Float64Array(n))
-    return series.get(tag)!
-  }
+  const pieces = page.kind === 'groups' || page.kind === 'detail'
   const tracks = new Map(
     page.rows.map((row) => [
       row.key,
@@ -65,16 +61,7 @@ export function contributions(log: ContributionLog, clock: number[], page: Sprea
       },
     ]),
   )
-  const add = (
-    i: number,
-    key: string,
-    tag: string,
-    weight: number,
-    units: number,
-    flags: number,
-    partner?: string,
-  ) => {
-    signal(tag)[i] += weight
+  const add = (i: number, key: string, weight: number, units: number, flags: number, partner?: string) => {
     const track = tracks.get(key) ?? tracks.get('rest')
     if (!track) return
     track.weight[i] += weight
@@ -87,12 +74,12 @@ export function contributions(log: ContributionLog, clock: number[], page: Sprea
   }
   if (combat) {
     for (const [i, kind, tag, other, amount] of log.battles)
-      if (kind === page.kind) add(i, tag, tag, amount, amount, 0, other)
+      if (kind === page.kind) add(i, tag, amount, amount, 0, other)
   } else {
     for (const [i, tag, group, sub, cost, units, flags] of log.deliveries) {
       if (page.group && group !== page.group.key) continue
       const key = page.group ? subtypeName(group, sub) : page.kind === 'groups' ? group : tag
-      add(i, key, tag, cost, units, flags, page.kind === 'detail' ? tag : undefined)
+      add(i, key, cost, units, flags, page.kind === 'detail' ? tag : undefined)
     }
   }
   for (const { weight, units, flags, partners } of tracks.values()) {
@@ -101,20 +88,36 @@ export function contributions(log: ContributionLog, clock: number[], page: Sprea
     for (let i = 1; i < n; i++) flags[i] |= flags[i - 1]
     for (const part of partners.values()) cumulative(part)
   }
-  for (const line of series.values()) cumulative(line)
-  const lines = [...series].filter(([, a]) => a[n - 1] > 0).sort((a, b) => b[1][n - 1] - a[1][n - 1])
+  // Lines are the very same dated tracks as the table. Producer tags belong
+  // to the outer rim, never to a graph of equipment types. Preserve the
+  // pooled row and use the table's units even when cost and count ranks differ.
+  const lines = Array.from(tracks.values(), ({ row, weight, units }) => ({
+    row,
+    path: pieces ? units : weight,
+  }))
+    .filter(({ path }) => path[n - 1] > 0)
+    .sort((a, b) => b.path[n - 1] - a.path[n - 1])
   const span = clock[n - 1] - clock[0] || 1
   const changes = crossings(
     Array.from(tracks.values(), (t) => t.weight),
     clock.map((t) => (t - clock[0]) / span),
     page.rows.findIndex((r) => r.key === 'rest'),
   )
-  const axis = absoluteAxis(lines[0]?.[1][n - 1] ?? 0)
+  // A million rifles can hide every vehicle trace on one common scale.
+  // Split only at a large gap. Keep axes and membership fixed while seeking.
+  const split = pieces
+    ? lines.findIndex(({ path }, i) => i > 0 && lines[i - 1].path[n - 1] >= 6 * path[n - 1])
+    : -1
+  const groups = split > 0 ? [lines.slice(0, split), lines.slice(split)] : [lines]
+  const plots = groups.map((series) => ({
+    lines: series,
+    axis: absoluteAxis(series[0]?.path[n - 1] ?? 0),
+  }))
   const years = yearTicks(clock[0], clock[n - 1])
   return {
     lines,
     clock,
-    axis,
+    plots,
     years,
     combat,
     at(progress: number) {
@@ -124,6 +127,16 @@ export function contributions(log: ContributionLog, clock: number[], page: Sprea
           count = read(units),
           mask = flags[i + (clock[i] < hour ? 1 : 0)]
         const parts: Dict<number> = {}
+        // Year keys are calendar years. Allocate the dated IC in order so a
+        // save interval crossing New Year can light both columns without
+        // revealing any future production on the ring or in the labels.
+        if (page.kind === 'years') {
+          let remaining = value
+          for (const [year, cost] of Object.entries(row.parts)) {
+            parts[year] = Math.min(cost, remaining)
+            remaining -= parts[year]
+          }
+        }
         for (const [key, line] of partners) {
           const v = read(line)
           if (v > 0) parts[key] = v

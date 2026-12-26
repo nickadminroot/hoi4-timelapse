@@ -2,7 +2,7 @@
 // the same frame in sequence must produce the same page, including the grain.
 import { PageArt, type Section, ink, muted, hair, mix, enter, ease, repoName, tr } from './pageArt'
 import { contributions, type ContributionItem as Item, type Spread, type Trends } from './contributions'
-import { drawContribution } from './contributionPage'
+import { drawContribution, yearTick } from './contributionPage'
 import { countryCount, quantityText, rowQuantities, subtypeQuantities } from './quantities'
 import { contrast } from './sectorLabel'
 import { annualBalance, annualGeometry, balanceText, reading, signed, type Annual } from './annualBalance'
@@ -40,8 +40,7 @@ import {
 } from './finaleData'
 export type { Totals } from './finaleData'
 
-const text = msg.finale,
-  mono = '"IBM Plex Mono",monospace'
+const text = msg.finale
 const margin = 108,
   right = W - margin
 const pieces = tr('шт.', 'units')
@@ -160,7 +159,6 @@ export class Finale extends PageArt {
   private index = 0
   private focus?: Side
   private readonly ticks: string[]
-  private readonly colors = new Map<string, string>()
   private frontRows: Pair[] = []
   private annualCharts: Annual[] = []
   constructor(
@@ -260,8 +258,7 @@ export class Finale extends PageArt {
       return
     }
     const data = this.stats.sides[side],
-      colors = this.colors
-    colors.clear()
+      colors = new Map<string, string>()
     this.members = register(data)
     const labels = this.members.map(({ id }) => repoName(this.repo, id, data.flags[id]?.[1]))
     this.members.forEach(({ id }, i) => {
@@ -276,17 +273,13 @@ export class Finale extends PageArt {
       return { ...row, name: this.countries.get(k)!, color: colors.get(k)!, image: this.flag(k, side) }
     }
     const add = (time: number, spread: Spread) => this.pages.push({ time, spread })
-    const output = rank(grouped(data.output, data.visible), 14).map(country),
-      unit = pieces,
-      units = data.units,
-      counts = rowQuantities(output, data.output, units, 'output')
-    output.forEach((row, i) => {
-      row.units = counts[i]
-    })
-    add(0, { rows: output, unit, kind: 'countries', title: text.byCountry })
-    add(7.6, { rows: output, unit, kind: 'years', title: text.byYear })
+    const output = rank(grouped(data.output, data.visible), 14).map(country)
+    add(0, { rows: output, unit: 'IC', kind: 'countries', title: text.byCountry })
+    add(7.6, { rows: output, unit: 'IC', kind: 'years', title: text.byYear })
     const groupColor: Dict<string> = { general: this.accent[side], air: '#327e80', tanks: '#b26c43' }
-    const families = rank(data.equipment),
+    const unit = pieces,
+      units = data.units,
+      families = rank(data.equipment),
       quantities = rowQuantities(families, data.equipment, units, 'equipment'),
       equipment = families.map((row, i) => ({
         ...row,
@@ -322,13 +315,6 @@ export class Finale extends PageArt {
       kind: 'lost',
       title: text.lost,
     })
-    // Use the same colour for every appearance of a country in this chapter.
-    for (const key of new Set([
-      ...Object.keys(data.output),
-      ...Object.keys(data.inflicted),
-      ...Object.keys(data.lost),
-    ]))
-      if (!colors.has(key)) colors.set(key, pigments[(colors.size - 1 + pigments.length) % pigments.length])
   }
   private page(time: number, tone: string) {
     const c = this.c
@@ -393,11 +379,6 @@ export class Finale extends PageArt {
       ),
     )
   }
-  private yearTick(i: number, x: number, y: number, space: number) {
-    const tick = this.ticks[i],
-      partial = this.stats.partial.includes(this.stats.years[i])
-    this.label(tick, x, y, partial ? 26 : 29, 500, 'center', muted, space - 8, partial ? sans : mono)
-  }
   private contribution(page: Page, progress: number) {
     const side = this.focus!,
       data = this.stats.sides[side]
@@ -410,7 +391,7 @@ export class Finale extends PageArt {
         page.spread,
       )
     }
-    drawContribution(this, side, page.spread, page.trend, progress, this.colors)
+    drawContribution(this, side, page.spread, page.trend, progress, this.ticks)
   }
   private report(t: number) {
     if (t >= 56) {
@@ -838,7 +819,7 @@ export class Finale extends PageArt {
       const x = margin + i * space
       if (i % 2 === 0)
         this.bar(x, top - 45, space, (losses ? 924 + extra : bottom + 45) - top + 45, '#22354008')
-      this.yearTick(i, x + space / 2, bottom + 63, space)
+      yearTick(this, this.ticks, i, x + space / 2, bottom + 63, space)
     }
     const step = Math.max(48, (bottom - top) / 5)
     for (const sign of [-1, 1])

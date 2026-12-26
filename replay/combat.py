@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from math import sqrt
 from statistics import median
 
+from .flights import damage_source
 from .front_activity import unique_reports
 from .loss_cost import SCALE, shares
 from .movie_stats import war_losses
@@ -114,7 +115,7 @@ def air_results(db, first, last):
             row["combatLost"] += kills
     for i, tag, *values in db.execute(
         f"""
-        SELECT frame,tag,{",".join(TARGETS)} FROM air_damage
+        SELECT frame,tag,{",".join(TARGETS)} FROM {damage_source(db)}
         WHERE frame>? AND frame<=? AND side='enemy' """,
         (first, last),
     ):

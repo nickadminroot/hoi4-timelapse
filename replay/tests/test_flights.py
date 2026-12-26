@@ -112,6 +112,19 @@ class FlightsTest(unittest.TestCase):
         self.assertEqual(regions[9]["dealt"]["divisions"], 0.00001)
         self.assertEqual(regions[9]["own"]["total"], 0)
 
+    def test_new_strike_history_and_previous_regional_schema(self):
+        self.db.execute("PRAGMA query_only=OFF")
+        self.db.execute("INSERT INTO air_strikes VALUES(4,'AAA',7,30000)")
+        self.db.execute("PRAGMA query_only=ON")
+        data = flights(self.db, 4, ["AAA"], 3)
+        self.assertEqual(data["dealt"]["divisions"], 0.30001)
+        self.db.executescript(
+            "PRAGMA query_only=OFF; DROP VIEW air_impact; DROP TABLE air_strikes; PRAGMA query_only=ON;"
+        )
+        original = flights(self.db, 4, ["AAA"], 3)
+        self.assertEqual(original["dealt"]["divisions"], 0.20001)
+        self.assertEqual(original["own"], data["own"])
+
     def test_country_world_and_gaps(self):
         self.db.row_factory = sqlite3.Row
         data = flights(self.db, 4, ["AAA"], 2)

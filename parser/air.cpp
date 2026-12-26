@@ -12,6 +12,7 @@ enum : unsigned short {
   data = 240,
   offset = 314,
   time = 424,
+  sender = 576,
   value = 776,
   history = 10293,
   tag = 10754,
@@ -32,6 +33,7 @@ enum : unsigned short {
 } // namespace ak
 constexpr std::int64_t unit = 100000;
 constexpr int width = 89;
+constexpr int side_width = 41;
 constexpr int capacities[] = {30, 12, 5};
 
 void add(AirCounters &dst, const AirCounters &src) {
@@ -77,8 +79,12 @@ struct Queue {
           if (col >= int(slots[slot].size()))
             return;
           auto raw = value.num();
+          // Division damage is signed in both halves (own 1, enemy 42).
+          // The game carries negative entries into the coarser rings too.
+          bool signed_damage = col % side_width == 1;
           // Leave room for sums of up to 30 + 12 + 5 slots and subtraction.
-          if (raw < 0 || raw > std::numeric_limits<std::int64_t>::max() / 128)
+          constexpr auto limit = std::numeric_limits<std::int64_t>::max() / 128;
+          if (raw < (signed_damage ? -limit : 0) || raw > limit)
             valid = false;
           else
             slots[slot][col] = raw;
@@ -137,6 +143,7 @@ void read_sortie(Reader &r, const std::string &tag, int region,
                  AirHistory &out) {
   int wing = 0, hour = 0;
   bool own = false;
+  std::int64_t damage = 0;
   std::vector<std::pair<int, std::int64_t>> losses;
   r.each([&](Token k, Token v) {
     if (k.code == ak::id && (v.code == 12 || v.code == 20))
@@ -145,7 +152,7 @@ void read_sortie(Reader &r, const std::string &tag, int region,
       hour = v.num();
     else if (k.code == ak::tag && v.text())
       own = v.str() == tag;
-    else if (k.code == ak::receiver && v.object()) {
+    else if ((k.code == ak::receiver || k.code == ak::sender) && v.object()) {
       int reason = 0;
       std::int64_t amount = 0;
       r.each([&](Token field, Token value) {
@@ -154,14 +161,24 @@ void read_sortie(Reader &r, const std::string &tag, int region,
         if (field.code == ak::value && value.code == 13)
           amount = value.num();
       });
-      if ((reason == 4 || reason == 5 || reason == 10) && amount > 0 &&
-          amount % unit == 0)
+      if (k.code == ak::sender) {
+        if (reason == 2 && amount > 0 &&
+            amount <= std::numeric_limits<std::int64_t>::max() - damage)
+          damage += amount;
+      } else if ((reason == 4 || reason == 5 || reason == 10) && amount > 0 &&
+                 amount % unit == 0)
         losses.emplace_back(reason, amount / unit);
     }
   });
-  if (own && hour > 0 && wing > 0)
-    for (auto [reason, n] : losses)
-      out.receipts.push_back({tag, region, hour, wing, reason, n});
+  if (!own || hour <= 0 || wing <= 0)
+    return;
+  for (auto [reason, n] : losses)
+    out.receipts.push_back({tag, region, hour, wing, reason, n});
+  if (damage) {
+    auto &sum = out.strikes[{tag, region}][hour];
+    if (damage <= std::numeric_limits<std::int64_t>::max() - sum)
+      sum += damage;
+  }
 }
 
 // AIRVIEW_DETAILS_CHANNEL_4 through _7, plus the unplotted scout group.
@@ -178,7 +195,7 @@ constexpr struct {
                 {30, 5, "scout"}};
 
 bool consistent(const AirCounters &delta) {
-  for (int side : {0, 41}) {
+  for (int side : {0, side_width}) {
     for (auto c : aircraft) {
       auto p = delta.data() + side + c.base;
       std::int64_t total = 0;
@@ -190,7 +207,7 @@ bool consistent(const AirCounters &delta) {
       if (p[0] % unit || p[0] / unit != total)
         return false;
     }
-    for (int col : {0, 1, 2, 36, 37, 38})
+    for (int col : {0, 2, 36, 37, 38})
       if (delta[side + col] < 0)
         return false;
   }
@@ -199,7 +216,7 @@ bool consistent(const AirCounters &delta) {
 
 void append(AirChanges &out, const AirKey &key, const AirCounters &delta) {
   const auto &[tag, region] = key;
-  for (int side : {0, 41}) {
+  for (int side : {0, side_width}) {
     const char *label = side ? "enemy" : "own";
     auto p = delta.data() + side;
     for (auto c : aircraft) {
@@ -297,6 +314,28 @@ AirChanges AirTimeline::step(int run, int date, const AirHistory &history) {
     next_wings.emplace(key, w.accidents);
   }
   wings.swap(next_wings);
+
+  // Sorties can occur on either side of a save made at their exact hour.
+  // Count the increase at that boundary and all later hits through this
+  // snapshot. Never bring over an earlier branch's boundary.
+  decltype(at_boundary) boundary;
+  for (const auto &[key, hits] : history.strikes) {
+    std::int64_t total = 0;
+    for (auto [hour, amount] : hits) {
+      if (hour == date)
+        boundary[key] = amount;
+      if (!continuing || hour < last_date || hour > date)
+        continue;
+      if (hour == last_date)
+        amount -= at_boundary[key];
+      if (amount > 0 &&
+          amount <= std::numeric_limits<std::int64_t>::max() - total)
+        total += amount;
+    }
+    if (total)
+      out.strikes.emplace(key, total);
+  }
+  at_boundary.swap(boundary);
 
   decltype(regions) next;
   if (!history.present || (continuing && !present))

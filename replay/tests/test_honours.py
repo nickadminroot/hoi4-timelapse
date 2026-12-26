@@ -148,6 +148,34 @@ class Honours(unittest.TestCase):
         self.assertIsNone(stats["rows"][0]["score"])
         self.assertTrue(stats["rows"][0]["gap"])
 
+    def test_signed_air_region_preserves_kills_losses_and_other_targets(self):
+        self.db.executemany(
+            "INSERT INTO air_damage VALUES(2,'C',?,'enemy',?,?,0,0,0,0)",
+            [(6, 0, 12), (7, 3, -25)],
+        )
+        self.db.execute("INSERT INTO air_damage VALUES(2,'B',7,'own',3,-25,0,0,0,0)")
+        self.db.execute(
+            "INSERT INTO air_losses VALUES(2,'C',7,'enemy','fighter',5,5,0,0,0,0,0)"
+        )
+        self.db.execute(
+            "INSERT INTO air_losses VALUES(2,'C',7,'own','cas',4,0,1,3,0,0,0)"
+        )
+        # Short sortie logs can overlap a regional total, miss some of it,
+        # or reveal a real hit hidden by a negative or zero net value.
+        self.db.executemany(
+            "INSERT INTO air_strikes VALUES(2,'C',?,?)",
+            [(6, 700000), (7, 25000), (8, 50000)],
+        )
+        _, air, gaps, _ = observations(self.db, DATES, RULES, {}, self.ledger)
+        stats = table(air, DATES, [1939], air=True, gaps=gaps)
+        credited = stats["total"]
+        self.assertEqual(credited["divisions"], 12.75)
+        self.assertEqual(credited["buildings"], 3)
+        self.assertEqual(credited["kills"], 5)
+        self.assertEqual(credited["lost"], 4)
+        self.assertEqual(stats["rows"][0]["score"], 100)
+        self.assertFalse(stats["rows"][0]["gap"])
+
     def test_shared_report_does_not_duplicate_the_cost(self):
         self.assertEqual(
             dict(
