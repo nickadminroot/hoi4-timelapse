@@ -142,7 +142,7 @@ function Roster({
   byName: (a: string, b: string) => number
   canJump: boolean
 }) {
-  const names = campNames(plan.anchor, short(p.repo.name(plan.anchor)))
+  const names = campNames(p.repo.name(plan.anchor), p.repo.c.campNames?.[plan.anchor])
   const colorTags = useMemo(
     () => ({
       'F:A': campColorTag(p.repo, plan.anchor, 'F:A') ?? plan.anchor,

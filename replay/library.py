@@ -24,7 +24,14 @@ from .atlas import build_atlas
 from .core import ROOT, packed, snapshot, store
 from .flags import display_flags
 from .identity import identity
-from .localize import LANGUAGES, localize, translated_labels
+from .localize import (
+    COUNTRY_NAMES_VERSION,
+    LANGUAGES,
+    _countries,
+    _Names,
+    localize,
+    translated_labels,
+)
 from .loss_cost import replacement
 from .postings import districts, pixel_scale
 from .rules import rules
@@ -292,12 +299,17 @@ def _index(dest, ident, params, report, game, mods, tokens, pinned=False):
         report("Геометрия мира и рельеф")
         pixels = build_atlas(db, game, mods, dest, profile["warnings"])
         report("Города, техника, названия стран")
-        labels = localize(db, game, mods)
+        from .legacy_overlords import identities
+
+        countries = identities(db, dest, src, tokens, packing)
+        labels = localize(db, game, mods, countries=countries)
         store(dest / "labels.gz", labels)
         for language in LANGUAGES.keys() - {"ru"}:
             store(
                 dest / f"labels-{language}.gz",
-                translated_labels(db, game, mods, language, labels),
+                translated_labels(
+                    db, game, mods, language, labels, countries=countries
+                ),
             )
         report("Флаги и исторические имена частей")
         catalog = identity(db, game, mods)
@@ -379,9 +391,10 @@ class Campaign:
         preference = folder / "camps.json"
         if preference.is_file():
             self.item["camps"] = json.loads(preference.read_text())
-        colors = folder / "camp-colors.json"
-        if colors.is_file():
-            self.item["campColors"] = json.loads(colors.read_text())
+        for name, key in (("camp-colors", "campColors"), ("camp-names", "campNames")):
+            path = folder / f"{name}.json"
+            if path.is_file():
+                self.item[key] = json.loads(path.read_text())
         self.saves = Saves(Path(item["source"]), self.database, folder)
         self.readers = 0
         self.zones = None
@@ -393,34 +406,89 @@ class Campaign:
         self.naval = None
         self.labels_lock = threading.Lock()
 
+    @contextmanager
+    def _label_profile(self, temp):
+        if self.item.get("profileArchives"):
+            # unpack verifies the original hashes of every layer.
+            yield profiles.unpack(self.folder, self.item, temp)
+            return
+        game, mods = profile_paths(self.item)
+
+        def check():
+            if rules(game, mods)["fingerprint"] != self.item.get("fingerprint"):
+                raise ValueError("Профиль не совпадает с сохранённой партией")
+
+        check()
+        yield game, mods, None
+        check()
+
     def labels(self, language):
-        original = self.folder / "labels.gz"
-        if language == "ru" or language not in LANGUAGES:
-            return original
-        path = self.folder / f"labels-{language}.gz"
+        # Keep the import immutable. Equipment history and prices are keyed to
+        # the original dictionaries even when a new display cache is available.
+        if language not in LANGUAGES:
+            language = "ru"
+
+        def path(lang, versioned=False):
+            base = "labels" if lang == "ru" else f"labels-{lang}"
+            version = f"-v{COUNTRY_NAMES_VERSION}" if versioned else ""
+            return self.folder / f"{base}{version}.gz"
+
         with self.labels_lock:
-            if path.is_file():
-                return path
-            # Older campaigns predate translated caches. Never mix in names from
-            # a different game version or load order, even during an update.
+            if path(language, True).is_file():
+                return path(language, True)
+            original = path(language) if path(language).is_file() else path("ru")
             try:
-                game, mods = profile_paths(self.item)
-                fingerprint = self.item.get("fingerprint")
-                if rules(game, mods)["fingerprint"] != fingerprint:
-                    return original
-                with gzip.open(original) as source, snapshot(self.database) as db:
-                    labels = translated_labels(
-                        db, game, mods, language, json.load(source)
-                    )
-                if rules(game, mods)["fingerprint"] != fingerprint:
-                    return original
-                with TemporaryDirectory(dir=self.folder) as folder:
-                    tmp = Path(folder) / path.name
-                    store(tmp, labels)
-                    tmp.replace(path)
-                return path
+                if original == path(language):
+                    with gzip.open(original) as stream:
+                        if (
+                            json.load(stream).get("countryNamesVersion")
+                            == COUNTRY_NAMES_VERSION
+                        ):
+                            return original
+                from .legacy_overlords import identities
+
+                with TemporaryDirectory(dir=self.folder) as temp:
+                    tmp = Path(temp)
+                    with (
+                        self._label_profile(tmp) as (game, mods, tokens),
+                        snapshot(self.database) as db,
+                    ):
+                        countries = identities(
+                            db,
+                            self.folder,
+                            Path(self.item["source"]),
+                            tokens,
+                            game=game,
+                        )
+                        with gzip.open(path("ru")) as src:
+                            russian = json.load(src)
+                        if russian.get("countryNamesVersion") != COUNTRY_NAMES_VERSION:
+                            russian["countries"] = _countries(
+                                db, _Names([game, *mods], "ru"), countries
+                            )
+                            russian["countryNamesVersion"] = COUNTRY_NAMES_VERSION
+                            store(tmp / path("ru", True).name, russian)
+                        # Resolve both languages with the same verified snapshot pass.
+                        for lang in LANGUAGES.keys() - {"ru"}:
+                            if path(lang).is_file():
+                                with gzip.open(path(lang)) as src:
+                                    labels = json.load(src)
+                                labels["countries"] = russian["countries"] | _countries(
+                                    db, _Names([game, *mods], lang), countries
+                                )
+                                labels["countryNamesVersion"] = COUNTRY_NAMES_VERSION
+                            elif lang == language:
+                                labels = translated_labels(
+                                    db, game, mods, lang, russian, countries=countries
+                                )
+                            else:
+                                continue
+                            store(tmp / path(lang, True).name, labels)
+                    for file in tmp.glob("labels*.gz"):
+                        file.replace(self.folder / file.name)
+                return path(language, True)
             except (ValueError, OSError, sqlite3.Error) as exc:
-                print(f"{path} • {exc}", file=sys.stderr)
+                print(f"{original} • {exc}", file=sys.stderr)
                 return original
 
     def districts(self, db):

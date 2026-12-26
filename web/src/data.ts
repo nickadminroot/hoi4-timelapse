@@ -24,6 +24,7 @@ export type Campaign = Profile & {
   revision?: string
   camps?: string
   campColors?: Dict<Dict<string>>
+  campNames?: Dict<Dict<string>>
   scale: number
   pocketArea?: number
   pocketDistance?: number
@@ -748,7 +749,7 @@ export class Replay {
     navy?: NavalLedger,
   ) {
     addFrontLosses(meta, series, costs)
-    if (plan) groupReplay(meta, series, plan, this.name(plan.anchor))
+    if (plan) groupReplay(meta, series, plan, this.name(plan.anchor), c.campNames?.[plan.anchor])
     this.losses = new CountryLosses(meta, series, costs, plan, navy)
     this.clock = runTime(meta.frames)
     this.duration = this.clock.at(-1)!
@@ -801,7 +802,7 @@ export class Replay {
         // Older imports can acquire new journal entries without changing the save data.
         get<Meta>(`meta?events=${c.events}`),
         get<Atlas>('atlas?palette=2'),
-        get<Labels>(language === 'ru' ? 'labels' : `labels?lang=${language}`),
+        get<Labels>(`labels?lang=${language}&countries=2`),
         get<Series>('series?combat=2&industry=1'),
         raw(),
         get<Flags>('flags?display=1'),

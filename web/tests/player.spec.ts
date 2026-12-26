@@ -16,6 +16,12 @@ test.use({
     args: ['--enable-unsafe-swiftshader', '--disable-accelerated-2d-canvas'],
   },
 })
+// Use the same political identity as the imported game and its ordered mods.
+async function countries(p: Page): Promise<Record<string, string>> {
+  const response = await p.request.get(`${base}/api/1936-1941/labels?lang=ru&countries=2`)
+  expect(response.ok()).toBeTruthy()
+  return (await response.json()).countries
+}
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 // The first draw of a large archive on software WebGL can exceed five seconds.
 const frame = (p: Page, n: number, name = 'Шкала времени') =>
@@ -60,7 +66,10 @@ test('June 20: front, technology, synchronized graph, ratio and CSV', async ({ p
   await p.locator('.metrics input').fill('выработка')
   await p.getByText('Военная выработка', { exact: true }).first().click()
   await button(p, 'Добавить страну или альянс').click()
-  await p.locator('.actoritems button').filter({ hasText: 'Германия' }).click()
+  await p
+    .locator('.actoritems button')
+    .filter({ hasText: (await countries(p)).GER })
+    .click()
   await expect(p.locator('.plot-row:not(.plot-labels)')).toHaveCount(3)
   await button(p, 'Показать карту рядом с графиком').click()
   await expect(p.locator('.world')).toBeVisible()
@@ -153,7 +162,7 @@ test('map chart follows playback independently of the inspector and folds away',
   await expect(chart).toContainText('Военная выработка')
   await button(p, 'Развернуть · Личный состав дивизий').click()
   await p.keyboard.press('1')
-  await expect(chart).toContainText('Великобритания')
+  await expect(chart).toContainText((await countries(p)).ENG)
   await expect(chart.locator('.map-chart-values .num')).toHaveCount(1)
 })
 
@@ -309,7 +318,11 @@ test('local scope and country reports load, unit route returns to map', async ({
   await expect(p.locator('.r-scope')).toContainText('На фронте')
   await p.locator('.r-scope .action').click()
   await expect(p.locator('.dash-report .graph')).toHaveCount(9)
-  await p.locator('.r-list button').filter({ hasText: 'Германия' }).first().click()
+  await p
+    .locator('.r-list button')
+    .filter({ hasText: (await countries(p)).GER })
+    .first()
+    .click()
   const tabs = p.locator('.r-tabs button')
   await expect(tabs).toHaveCount(9)
   await expect(p.locator('.dash-report .graph')).toHaveCount(9)
@@ -353,7 +366,7 @@ test('click a pocket on the map at an intermediate date, rewind and inspect the 
   await expect(p.locator('.b-heading')).toContainText('Восточный фронт')
   // The pin stays at the battle site, even when the caption moves or folds.
   await p.mouse.move(676, 459)
-  await expect(p.locator('.map-hint .event-parties')).toContainText('СССР')
+  await expect(p.locator('.map-hint .event-parties')).toContainText((await countries(p)).SOV)
   await expect(p.locator('.map-hint .event-parties .flag')).toHaveCount(1)
   await expect(p.locator('.map-hint .event-detail')).toContainText('9 див.')
   await p.mouse.click(676, 459)
@@ -559,12 +572,13 @@ test('North Sea callout keeps the flags and ship totals in the same order', asyn
   await p.goto(`${base}/#id=1936-1941&frame=231&x=2891&y=422&z=2`)
   await frame(p, 231)
   const map = (await p.locator('.world canvas[aria-label]').boundingBox())!
+  const names = await countries(p)
   for (const style of ['Неон', 'Хроника']) {
     await button(p, style).click()
     await p.mouse.move(map.x + map.width / 2, map.y + map.height / 2)
     const hint = p.locator('.map-hint')
     await expect(hint.locator('.event-parties .flag')).toHaveCount(2)
-    await expect(hint.locator('.event-parties .actor')).toHaveText(['Германия', 'Великобритания'])
+    await expect(hint.locator('.event-parties .actor')).toHaveText([names.GER, names.ENG])
     await expect(hint.locator('.event-detail')).toHaveText('26 : 10 кораблей · потери 2 : 0')
   }
 })
@@ -637,8 +651,9 @@ test('camp selection groups the opening and the current front without changing t
   await button(p, 'Два лагеря').click()
   const anchor = p.getByLabel('Опорная страна')
   await anchor.selectOption('GER')
-  await expect(p.locator('.camp-roster h3').first()).toContainText('За Германию')
-  await expect(p.locator('.camp-roster h3').last()).toContainText('Против Германии')
+  const name = (await countries(p)).GER
+  await expect(p.locator('.camp-roster h3').first()).toContainText(`${name} и союзники`)
+  await expect(p.locator('.camp-roster h3').last()).toContainText(`Противники · ${name}`)
   // Avoid editing library preferences in a shared installation.
   await p.route('**/api/camps', async (route) => {
     expect(route.request().postDataJSON()).toEqual({ id: '1936-1941', anchor: 'GER' })
@@ -648,8 +663,8 @@ test('camp selection groups the opening and the current front without changing t
   await expect(p).toHaveURL(/camps=GER/)
   await frame(p, 841)
   await expect(p.locator('.b-total')).toHaveText(['3 650 336', '2 236 681'])
-  await expect(p.locator('section.map-chart')).toContainText('За Германию')
-  await expect(p.locator('section.map-chart')).toContainText('Против Германии')
+  await expect(p.locator('section.map-chart')).toContainText(`${name} и союзники`)
+  await expect(p.locator('section.map-chart')).toContainText(`Противники · ${name}`)
   await expect(button(p, 'Хроника')).toHaveAttribute('aria-pressed', 'true')
   await button(p, 'Альянсы и лагеря').click()
   await expect(button(p, 'Два лагеря')).toHaveAttribute('aria-pressed', 'true')

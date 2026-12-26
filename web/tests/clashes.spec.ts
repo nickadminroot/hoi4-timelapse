@@ -12,7 +12,7 @@ async function load(clashes: Response) {
   const c = { id: 'example', featured: 1, count: frames.length, events: 0 } as Campaign
   const resources = new Map([
     ['meta?events=0', Response.json({ frames, tags: [] })],
-    ['labels', Response.json({ cities: {} })],
+    ['labels?lang=ru&countries=2', Response.json({ cities: {} })],
     ['atlas', Response.json({ provinces: [] })],
     ['series', Response.json({ fields: [], postings: [], fronts: {} })],
     ['raster', new Response(new Uint32Array([0, 0, 2, 0]))],

@@ -218,12 +218,12 @@ class Player(BaseHTTPRequestHandler):
             language = param("lang") or "ru"
             with self.server.slots:
                 path = c.labels(language)
-            if language != "ru" and path.name == "labels.gz":
+            if language != "ru" and not path.name.startswith(f"labels-{language}"):
                 # An unavailable original profile may be restored later.
                 return self.send_json(
                     dict(json.loads(gzip.decompress(path.read_bytes())), fallback=True)
                 )
-            return self.send_data(path.read_bytes(), compressed=True, cache=CACHE)
+            return self.send_data(path.read_bytes(), compressed=True, cache="no-cache")
         if len(parts) == 2 and what == "front-lines":
             with c.lines_lock, self.server.slots:
                 data = front_lines(c.folder)

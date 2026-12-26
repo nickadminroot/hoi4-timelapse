@@ -650,8 +650,6 @@ export const ru = {
   equipmentStatsHint: 'По правилам кампании для базового типа техники. Модификаторы разработки исключены.',
 
   // camps
-  withGermany: 'За Германию',
-  againstGermany: 'Против Германии',
   countryAndAllies: (value: Value) => `${value} и союзники`,
   opponentsOf: (value: Value) => `Противники · ${value}`,
 
@@ -708,10 +706,6 @@ export const ru = {
   coProsperitySphere: 'Сфера сопроцветания',
   chineseUnitedFront: 'Объединенный китайский фронт',
   chineseFront: 'Китайский фронт',
-  unionOfSovietSocialistRepublics: 'Союз Советских Социалистических Республик',
-  ussr: 'СССР',
-  unitedKingdom: 'Соединённое Королевство',
-  britain: 'Великобритания',
   search: 'Поиск',
   clearSearch: 'Очистить поиск',
   noMatches: 'Нет совпадений',

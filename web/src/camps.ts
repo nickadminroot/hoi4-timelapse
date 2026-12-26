@@ -11,10 +11,12 @@ export type CampPlan = {
   spans: Dict<[first: number, last: number, side: Camp][]>
   conflicts: [frame: number, a: string, b: string][]
 }
-export function campNames(anchor: string, country: string): Dict<string> {
-  return anchor === 'GER'
-    ? { 'F:A': msg.withGermany, 'F:B': msg.againstGermany }
-    : { 'F:A': msg.countryAndAllies(country), 'F:B': msg.opponentsOf(country) }
+export function campNames(country: string, names?: Dict<string>): Dict<string> {
+  const label = (k: Camp) => typeof names?.[k] === 'string' && names[k].trim()
+  return {
+    'F:A': label('F:A') || msg.countryAndAllies(country),
+    'F:B': label('F:B') || msg.opponentsOf(country),
+  }
 }
 export function campAt(plan: CampPlan, code: string, frame: number) {
   return plan.spans[code]?.find(([a, b]) => frame >= a && frame <= b)?.[2]
@@ -188,9 +190,15 @@ export function opposition(plan: CampPlan, series: Series) {
 }
 
 // Apply once to the newly decoded timeline. Disk snapshots stay untouched.
-export function groupReplay(meta: Meta, series: Series, plan: CampPlan, country: string) {
+export function groupReplay(
+  meta: Meta,
+  series: Series,
+  plan: CampPlan,
+  country: string,
+  customNames?: Dict<string>,
+) {
   curves(meta, series, plan)
-  const names = campNames(plan.anchor, country)
+  const names = campNames(country, customNames)
   // Original IDs and names are still needed by fronts in independent wars.
   meta.tags = [...meta.tags, ...camps]
   meta.factions = {

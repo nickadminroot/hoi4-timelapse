@@ -649,8 +649,6 @@ export const en: typeof ru = {
   equipmentStatsHint: 'Base equipment type under campaign rules. Design modifiers excluded.',
 
   // camps
-  withGermany: 'With Germany',
-  againstGermany: 'Against Germany',
   countryAndAllies: (value) => `${value} and allies`,
   opponentsOf: (value) => `Opponents of ${value}`,
 
@@ -707,10 +705,6 @@ export const en: typeof ru = {
   coProsperitySphere: 'Co-Prosperity Sphere',
   chineseUnitedFront: 'Chinese United Front',
   chineseFront: 'Chinese Front',
-  unionOfSovietSocialistRepublics: 'Union of Soviet Socialist Republics',
-  ussr: 'USSR',
-  unitedKingdom: 'United Kingdom',
-  britain: 'Britain',
   search: 'Search',
   clearSearch: 'Clear search',
   noMatches: 'No matches',

@@ -2,9 +2,10 @@
 
 import re
 import sqlite3
-from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
+COUNTRY_NAMES_VERSION = 2
 LANGUAGES = {"ru": "russian", "en": "english"}
 
 # В history/states и шаблонах фракций важна вложенность. Например, изменения
@@ -77,7 +78,9 @@ class _Names:
             if not path.is_relative_to(roots[0] / "localisation"):
                 self.overrides.update(entries)
 
-    def _resolve(self, key, stack=()):
+    def _resolve(self, key, stack=(), *, overlord_adj=""):
+        if key == "OVERLORDADJ" and overlord_adj:
+            return overlord_adj
         value = self.raw.get(key, "")
         if not value:
             return ""
@@ -86,7 +89,10 @@ class _Names:
                 return ""
 
             def expand(match):
-                return self._resolve(match[1], (*stack, key)) or match[0]
+                return (
+                    self._resolve(match[1], (*stack, key), overlord_adj=overlord_adj)
+                    or match[0]
+                )
 
             value = _REF.sub(expand, value)
         # Переменные текущего правительства, персонажей и т.п. без контекста
@@ -96,9 +102,9 @@ class _Names:
         value = re.sub(r"§.|£\w+|@[A-Z0-9]{3}\b", "", value)
         return " ".join(value.replace(r"\n", " ").replace(r"\"", '"').split())
 
-    def __call__(self, *keys):
+    def __call__(self, *keys, overlord_adj=""):
         for key in keys:
-            if key and (value := self._resolve(key)):
+            if key and (value := self._resolve(key, overlord_adj=overlord_adj)):
                 return value
         return ""
 
@@ -156,87 +162,87 @@ def _factions(db, roots, names):
     return result
 
 
-# Историческая партия. В ваниле общий ключ у CHI, PRC, MAN и RNG имеет
-# одинаковое значение. Для коротких форм используем другие ключи самой игры.
-_HISTORICAL = {
-    "SOV": "SOV_communism",
-    "PRC": "PRC_communism",
-    "MAN": "MAN_JAP_fascism_autonomy_puppet",
-    "SAU": "SAU_neutrality",
-    "SPR_republican_spain": "SPR_communism",
-    "SPR_anarchist_spain": "SPR_anarchist_spain_neutrality",
-}
-_HISTORICAL_BY_LANGUAGE = {
-    "ru": {
-        **_HISTORICAL,
-        "SOV": "SOV_THE_USSR_NAME_COMMUNIST",
-        "PRC": "PRC_communism_RU_Acc",
-        "SPR_anarchist_spain": "SPR_anarchist_spain_neutrality_adj",
-    },
-    "en": {**_HISTORICAL, "USA": "USA_democratic", "ENG": "ENG_democratic"},
-}
+class _Country(NamedTuple):
+    frame: int
+    tag: str
+    cosmetic: str
+    original: str
+    party: str | None
+    autonomy: str | None
+    overlord: str | None
+
+    def tags(self):
+        return tuple(
+            dict.fromkeys(filter(None, (self.cosmetic, self.tag, self.original)))
+        )
 
 
-def _country(names, tag):
-    if not tag:
-        return ""
-    if tag not in names.overrides:
-        if (
-            names.language == "ru"
-            and tag == "USA"
-            and "USA_democratic" not in names.overrides
-            and (long := names("USA_democratic"))
-        ):
-            words = long.split()
-            if len(words) == 3 and all(w[0].isupper() for w in words):
-                return "".join(w[0] for w in words)
-        keys = _HISTORICAL_BY_LANGUAGE.get(names.language, _HISTORICAL)
-        if name := names(keys.get(tag)):
-            return name
-    return names(
-        tag,
-        tag + "_neutrality",
-        tag + "_democratic",
-        tag + "_communism",
-        tag + "_fascism",
-    )
+def latest_countries(db):
+    # countries retains annexed countries and unused civil-war slots. A row in
+    # nations marks an actual government. Only use capital as a fallback for
+    # tags without any such row. Frame order also handles rollbacks.
+    last = db.execute("""WITH last AS (
+        SELECT tag, coalesce(max(CASE WHEN capital > 0 THEN frame END), max(frame)) AS frame
+        FROM countries GROUP BY tag)
+        SELECT frame,tag,cosmetic,original FROM last JOIN countries USING(frame,tag)""")
+    result = {t: _Country(f, t, c, o, None, None, None) for f, t, c, o in last}
+    tables = {
+        r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    if "nations" not in tables:
+        return result
+    accounts = "industry_accounts" in tables
+    master = "a.overlord" if accounts else "NULL"
+    join = "LEFT JOIN industry_accounts a USING(frame,tag)" if accounts else ""
+    for row in db.execute(f"""WITH last AS (SELECT tag,max(frame) AS frame FROM nations GROUP BY tag)
+        SELECT frame,tag,cosmetic,original,ruling_party,autonomy,{master}
+        FROM last JOIN countries USING(frame,tag) JOIN nations USING(frame,tag) {join}"""):
+        result[row[1]] = _Country(*row)
+    return result
 
 
-def _countries(db, names, states):
-    # В сейве есть неактивные заготовки Dxx. В Испании одна из них даже
-    # имеет другую сторону до начала войны. Предпочитаем записи со столицей.
-    variants = defaultdict(set)
-    active = defaultdict(set)
-    for tag, original, cosmetic, capital in db.execute(
-        "SELECT DISTINCT tag, original, cosmetic, capital FROM countries"
-    ):
-        row = (original or "", cosmetic or "", capital)
-        variants[tag].add(row)
-        if capital:
-            active[tag].add(row)
+def _country_keys(country, tag):
+    party = country.party
+    if country.autonomy or country.overlord:
+        # Specific subject and autonomy keys precede generic forms. Mods may
+        # supply their own party names, autonomy levels and cosmetic tags.
+        stems = [tag]
+        if country.overlord:
+            stems.insert(0, f"{tag}_{country.overlord}")
+        for stem in stems:
+            for suffix in (country.autonomy, "subject"):
+                if suffix:
+                    if party:
+                        yield f"{stem}_{party}_{suffix}"
+                    yield f"{stem}_{suffix}"
+    if party:
+        yield f"{tag}_{party}"
+    yield tag
+
+
+def _countries(db, names, countries):
     result = {}
-    for tag, rows in variants.items():
-        rows = active.get(tag, rows)
-        originals = {o for o, _, _ in rows if o}
-        cosmetics = {c for _, c, _ in rows}
-        original = next(iter(originals)) if len(originals) == 1 else ""
-        cosmetic = next(iter(cosmetics)) if len(cosmetics) == 1 else ""
-        base = _country(names, tag)
-        if re.fullmatch(r"D\d+", tag):
-            base = _country(names, cosmetic) or base or _country(names, original)
-        elif not base:
-            base = _country(names, cosmetic) or _country(names, original)
-        if (
-            tag == "RNG"
-            and tag not in names.overrides
-            and base
-            and base == names("CHI")
-        ):
-            capitals = {str(c) for _, _, c in rows if c}
-            if len(capitals) == 1 and (region := states.get(capitals.pop())):
-                base = f"{base} ({region})"
-        if base:
-            result[tag] = base
+    for tag, country in countries.items():
+        adj = ""
+        if country.overlord:
+            # An annexed subject's last day need not be the overlord's last day.
+            master = db.execute(
+                """SELECT cosmetic,tag,original,ruling_party FROM countries
+                LEFT JOIN nations USING(frame,tag) WHERE frame=? AND tag=?""",
+                (country.frame, country.overlord),
+            ).fetchone()
+            if master:
+                for base in filter(None, master[:3]):
+                    adj = names(
+                        f"{base}_{master[3]}_ADJ" if master[3] else None, f"{base}_ADJ"
+                    )
+                    if adj:
+                        break
+        for base in country.tags():
+            name = names(*_country_keys(country, base), overlord_adj=adj)
+            if name:
+                result[tag] = name
+                break
     return result
 
 
@@ -359,7 +365,12 @@ def _ruleset(db, roots, names):
 
 
 def localize(
-    db: sqlite3.Connection, game: Path, mods: list[Path], language: str = "ru"
+    db: sqlite3.Connection,
+    game: Path,
+    mods: list[Path],
+    language: str = "ru",
+    *,
+    countries=None,
 ) -> dict:
     """Собрать JSON-словари один раз при открытии архива, без записи в БД.
 
@@ -373,7 +384,10 @@ def localize(
     names = _Names(roots, language)
     states, cities, vp = _map(db, roots, names)
     return {
-        "countries": _countries(db, names, states),
+        "countries": _countries(
+            db, names, countries if countries is not None else latest_countries(db)
+        ),
+        "countryNamesVersion": COUNTRY_NAMES_VERSION,
         "states": states,
         "cities": cities,
         "vp": vp,
@@ -383,10 +397,10 @@ def localize(
     }
 
 
-def translated_labels(db, game, mods, language, original):
+def translated_labels(db, game, mods, language, original, *, countries=None):
     """Fill gaps from the import, retaining its victory points and region assignments."""
-    translated = localize(db, game, mods, language)
-    result = dict(original)
+    translated = localize(db, game, mods, language, countries=countries)
+    result = dict(original, countryNamesVersion=COUNTRY_NAMES_VERSION)
     for field in (
         "countries",
         "states",

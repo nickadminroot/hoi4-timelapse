@@ -129,12 +129,16 @@ class CampHistory(unittest.TestCase):
             original = recording.read_bytes()
             colors = {"AAA": {"F:B": "CCC"}}
             (recording.parent / "camp-colors.json").write_text(json.dumps(colors))
+            names = {"AAA": {"F:A": "North", "F:B": "South"}}
+            (recording.parent / "camp-names.json").write_text(json.dumps(names))
             first = Library(root)
             first.set_camps(first.get("first"), "AAA")
             second = Library(root)
             self.assertEqual(second.get("first").item["camps"], "AAA")
             self.assertEqual(second.get("first").item["campColors"], colors)
             self.assertNotIn("campColors", second.get("other").item)
+            self.assertEqual(second.get("first").item["campNames"], names)
+            self.assertNotIn("campNames", second.get("other").item)
             self.assertNotIn("camps", second.get("other").item)
             second.set_camps(second.get("first"), "")
             self.assertFalse(Library(root).get("first").item["camps"])

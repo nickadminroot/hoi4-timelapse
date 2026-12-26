@@ -4,7 +4,7 @@ import { DEFAULT_OPTIONS, type Frame, type Meta, type Replay, type Series, type 
 import { fields, pigment } from '../src/style'
 
 const [a, b] = camps
-function recording() {
+function recording(customNames?: Record<string, string>) {
   const plan: CampPlan = {
     anchor: 'AAA',
     actors: ['AAA', 'BBB', 'CCC', 'XXX'],
@@ -64,7 +64,7 @@ function recording() {
       },
     },
   } as unknown as Series
-  groupReplay(meta, series, plan, 'Альфа')
+  groupReplay(meta, series, plan, 'Альфа', customNames)
   return { meta, series, plan }
 }
 
@@ -292,4 +292,13 @@ test('peace does not suppress political colours or ordinary in-game alliances', 
   s.data.nations.AAA[0] = 'F:3'
   const alliances = fields(game, s, { ...DEFAULT_OPTIONS, lens: 'alliances' }, { kind: 'summary' })
   expect(alliances.shades[1] & 0xffffff).toBe(repo.atlas.colors.XXX)
+})
+
+test('camp labels only override the configured sides, without moving a member or changing the leader', () => {
+  const { meta, series } = recording({ [a]: ' Север ', [b]: 'Юг' })
+  const original = recording()
+  expect(meta.factions[a]).toEqual({ ...original.meta.factions[a], name: 'Север' })
+  expect(meta.factions[b]).toEqual({ ...original.meta.factions[b], name: 'Юг' })
+  expect(series.values).toEqual(original.series.values)
+  expect(recording({ [a]: '   ' }).meta.factions).toEqual(original.meta.factions)
 })

@@ -38,6 +38,9 @@ class LocalizationTest(unittest.TestCase):
                 (1, 'D02', 'AAA', 'unknown', 1), (2, 'D02', 'AAA', '', 2),
                 (1, 'D03', 'AAA', '', 1), (2, 'D03', 'BBB', '', 2),
                 (1, 'D04', 'BBB', '', 1), (1, 'CCC', '', '', 0);
+            INSERT INTO nations(frame,tag,ruling_party) VALUES
+                (1,'D01','neutrality'),(2,'D01','democratic'),(2,'D02','neutrality'),
+                (1,'D03','democratic'),(2,'D03','neutrality'),(1,'D04','neutrality');
             INSERT INTO provinces(province, state) VALUES (10,1),(11,1),(12,1),(13,2),(14,0);
             INSERT INTO factions(frame,faction,name) VALUES
                 (1,1,'custom_template'), (1,2,'direct'), (1,3,'Мой союз'), (2,4,'no_key');
@@ -163,12 +166,104 @@ class LocalizationTest(unittest.TestCase):
         with gzip.open(campaign.labels("en")) as stream:
             self.assertEqual(json.load(stream)["countries"]["AAA"], "North")
 
+    def test_last_government_and_cosmetic_before_generic_mod_key(self):
+        self.db.executescript("""
+            PRAGMA query_only=OFF;
+            INSERT INTO nations(frame,tag,ruling_party) VALUES (1,'AAA','neutrality'),(2,'AAA','red');
+            INSERT INTO countries(frame,tag,original,cosmetic,capital) VALUES (2,'D04','BBB','old',0);
+            PRAGMA query_only=ON;
+        """)
+        _write(
+            self.mod,
+            "localisation/replace/x_l_russian.yml",
+            """l_russian:
+ AAA: "Север по умолчанию"
+ AAA_red: "Союз"
+ AAA_neutrality: "Независимый север"
+ new_red: "Новый союз"
+ D02_neutrality: "Свободный север"
+ CCC_neutrality: "Неизвестное правительство"
+""",
+        )
+        countries = localize(self.db, self.game, [self.mod])["countries"]
+        self.assertEqual(countries["AAA"], "Новый союз")
+        self.assertEqual(countries["D04"], "Юг")
+        self.assertEqual(countries["D02"], "Свободный север")
+        self.assertNotIn("CCC", countries)
+        self.db.executescript(
+            "PRAGMA query_only=OFF; UPDATE countries SET cosmetic='' WHERE tag='AAA' AND frame=2;"
+        )
+        self.assertEqual(
+            localize(self.db, self.game, [self.mod])["countries"]["AAA"], "Союз"
+        )
+
+    def test_autonomy_and_overlord_adjective_at_subject_last_frame(self):
+        self.db.executescript("""
+            PRAGMA query_only=OFF;
+            UPDATE nations SET autonomy='client' WHERE tag IN ('D03','D04');
+            INSERT INTO industry_accounts(frame,tag,overlord) VALUES (1,'D04','AAA'),(2,'D03','AAA');
+        """)
+        _write(
+            self.mod,
+            "localisation/x_l_russian.yml",
+            """l_russian:
+ old_ADJ: "Северн"
+ new_ADJ: "Западн"
+ D04_subject: "$OVERLORDADJ$ый край"
+ D03_AAA_client: "Доминион"
+ D03_neutrality: "Республика"
+""",
+        )
+        names = localize(self.db, self.game, [self.mod])["countries"]
+        self.assertEqual(names["D04"], "Северный край")
+        self.assertEqual(names["D03"], "Доминион")
+
+    def test_old_import_can_upgrade_only_country_names_without_touching_price_cache(
+        self,
+    ):
+        (self.game / "map").mkdir()
+        folder = self.game.parent / "old"
+        folder.mkdir()
+        db = sqlite3.connect(folder / "campaign.sqlite")
+        self.db.backup(db)
+        db.close()
+        original = folder / "labels.gz"
+        store(
+            original,
+            {
+                "countries": {"AAA": "Старое имя"},
+                "equipment": {"prototype": "Архивная модель"},
+            },
+        )
+        contents = original.read_bytes()
+        item = {
+            "game": str(self.game),
+            "source": str(folder),
+            "fingerprint": rules(self.game, [])["fingerprint"],
+        }
+        self.assertEqual(
+            Campaign(folder, dict(item, fingerprint="other")).labels("ru"), original
+        )
+        path = Campaign(folder, item).labels("ru")
+        self.assertNotEqual(path, original)
+        with gzip.open(path) as src:
+            current = json.load(src)
+        self.assertEqual(current["countries"]["AAA"], "Север")
+        self.assertEqual(current["equipment"], {"prototype": "Архивная модель"})
+        self.assertEqual(original.read_bytes(), contents)
+
     def test_names(self):
         self.db.row_factory = sqlite3.Row
         result = localize(self.db, self.game, [])
         self.assertEqual(
             result["countries"],
-            {"AAA": "Север", "D01": "Новый край", "D02": "Север", "D04": "Юг"},
+            {
+                "AAA": "Север",
+                "D01": "Новый край",
+                "D02": "Север",
+                "D03": "Юг",
+                "D04": "Юг",
+            },
         )
         self.assertEqual(
             result["factions"],

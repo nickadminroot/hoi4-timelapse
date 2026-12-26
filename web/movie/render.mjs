@@ -138,7 +138,10 @@ if (images && !c.camps) {
   c.camps = stdout.trim()
   if (!c.camps) throw Error('В выбранной ветке нет войн для сравнения лагерей')
 }
-if (c.camps) c.campColors = await preference('camp-colors.json')
+if (c.camps) {
+  c.campColors = await preference('camp-colors.json')
+  c.campNames = await preference('camp-names.json')
+}
 const onlyFinale = images || mode === 'finale' || mode === 'proof'
 const parts = [scene, ...(mode === 'audit' ? [] : (plan.finale ?? []))]
 if (onlyFinale && parts.length === 1) throw Error('Missing finale')
@@ -238,14 +241,14 @@ const server = createServer(async (req, res) => {
       return res.end('<!doctype html><link rel="icon" href="data:,"><body></body>')
     if (req.headers.referer !== `${origin}${entry}`) throw Error('Invalid source')
     const camps = path === `/api/${c.id}/camps` && c.camps
-    if (path === `/api/${c.id}/labels` && language !== 'ru') {
+    if (path === `/api/${c.id}/labels`) {
       const { stdout } = await promisify(execFile)(
         process.env.PYTHON || 'python3',
         ['-B', '-m', 'replay.movie_labels', resolve(repo), language],
         { cwd: resolve(root, '..') },
       )
       const name = stdout.trim()
-      if (name === 'labels.gz')
+      if (language !== 'ru' && !name.startsWith(`labels-${language}`))
         console.warn('Using archived names because the original game profile is unavailable')
       res.writeHead(200, { 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' })
       return res.end(await readFile(resolve(repo, name)))
@@ -303,10 +306,7 @@ const server = createServer(async (req, res) => {
       return res.end(stdout)
     }
     const name = path.slice(`/api/${c.id}/`.length)
-    if (
-      path.startsWith(`/api/${c.id}/`) &&
-      /^(meta|series|atlas|raster|labels|frame\/[1-9]\d*)$/.test(name)
-    ) {
+    if (path.startsWith(`/api/${c.id}/`) && /^(meta|series|atlas|raster|frame\/[1-9]\d*)$/.test(name)) {
       const bytes = await readFile(resolve(repo, name.replace('frame/', 'frames/') + '.gz'))
       res.writeHead(200, { 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' })
       return res.end(bytes)

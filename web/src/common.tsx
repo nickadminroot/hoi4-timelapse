@@ -58,8 +58,6 @@ export const short = (s: string) =>
   s
     .replace(msg.greaterEastAsianCoProsperitySphere, msg.coProsperitySphere)
     .replace(msg.chineseUnitedFront, msg.chineseFront)
-    .replace(msg.unionOfSovietSocialistRepublics, msg.ussr)
-    .replace(msg.unitedKingdom, msg.britain)
 export function Actor({
   p,
   code,

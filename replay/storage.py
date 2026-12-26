@@ -17,7 +17,7 @@ from .saves import ZSTD_READ, _sources
 _CACHE = re.compile(
     r"campaign\.sqlite|saves\.pack|"
     r"(?:atlas|raster|meta|series|rules|flags|flags-display-v\d+|"
-    r"labels(?:-en)?|replacement-v\d+)\.gz"
+    r"labels(?:-en)?(?:-v\d+)?|replacement-v\d+)\.gz"
 )
 _P = zstd.CompressionParameter
 _ARCHIVE = {

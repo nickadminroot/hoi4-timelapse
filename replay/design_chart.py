@@ -19,7 +19,11 @@ _INK, _MUTED, _GREEN, _RUST = "#192d36", "#50646e", "#117568", "#aa4c2f"
 
 
 def countries(root, language):
+    from .movie_labels import dictionary
+
     path = root / ("labels-en.gz" if language == "en" else "labels.gz")
+    if (root / "campaign.json").is_file() and (root / "labels.gz").is_file():
+        path = dictionary(root, language)
     if path.is_file():
         with gzip.open(path) as f:
             return json.load(f).get("countries", {})
