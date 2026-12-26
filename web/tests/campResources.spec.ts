@@ -140,7 +140,7 @@ test('seven years of industry fit all four camps and every small country on one 
   }
 })
 
-test('resource charts keep each camp’s leader on the peak date and both flow peaks', async () => {
+test('resource charts show the shortage leader and only the domestic production peak of each camp', async () => {
   const { art, labels, leaders, strokes } = fixture(codes)
   const sheets = campResourceSheets(art, codes)
   expect(sheets.map((s) => s.key)).toEqual(['resource-deficits', 'resource-amounts'])
@@ -152,18 +152,45 @@ test('resource charts keep each camp’s leader on the peak date and both flow p
     expect(line[0].color).toBe(art.accent[side])
   }
   expect(labels.filter((l) => l.size === 31).map((l) => l.text)).toEqual(['—', '0', '0', '0'])
-  labels.length = 0
+  labels.length = strokes.length = 0
   await sheets[1].draw()
   const peaks = labels.filter((l) => l.size === 28)
-  expect(peaks.map((l) => l.text)).toEqual(['201', '202', '203', '204', '301', '302', '303', '304'])
+  expect(peaks.map((l) => l.text)).toEqual(['201', '202', '203', '204'])
   expect(peaks.every((p, i) => p.x < sheets[1].width && (!i || p.x - peaks[i - 1].x > 245))).toBe(true)
-  expect(labels.filter((l) => l.text === '-40')).toHaveLength(2)
+  const scale = labels.filter((l) => l.size === 19).map((l) => l.text)
+  expect(scale).toEqual(['204', '102', '0'])
   expect(labels.filter((l) => l.text === dateLabel(dates[3], 'short'))).toHaveLength(4)
-  expect(strokes).toEqual(
-    Array(4)
-      .fill(codes.map((k) => art.accent[k] + 'ee'))
-      .flat(),
-  )
+  expect(strokes).toEqual(codes.map((k) => art.accent[k] + 'ee'))
+})
+
+test('seven resources fit four rows on one sheet and one movie screen in production order', async () => {
+  const sides = ['F:A', 'F:B'] as Side[]
+  const { art, data, labels } = fixture(sides)
+  for (let i = 1; i <= 6; i++) {
+    const name = `Material ${i}`
+    data.flows![name] = { ru: name, en: name }
+    for (const side of sides)
+      data.sides[side].flows![name] = { produced: [null, i, 0], available: [1000 - i, 0, 0] }
+  }
+  const { screens, sheets } = resourceCharts(art, data)
+  expect(screens).toHaveLength(2)
+  const sheet = sheets[1]
+  for (const draw of [() => sheet.draw(), () => screens[1](Infinity)]) {
+    labels.length = 0
+    await draw()
+    const titles = labels.filter((l) => l.size === 30)
+    expect(titles).toHaveLength(7)
+    expect(titles.slice(1).map((l) => l.text)).toEqual([6, 5, 4, 3, 2, 1].map((i) => `Material ${i}`))
+    expect(new Set(titles.map((l) => l.y)).size).toBe(4)
+    for (const [i, title] of titles.entries()) {
+      expect(title.x < sheet.width / 2).toBe(i % 2 === 0)
+      if (i % 2) expect(title.y).toBe(titles[i - 1].y)
+    }
+    // The last chart spans both columns. Its second peak reaches the right margin.
+    const last = labels.filter((l) => l.size === 28 && l.y === titles[6].y)
+    expect(last).toHaveLength(2)
+    expect(last[1].x).toBeGreaterThan(sheet.width * 0.8)
+  }
 })
 
 test('continuations share scales, keep the original camp order and do not duplicate keys', async () => {
@@ -184,7 +211,7 @@ test('continuations share scales, keep the original camp order and do not duplic
     const names = labels.filter((l) => l.text.startsWith('Camp '))
     expect(names.map((l) => l.text)).toEqual((i % 2 ? sides.slice(4) : codes).map((k) => art.names[k]))
     if (i < 2) expect(bars.find((b) => b.w > 50)?.h).toBeCloseTo(i ? 422 : 422 / 5)
-    else expect(labels.filter((l) => l.size === 19).map((l) => l.text)).toContain(i < 4 ? '105' : '305')
+    else expect(labels.filter((l) => l.size === 19).map((l) => l.text)).toContain(i < 4 ? '105' : '205')
   }
 })
 
@@ -208,7 +235,7 @@ test('resource and camp continuations cover every combination exactly once', asy
     labels.length = 0
     await sheet.draw()
     const camps = labels.filter((l) => l.text.startsWith('Camp '))
-    const resources = labels.filter((l) => l.size === 30 && l.x < sheet.width / 2)
+    const resources = labels.filter((l) => l.size === 30)
     for (const camp of camps) for (const r of resources) entries.push(`${camp.text}/${r.text}`)
   }
   expect(entries).toHaveLength(55)

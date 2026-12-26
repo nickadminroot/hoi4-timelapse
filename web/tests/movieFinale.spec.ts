@@ -286,10 +286,10 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       expect(list.some((s) => s.startsWith(lang === 'ru' ? 'Нефть' : 'Oil'))).toBeTruthy()
     }
     for (const list of [frames.volume, frames.quantity]) {
-      expect(list).toEqual(
-        expect.arrayContaining([lang === 'ru' ? 'Резина' : 'Rubber', '470', '125', '-130']),
-      )
-      expect(list.filter((label) => label === '470').length).toBeGreaterThanOrEqual(4)
+      expect(list.filter((label) => label === (lang === 'ru' ? 'Резина' : 'Rubber'))).toHaveLength(1)
+      expect(list.filter((label) => label === '125')).toHaveLength(3)
+      expect(list).not.toContain('470')
+      expect(list).not.toContain('-130')
     }
     const [troops, losses] = frames.splits
     expect(troops[0]).toBeGreaterThan(troops[2])
