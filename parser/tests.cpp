@@ -291,6 +291,30 @@ void multiplayer() {
             roster("HOI4bin" + obj(13671, "")).present,
         "distinguish missing and empty lobbies");
 }
+void mod_map(const Path &dir) {
+  auto path = dir / "map";
+  std::filesystem::create_directory(path);
+  std::ofstream(path / "definition.csv") << "1;1;0;0;land;true;plains;2\n"
+                                            "2;2;0;0;;sea;false;ocean;0\n"
+                                            "3;3;0;0;;land;true;hills;3\n";
+  // One row of three BGR pixels and padding.
+  string bmp(54 + 12, 0);
+  bmp.replace(0, 2, "BM");
+  bmp[2] = bmp.size();
+  bmp[10] = 54;
+  bmp[14] = 40;
+  bmp[18] = 3;
+  bmp[22] = bmp[26] = 1;
+  bmp[28] = 24;
+  for (int i = 0; i < 3; ++i)
+    bmp[54 + 3 * i + 2] = i + 1;
+  std::ofstream(path / "provinces.bmp", std::ios::binary) << bmp;
+  auto m = load_map(dir);
+  check(m.provinces.at(1).land && m.provinces.at(1).continent == 2 &&
+            !m.provinces.at(2).land && !m.provinces.at(2).lake &&
+            m.provinces.at(3).land && m.provinces.at(3).continent == 3,
+        "extra province delimiter before type");
+}
 void archive_windows(const Path &dir) {
   // A single streaming Zstd frame containing a synthetic tar member
   // one.hoi4 (seven bytes, "HOI4bin"). Byte 5 is the window descriptor.
@@ -401,6 +425,7 @@ void national_data() {
     }
   } cleanup{dir};
   archive_windows(dir);
+  mod_map(dir);
   auto alliance = sample::obj(
       key::faction,
       sample::obj(key::id, sample::field(key::id, sample::num(1))) +
@@ -604,6 +629,13 @@ void geography() {
         "actual personnel and planes");
   assign_fronts(m, f, Land::Continent);
   check(f.units[1].front == 1, "configurable land filter");
+  f.states.at(5).owner.clear();
+  assign_fronts(m, f);
+  check(f.fronts.size() == 2 && f.overrides.empty(),
+        "unclaimed land generates no hostile edges");
+  f.province_controllers[5] = "unknown";
+  rejects([&] { assign_fronts(m, f); });
+  f.province_controllers.erase(5);
   f.province_controllers[2] = "A";
   assign_fronts(m, f);
   check(f.fronts.size() == 1 && f.controller(2, m) == "A" &&
@@ -629,7 +661,12 @@ void economics() {
   x.active = 2;
   x.efficiency = {10 * 32768, 20 * 32768};
   check(x.estimated_factory_ic() == vector<double>{2, 4}, "per-slot IC shares");
+  f.states[1].buildings.push_back({"arms_factory", 5, 5});
+  f.states[2].controller = "A";
+  f.states[2].buildings.push_back({"arms_factory", 3, 3});
   summarize(f);
+  check(f.stats.size() == 2 && f.sides.at("F:1").military == 3,
+        "only controlled states contribute to industry");
   check(f.stats.at("B").civ_after_trade == 5 &&
             f.sides.at("F:1").civ_after_trade == 9,
         "net trade, licenses and damage");

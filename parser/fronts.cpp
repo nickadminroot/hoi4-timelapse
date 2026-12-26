@@ -18,7 +18,7 @@ void build_fronts(const Map &m, Frame &f) {
   for (auto &[id, p] : m.provinces)
     if (p.state) {
       auto &tag = f.controller(id, m);
-      if (!f.countries.contains(tag))
+      if (!tag.empty() && !f.countries.contains(tag))
         throw std::runtime_error("Unknown controller " + tag + " at province " +
                                  std::to_string(id));
       controller[id] = tag;
@@ -30,7 +30,7 @@ void build_fronts(const Map &m, Frame &f) {
     auto &edge = m.borders[i];
     auto &a = controller[edge.a];
     auto &b = controller[edge.b];
-    if (a == b || !hostile.contains(sorted(a, b)))
+    if (a.empty() || b.empty() || a == b || !hostile.contains(sorted(a, b)))
       continue;
     auto sa = f.countries.at(a).side(a), sb = f.countries.at(b).side(b);
     if (sa == sb)

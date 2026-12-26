@@ -138,7 +138,11 @@ void summarize(Frame &f) {
     f.stats.at(p.seller).market_in_ic += double(p.cic) / scale;
   }
   for (auto &[id, state] : f.states) {
-    auto &s = f.stats.at(state.control());
+    // Mods can leave wasteland unclaimed. It has no national production.
+    const auto tag = state.control();
+    if (tag.empty())
+      continue;
+    auto &s = f.stats.at(tag);
     for (auto &b : state.buildings) {
       if (b.type == "industrial_complex") {
         s.civilian += b.level;

@@ -240,6 +240,8 @@ struct LandComponents {
       if (!p.land || !p.state || p.blocked)
         continue;
       auto &tag = f.controller(id, m);
+      if (tag.empty())
+        continue;
       auto &country = f.countries.at(tag);
       if (country.fighting)
         sides[id] =

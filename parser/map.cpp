@@ -332,6 +332,12 @@ Map load_map(const Path &game, const vector<Path> &mods) {
       return;
     if (i < 0 || i > 1000000 || m.provinces.contains(i))
       throw std::runtime_error("Invalid province ID");
+    // Some mod maps have an extra delimiter between RGB and the province
+    // type. Only shift a recognizable type and coastal flag together.
+    if (c.size() >= 9 && c[4].empty() &&
+        (c[5] == "land" || c[5] == "lake" || c[5] == "sea") &&
+        (c[6] == "true" || c[6] == "false"))
+      c.erase(c.begin() + 4);
     auto &p = m.provinces[i];
     p.id = i;
     p.land = c.at(4) == "land";

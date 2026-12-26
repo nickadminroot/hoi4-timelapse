@@ -151,6 +151,14 @@ def build_atlas(db, game: Path, mods: list[Path], dest: Path, warnings: list[str
         ):
             parts = line.split(";")
             if len(parts) >= 7 and parts[0].strip().isdigit():
+                # Match the extra separator accepted by load_map in map.cpp.
+                if (
+                    len(parts) >= 9
+                    and not parts[4]
+                    and parts[5] in ("land", "lake", "sea")
+                    and parts[6] in ("true", "false")
+                ):
+                    del parts[4]
                 types[int(parts[0])] = parts[6].strip()
     provinces = _points(db, ids, w, h, types)
     pixels = Counter(ids)
