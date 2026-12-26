@@ -38,7 +38,7 @@ function countryTotals(rows: Contribution[], length: number) {
 }
 
 // Only the pie and table use weighted combat scores. The graph has a
-// separate ledger of men or aircraft, on the same observation clock.
+// separate ledger of manpower or aircraft replacement IC, on the same observation clock.
 export function contributionHistory(
   rows: Contribution[],
   years: number[],

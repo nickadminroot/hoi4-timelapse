@@ -152,7 +152,7 @@ test('one dated observation drives cost lines, unit labels and current rank even
   expect(track.at(1 / 3).ranks).toEqual([0, 1, 2])
 })
 
-test('typed graphs pool every producer into the same subtype, colour and count as its table row', () => {
+test('typed lines use the same IC as the sector, even when delivery counts reverse the ranking', () => {
   const row = (key: string, color: string) => ({ key, color, parts: {}, name: key, value: 0 })
   const groups: Spread = {
     kind: 'groups',
@@ -174,11 +174,11 @@ test('typed graphs pool every producer into the same subtype, colour and count a
   }
   const types = contributions(log, [0, 12, 24], groups)
   expect(types.lines.map(({ row, path }) => [row.key, row.color, ...path])).toEqual([
-    ['general', '#983', 0, 0, 100],
-    ['tanks', '#964', 0, 8, 26],
-    ['air', '#278', 0, 4, 4],
+    ['tanks', '#964', 0, 900, 1315],
+    ['general', '#983', 0, 0, 400],
+    ['air', '#278', 0, 70, 70],
   ])
-  expect(types.plots.map((plot) => plot.axis.max)).toEqual([100, 4])
+  expect(types.plots.map((plot) => plot.axis.max)).toEqual([1600])
   const gear = contributions(log, [0, 12, 24], {
     kind: 'detail',
     group: groups.rows[0],
@@ -187,9 +187,9 @@ test('typed graphs pool every producer into the same subtype, colour and count a
     rows: [row('medium', '#964'), row('spg', '#278'), row('rest', '#584')],
   })
   expect(gear.lines.map(({ row, path }) => [row.key, ...path])).toEqual([
-    ['spg', 0, 0, 12],
-    ['medium', 0, 8, 8],
-    ['rest', 0, 0, 6],
+    ['medium', 0, 900, 900],
+    ['spg', 0, 0, 350],
+    ['rest', 0, 0, 65],
   ])
   expect(gear.plots).toHaveLength(1)
   for (const trend of [types, gear])
@@ -197,14 +197,15 @@ test('typed graphs pool every producer into the same subtype, colour and count a
       const moment = trend.at(t)
       for (const { row, path } of trend.lines) {
         const entry = moment.rows.find((x) => x.key === row.key)!
-        expect(moment.read(path)).toBe(entry.units.value)
+        expect(moment.read(path)).toBe(entry.value)
         expect(row.color).toBe(entry.color)
       }
     }
+  expect(gear.at(1).rows.map((row) => row.units.value)).toEqual([8, 12, 6])
   expect(gear.at(1).rows[0].parts).toEqual({ AA: 500, BB: 400 })
 })
 
-test('a much larger equipment type has its own linear scale, with both starting at zero', () => {
+test('only a large IC gap can split the scale, including production with no deliveries', () => {
   const rows = ['tanks', 'air', 'general'].map((key) => ({
     key,
     color: '#123',
@@ -217,7 +218,7 @@ test('a much larger equipment type has its own linear scale, with both starting 
       deliveries: [
         [1, 'AA', 'tanks', 'medium', 50, 125000, 0],
         [2, 'AA', 'air', 'fighter', 40, 43000, 0],
-        [2, 'AA', 'general', 'infantry', 45, 1280000, 0],
+        [2, 'AA', 'general', 'infantry', 450, 0, 2],
       ],
       battles: [],
     },
@@ -226,7 +227,9 @@ test('a much larger equipment type has its own linear scale, with both starting 
   )
   expect(actual.plots.map((p) => p.lines.map((l) => l.row.key))).toEqual([['general'], ['tanks', 'air']])
   expect(actual.plots.map((p) => p.axis.ticks[0])).toEqual([0, 0])
-  expect(actual.plots[1].axis.max).toBeLessThan(200000)
+  expect(actual.plots.map((p) => p.axis.max)).toEqual([500, 60])
+  expect(actual.at(1).rows[2].units.value).toBeNull()
+  expect(actual.plots[0].lines[0].path[2]).toBe(450)
   expect(actual.at(0.5).read(actual.plots[0].lines[0].path)).toBe(0)
 })
 

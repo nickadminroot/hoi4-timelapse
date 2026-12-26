@@ -1,17 +1,31 @@
 import { blend, clamp, lerp, locate, type Counts, type Front, type Replay, type Track } from '../src/data'
 import { mixSupply, supplyKey, supplyRatio } from '../src/supply'
 import { campAt } from '../src/camps'
-import { defaultCurves as metrics, weeklyRows, weekPeople } from '../src/losses'
+import { weekPeople } from '../src/losses'
 import { wrap } from '../src/contours'
 import { smooth, type Plan, type PlayerPeriod, type Scene, type View } from './scene'
 
 // Front history is measured on the selected run. The campaign-level war
 // counters include actions that cannot be attributed to any one front.
-const coverage = ['estimated_losses', 'loss_unpriced_ground_ic', 'air_gaps']
-// Track → save → original combat side → [priced equipment in IC, units without a price].
-export type FrontStock = Record<number, Record<number, Record<string, [number, number]>>>
+export const lossMetrics = ['front_losses', 'loss_ground_ic', 'loss_air_ic']
+export const weeklyRows = [weekPeople, 'week_ground_ic', 'week_air_ic']
+const unpriced: Record<string, string> = {
+  loss_ground_ic: 'loss_unpriced_ground_ic',
+  loss_air_ic: 'loss_unpriced_air_ic',
+  week_ground_ic: 'week_unpriced_ground_ic',
+  week_air_ic: 'week_unpriced_air_ic',
+}
+// Track → save → original combat side. Older reports only priced the ground total.
+type Price = [ic: number, unpricedUnits: number]
+type Stock = Price | [...Price, ...Price, ...Price, ...Price]
+export type FrontStock = Record<number, Record<number, Record<string, Stock>>>
 export type FrontDamage = Record<number, Record<number, Record<string, [number, number]>>>
-export const forces = ['soldiers', 'issued_ic', 'field_artillery', 'tanks', 'planes']
+// The order of the four pairs in Stock. Only the three type labels use units.
+const equipment = ['field_artillery', 'tanks', 'planes']
+export const chartKey = (key: string) => (equipment.includes(key) ? key + '_ic' : key)
+export const costKeys = equipment.map(chartKey)
+const stockKeys = ['issued_ic', ...equipment]
+export const forces = ['soldiers', ...stockKeys]
 export const damage = ['org_damage', 'str_damage']
 export type Reading = { value: number | null; sign: string }
 type Pairs = Record<string, Reading[]>
@@ -42,24 +56,28 @@ type Range = Pick<Scene, 'from' | 'to'>
 
 function change(side: Counts, base: Counts | undefined, key: string) {
   // The ledger omits the amount when every item has an unknown price.
-  const read = (n: Counts) => n[key] ?? (key === 'loss_ground_ic' && n.loss_unpriced_ground_ic > 0 ? 0 : null)
+  const missing = unpriced[key]
+  const read = (n: Counts) => n[key] ?? (missing && n[missing] > 0 ? 0 : null)
   const a = base ? read(base) : 0,
     b = read(side)
   return a == null || b == null ? null : Math.max(0, b - a)
 }
-function reading(side: Counts, base: Counts | undefined, index: number): Reading {
-  const key = coverage[index]
-  const value = change(side, base, metrics[index])
+function reading(side: Counts, base: Counts | undefined, key: string): Reading {
+  const value = change(side, base, key)
+  const increased = (field: string) => side[field] > (base?.[field] ?? 0)
   // If battles had to be reconstructed and only transport debits are
   // visible, we cannot infer the cost of the missing combat reports.
   const supplyOnly =
-    metrics[index] === 'loss_ground_ic' &&
+    key === 'loss_ground_ic' &&
     value != null &&
-    side.estimated_losses > (base?.estimated_losses ?? 0) &&
+    increased('estimated_losses') &&
     value === change(side, base, 'loss_logistics_ic')
-  const partial = side[key] > (base?.[key] ?? 0) || supplyOnly
+  const people = key === 'front_losses'
+  const partial = people
+    ? increased('estimated_losses')
+    : increased(unpriced[key]) || supplyOnly || (key === 'loss_air_ic' && increased('air_gaps'))
   if (value == null || (!value && partial)) return { value: null, sign: '' }
-  return { value, sign: !partial ? '' : index === 0 ? '≈' : '≥' }
+  return { value, sign: !partial ? '' : people ? '≈' : '≥' }
 }
 // Totals are differences of counters over disjoint periods. Carry forward a
 // missing price or an estimate without letting the intervening days leak in.
@@ -70,15 +88,18 @@ function carry(row: Reading, before?: Reading): Reading {
     return value ? { value, sign: '≥' } : { value: null, sign: '' }
   return { value, sign: before.sign === '≥' ? '≥' : row.sign || before.sign }
 }
-function current(side: Counts, key: string, stock?: [number, number]): Reading {
-  if (key === 'issued_ic') {
-    if (!stock || (!stock[0] && stock[1])) return { value: null, sign: '' }
-    return { value: stock[0], sign: stock[1] ? '≥' : stock[0] ? '≈' : '' }
-  }
+function price(stock: Stock | undefined, index: number, units: number): Reading {
+  const value = stock?.[2 * index],
+    missing = stock?.[2 * index + 1]
+  // A positive count without a price is a gap, even if the stock row contains zeroes.
+  if (value == null || (!value && (missing || units))) return { value: null, sign: '' }
+  return { value, sign: missing ? '≥' : value ? '≈' : '' }
+}
+function current(side: Counts, key: string): Reading {
   const value = side[key] ?? null
-  const estimate =
-    key === weekPeople ? side.estimated_losses > 0 : key === 'week_ground_ic' || key === 'week_aircraft'
-  const partial = key === 'week_ground_ic' && side.week_unpriced_ground_ic > 0
+  const estimate = key === weekPeople ? side.estimated_losses > 0 : key in unpriced
+  const partial = unpriced[key] && side[unpriced[key]] > 0
+  if (!value && partial) return { value: null, sign: '' }
   return { value, sign: !value ? '' : partial ? '≥' : estimate ? '≈' : '' }
 }
 function history(
@@ -131,9 +152,9 @@ function history(
     }
     prior = sides
     if (n === from) bases = sides
-    const losses = metrics.map((key, i) =>
+    const losses = lossMetrics.map((key, i) =>
       sides.map((v, j) => {
-        const row = carry(reading(v, bases[j], i), carried?.losses[i][j])
+        const row = carry(reading(v, bases[j], key), carried?.losses[i][j])
         maxima[key] = Math.max(maxima[key] ?? 0, row.value ?? 0)
         return row
       }),
@@ -146,17 +167,17 @@ function history(
     const before = start && last ? clock[n - 2] : hours.at(-1)
     playHours.push((playHours.at(-1) ?? 0) + (hour - (before ?? hour)))
     hours.push(hour)
-    const issued = new Map<string, [number, number]>()
+    const issued = new Map<string, Stock>()
     for (const [key, amount] of Object.entries(stock?.[n] ?? {})) {
       const code = repo.plan && !codes.includes(key) ? campAt(repo.plan, key, n) : key
       if (code && codes.includes(code)) issued.set(code, amount)
     }
     const values: Pairs = {}
-    for (const key of [...forces, ...damage, ...weeklyRows])
-      values[key] = sides.map((side, j) =>
-        hour - excluded < 7 * 24 && !forces.includes(key)
-          ? { value: null, sign: '' }
-          : current(side, key, issued.get(codes[j])),
+    for (const [index, key] of stockKeys.entries())
+      values[chartKey(key)] = codes.map((code, j) => price(issued.get(code), index, sides[j][key]))
+    for (const key of ['soldiers', ...equipment, ...damage, ...weeklyRows])
+      values[key] = sides.map((side) =>
+        hour - excluded < 7 * 24 && !forces.includes(key) ? { value: null, sign: '' } : current(side, key),
       )
     values.soldiers.forEach(({ value }, j) => {
       peakMen[j] = Math.max(peakMen[j], value ?? 0)
@@ -298,18 +319,20 @@ export function historyAt(rows: History[], seconds: number) {
     b && a.period === b.period ? (play - row.playHours[i]) / (row.playHours[i + 1] - row.playHours[i]) : 0
   const hour = u ? lerp(row.hours[i], row.hours[i + 1], u) : row.hours[i]
   const progress = row.first === row.last ? 1 : (hour - row.hours[0]) / (row.hours.at(-1)! - row.hours[0])
-  const tween = (pair: Reading[], next: Reading[]) =>
+  const tween = (key: string, pair: Reading[], next: Reading[]) =>
     pair.map(({ value, sign }, j) => {
       const other = next[j]
+      // Do not hold a stale price while the displayed count is already changing.
+      if (key.endsWith('_ic') && other.value == null) return { value: null, sign: '' }
       const partial = sign === '≥' || other.sign === '≥'
       return {
         value: blend(value, other.value, u),
         sign: value == null || other.value == null ? sign : partial ? '≥' : sign || other.sign,
       }
     })
-  const losses = u ? a.losses.map((pair, j) => tween(pair, b.losses[j])) : a.losses
+  const losses = u ? a.losses.map((pair, j) => tween(lossMetrics[j], pair, b.losses[j])) : a.losses
   const values = u
-    ? Object.fromEntries(Object.entries(a.values).map(([k, pair]) => [k, tween(pair, b.values[k])]))
+    ? Object.fromEntries(Object.entries(a.values).map(([k, pair]) => [k, tween(k, pair, b.values[k])]))
     : a.values
   if (u) values[supplyKey] = a.supply.map((n, j) => ({ value: mixSupply(n, b.supply[j], u), sign: '' }))
   const battles = u ? blend(a.battles, b.battles, u) : a.battles

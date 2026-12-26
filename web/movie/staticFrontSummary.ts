@@ -1,9 +1,9 @@
 import { fmt, type Replay } from '../src/data'
 import { signs } from '../src/symbols'
-import { amount, rows, type FrontFrame } from './frontPage'
+import { amount, equipmentNote, lossTotal, rows, type FrontFrame } from './frontPage'
 import type { Position } from './staticFrontData'
 import { hair, ink, muted, paper } from './staticFrontArt'
-import { damage, forces, type Reading } from './frontHistory'
+import { chartKey, damage, forces } from './frontHistory'
 import { lossKeys, overview, type Profile } from './staticFrontMetrics'
 import { tr } from './pageArt'
 import { face, sans } from './sidebar'
@@ -20,13 +20,8 @@ const captions: typeof rows = {
   supply_ratio: ['crate', msg.supply],
   people: rows.week_casualties,
   ground: rows.week_ground_ic,
-  air: rows.week_aircraft,
+  air: rows.week_air_ic,
 }
-function written(v: Reading, digits = 0) {
-  const s = amount(v, digits)
-  return v.sign && s !== '—' && !s.startsWith('<') ? v.sign + s : s
-}
-
 export function drawSummary(
   c: CanvasRenderingContext2D,
   repo: Replay,
@@ -147,7 +142,7 @@ export function drawSummary(
     c.restore()
   }
   function profile(key: string, y: number, small = false) {
-    const data = series[key],
+    const data = series[chartKey(key)],
       men = key === 'soldiers',
       percent = key === 'supply_ratio'
     const lo = small ? left : start,
@@ -167,12 +162,12 @@ export function drawSummary(
       bar(center + span / 2, y + 17, span * (frac - 1), 6, sides[1].color)
       if (frac && frac < 1) bar(center + span * (frac - 0.5) - 1, y + 17, 2, 6, paper)
     }
-    for (const [j, { mean }] of data.entries()) {
+    for (const [j, { mean }] of series[key].entries()) {
       const color = sides[j].color,
         align = j ? 'right' : 'left',
         x = j ? hi : lo
-      const digits = small || percent || key === 'air' || (mean.value ?? 0) < 100 ? 1 : 0
-      const value = written(mean, digits) + (percent && mean.value != null ? '%' : '')
+      const digits = small || percent || (mean.value ?? 0) < 100 ? 1 : 0
+      const value = amount(mean, digits) + (percent && mean.value != null ? '%' : '')
       label(value, x, men && !extra ? y - 12 : y, men ? 43 : small ? 27 : 32, n, align, color, 770)
       if (men && !extra)
         label(`${tr('Пик', 'Peak')} ${fmt(row.peakMen[j])}`, x, y + 24, 22, n, align, muted, 590)
@@ -275,6 +270,7 @@ export function drawSummary(
   damage.forEach((key, i) => profile(key, 768 + i * 90, true))
   profile('soldiers', 156)
   for (const [i, key] of [...forces.slice(1), 'supply_ratio'].entries()) profile(key, 252 + i * 74)
+  label(equipmentNote, mid, 597, 19, end - start, 'center', muted, 540)
   header(tr('Средние потери за сутки', 'Average losses per day'), start, 643, end - start)
   lossKeys.forEach((key, i) => profile(key, 717 + i * 76))
   header(tr('Суммарные потери за период', 'Total losses over the period'), left, 953, end - left)
@@ -283,16 +279,7 @@ export function drawSummary(
       x = left + (k * (end - left - w)) / 2
     caption(lossKeys[k], x + w / 2, 1016, 26, 212)
     for (const [j, v] of data.entries())
-      label(
-        written(v.mean, k === 2 ? 2 : 0),
-        j ? x + w : x,
-        1016,
-        35,
-        163,
-        j ? 'right' : 'left',
-        sides[j].color,
-        770,
-      )
+      label(lossTotal(v.mean), j ? x + w : x, 1016, 35, 163, j ? 'right' : 'left', sides[j].color, 770)
     chart(data, x, 1067, w, 157)
     const [a, b] = data.map((v) => v.mean.value)
     if (a && b && Math.min(a, b) >= 0.005 && data.every((v) => v.mean.sign !== '≥')) {

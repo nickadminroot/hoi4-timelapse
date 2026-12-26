@@ -17,6 +17,7 @@ enum : unsigned short {
   history = 10293,
   tag = 10754,
   friendly = 10864,
+  enemy = 10983,
   active = 11390,
   mission = 11450,
   strategic_region = 12014,
@@ -136,13 +137,13 @@ void read_region(Reader &r, AirRegion &out) {
   out.valid = true;
 }
 
-// Keep only the country's own friend records. The same flight may be
-// reported by allies and enemies. Sender hits and receiver type 3 (disrupted
-// planes) are not losses. Ignore unfamiliar layouts of this optional log.
-void read_sortie(Reader &r, const std::string &tag, int region,
+// The same flight may be reported by allies and enemies. Only the owner's
+// friendly records supply receipts and strikes. Enemy receiver type 4 links
+// the reporting country to the victim's wing for this snapshot.
+void read_sortie(Reader &r, const std::string &tag, int region, bool enemy,
                  AirHistory &out) {
   int wing = 0, hour = 0;
-  bool own = false;
+  View wing_tag;
   std::int64_t damage = 0;
   std::vector<std::pair<int, std::int64_t>> losses;
   r.each([&](Token k, Token v) {
@@ -151,8 +152,9 @@ void read_sortie(Reader &r, const std::string &tag, int region,
     else if (k.code == ak::time && (v.code == 12 || v.code == 20))
       hour = v.num();
     else if (k.code == ak::tag && v.text())
-      own = v.str() == tag;
-    else if ((k.code == ak::receiver || k.code == ak::sender) && v.object()) {
+      wing_tag = v.str();
+    else if ((k.code == ak::receiver || (!enemy && k.code == ak::sender)) &&
+             v.object()) {
       int reason = 0;
       std::int64_t amount = 0;
       r.each([&](Token field, Token value) {
@@ -170,7 +172,16 @@ void read_sortie(Reader &r, const std::string &tag, int region,
         losses.emplace_back(reason, amount / unit);
     }
   });
-  if (!own || hour <= 0 || wing <= 0)
+  if (wing_tag.empty() || hour <= 0 || wing <= 0)
+    return;
+  if (enemy) {
+    for (auto [reason, n] : losses)
+      if (reason == 4 && wing_tag != tag)
+        out.victories.push_back(
+            {tag, std::string(wing_tag), region, hour, wing, n});
+    return;
+  }
+  if (wing_tag != tag)
     return;
   for (auto [reason, n] : losses)
     out.receipts.push_back({tag, region, hour, wing, reason, n});
@@ -243,8 +254,9 @@ bool read_air_history(Reader &r, Token key, Token value, const std::string &tag,
       if (!data.object() || (region.code != 12 && region.code != 20))
         return;
       r.each([&](Token side, Token item) {
-        if (side.code == ak::friendly && item.object())
-          read_sortie(r, tag, region.num(), out);
+        if ((side.code == ak::friendly || side.code == ak::enemy) &&
+            item.object())
+          read_sortie(r, tag, region.num(), side.code == ak::enemy, out);
       });
     });
     return true;

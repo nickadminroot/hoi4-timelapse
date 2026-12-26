@@ -12,7 +12,10 @@ function report(dates: number[], values: number[], losses: number[], periods = [
   const points: Track['points'] = dates.map((_, i) => {
     const n = i + 1,
       qty = values[i]
-    const a = {
+    const a: Counts = {
+      divisions: 1,
+      required: qty,
+      wings: 1,
       soldiers: qty,
       tanks: qty / 10,
       field_artillery: qty,
@@ -21,13 +24,17 @@ function report(dates: number[], values: number[], losses: number[], periods = [
       supply_met: i === 0 ? 0 : n,
       front_losses: losses[i],
       loss_ground_ic: 0,
-      loss_aircraft: 0,
+      loss_air_ic: losses[i] * 3,
+      loss_aircraft: losses[i] / 10,
       week_casualties: 99999,
       org_damage: 777,
       str_damage: 888,
-    } as Counts
+    }
     const b = { ...a, soldiers: 10, front_losses: 0 }
-    stock[1][n] = { A: [3 * qty, 0], B: [400, 0] }
+    stock[1][n] = {
+      A: [3 * qty, 0, qty / 5, 0, (qty * n) / 2, 0, (8 - n) * qty, 0],
+      B: [400, 0], // Legacy rows have counts but no IC by type.
+    }
     hits[1][n] = { A: [n, n + 1], B: [n * 10, 0] }
     return [n, 1, i % 2 ? { B: b, A: a } : { A: a, B: b }]
   })
@@ -58,6 +65,13 @@ test('static charts weight fielded strength by actual time and supply by demand;
   expect(s.issued_ic[0].mean).toEqual({ value: 375, sign: '≈' })
   expect(s.tanks[0].mean.value).toBe(12.5)
   expect(s.planes[0].mean.value).toBe(125)
+  expect(s.field_artillery_ic[0].mean.value).toBe(25)
+  expect(s.tanks_ic[0].points).toEqual([0, 100, 300])
+  expect(s.tanks_ic[0].mean.value).toBe(162.5)
+  expect(s.planes_ic[0].mean.value).toBe(675)
+  expect(s.tanks[1].mean.value).toBe(12.5)
+  expect(s.tanks_ic[1].points).toEqual([null, null, null])
+  expect(s.tanks_ic[1].mean.value).toBeNull()
   expect(s.supply_ratio[0].mean.value).toBeCloseTo((100 * 17) / 18)
   expect(s.org_damage[0].mean.value).toBe(1.25)
   expect(s.org_damage[1].mean.value).toBe(12.5)
@@ -65,6 +79,18 @@ test('static charts weight fielded strength by actual time and supply by demand;
   expect(s.people[0].mean.value).toBe(25)
   expect(s.people[0].points).toEqual([40, 40, 20])
   expect(totals[0][0].points).toEqual([0, 40, 100])
+  expect(s.air[0].points).toEqual([120, 120, 60])
+  expect(s.air[0].mean.value).toBe(75)
+  expect(totals[2][0].points).toEqual([0, 120, 300])
+})
+
+test('a gap in prices breaks the cost trace and hides the split while retaining the mean count', () => {
+  const { row, frames } = report([0, 24, 48, 72], [10, 20, 30, 40], [0, 0, 0, 0])
+  row.samples[2].values.tanks_ic[0].value = null
+  const { series } = overview(row, frames)
+  expect(series.tanks_ic[0].points).toEqual([5, 20, null, 80])
+  expect(series.tanks_ic[0].mean.value).toBeNull()
+  expect(series.tanks[0].mean.value).toBe(2.5)
 })
 
 test('a gap contributes no time or losses to the selected intervals', () => {

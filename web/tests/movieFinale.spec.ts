@@ -67,10 +67,12 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         str_damage: n === 13 ? 10 : 20,
         week_casualties: n === 13 ? 15 : 5,
         week_ground_ic: 30,
-        week_aircraft: 0,
+        week_aircraft: 11,
+        week_air_ic: 0,
         front_losses: n,
         loss_ground_ic: n * 2,
         loss_aircraft: n * 3,
+        loss_air_ic: n * 30,
         front_battles: 4,
       })
       // A native 4K source must fill exactly one logical canvas at the
@@ -104,7 +106,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
           finale: [{ side: 'F:A' }, { compare: 'production' }, { compare: 'frontHistory' }],
         },
         {
-          frontStock: { 3: { 2: { 'F:A': [99, 0], 'F:B': [11, 0] } } },
+          frontStock: { 3: { 2: { 'F:A': [99, 0, 13, 0, 40, 0, 0, 0], 'F:B': [11, 0, 2, 0, 8, 0, 0, 0] } } },
           years: [1940],
           ends: [2],
           partial: [],
@@ -199,7 +201,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         messages.lossesManpower,
         '75%',
         '25%',
-        '×4',
+        '×5',
         '×6',
         '×2',
         '×9',
@@ -208,6 +210,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         messages.manpower,
         messages.equipmentIc,
         messages.aircraft,
+        messages.airForce + ' · IC',
         messages.finale.ongoing,
       ]),
     )
@@ -217,7 +220,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(entries.filter((t) => t === '∶')).toHaveLength(3)
     // Every chart keeps its own side on the same edge even if the lead changes.
     const sums = frames.history.filter((s) => s.y === 819 && /^\d/.test(s.label)).sort((a, b) => a.x - b.x)
-    expect(sums.map((s) => s.label)).toEqual(['13', '19', '26', '38', '39', '57'])
+    expect(sums.map((s) => s.label)).toEqual(['13', '19', '26', '38', '390', '570'])
     expect(entries.filter((t) => t.includes('1941'))).toHaveLength(1)
     // Overall production is denominated in IC. Only equipment breakdowns
     // use delivered pieces, even when both counts are available.
@@ -228,7 +231,9 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       expect(page.some(({ x, label }) => x < 1210 && label.endsWith('%'))).toBeTruthy()
       const i = pages.indexOf(page)
       expect(page.some(({ x, label }) => x < 1240 && label === 'IC')).toBe(i < 2)
-      expect(page.some(({ x, label }) => x > 1240 && label.endsWith(', IC'))).toBe(i === 0)
+      expect(page.some(({ x, label }) => x > 1240 && label.endsWith(', IC'))).toBe(
+        i === 0 || i === 2 || i === 3,
+      )
     }
     for (const page of pages.slice(0, 2)) {
       const labels = page.map(({ label }) => label)
@@ -243,7 +248,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(pages[1].some(({ x, y, label }) => x === year.x && y < 346 && label === '357')).toBe(true)
     for (const page of pages.slice(2, 4)) {
       const heading = page.find(({ x, y }) => x === 1530 && y === 279)!
-      expect(heading.label).toBe(lang === 'en' ? 'UNITS BUILT BY TYPE' : 'ВЫПУСК ПО ТИПАМ, ШТ.')
+      expect(heading.label).toBe(lang === 'en' ? 'OUTPUT BY TYPE, IC' : 'ВЫРАБОТКА ПО ТИПАМ, IC')
     }
     const details = pages[3]
     expect(

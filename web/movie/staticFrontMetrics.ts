@@ -1,6 +1,6 @@
 import type { Replay } from '../src/data'
 import { supplyKey } from '../src/supply'
-import { damage, forces, type History, type Reading } from './frontHistory'
+import { costKeys, damage, forces, type History, type Reading } from './frontHistory'
 
 export type Trace = { mean: Reading; points: (number | null)[] }
 export type Profile = [Trace, Trace]
@@ -22,7 +22,9 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
   const series: Record<string, Profile> = {}
   const pair = (make: (j: number) => Trace): Profile => [make(0), make(1)]
 
-  for (const key of [...forces, supplyKey])
+  // Average quantities and costs independently. A missing price must not erase
+  // the count, and the mean cost cannot be inferred from the mean count.
+  for (const key of [...forces, ...costKeys, supplyKey])
     series[key] = pair((j) => {
       const values = samples.map((s) => s.values[key][j])
       const points = values.map((v) => v.value)
@@ -42,6 +44,8 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
           if (sign !== '≥') sign = values[n].sign || sign
         }
       }
+      // Do not split the bar using costs averaged over different spans.
+      if (known < days && costKeys.includes(key)) return { mean: missing, points }
       const mean = weight
         ? { value: total / weight, sign: sign || (known < days ? '≈' : '') }
         : days

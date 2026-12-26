@@ -32,6 +32,7 @@ _TOKENS = """11\tid
 776\tvalue
 10754\ttag
 10864\tfriend
+10983\tenemy
 12247\tstrategic_air
 14325\tcombat_history
 """
@@ -40,44 +41,48 @@ _TOKENS = """11\tid
 _RECEIVER = re.compile(r"receiver = \{\s+type = ([45]|10)\s+value = (\d+)\.0+\s+\}")
 
 
-def _receipts(text, tag):
-    for entry in text.split("friend = {\n")[1:]:
-        if f'\n  tag = "{tag}"\n' not in entry:
-            continue
-        losses = _RECEIVER.findall(entry)
-        if not losses:
+def _receipts(text, tag, *, victories=False):
+    side = "enemy" if victories else "friend"
+    for entry in text.split(f"{side} = {{\n")[1:]:
+        owner = re.search(r'\n  tag = "([^"\n]+)"\n', entry)
+        if not owner:
             continue
         unit = re.match(r"  id = (\d+)\n", entry)
         hour = re.search(r"\n  time = (\d+)\n", entry)
         if not unit or not hour:
             continue
-        for reason, n in losses:
-            if int(n):
+        for reason, n in _RECEIVER.findall(entry):
+            if not int(n):
+                continue
+            if not victories and owner[1] == tag:
                 yield int(hour[1]), int(unit[1]), int(reason), int(n)
+            elif victories and owner[1] != tag and reason == "4":
+                yield int(hour[1]), int(unit[1]), owner[1], int(n)
 
 
-def _receipt_cache(frames, targets):
+def _receipt_cache(frames, targets, *, victories=False):
     # Frame hashes and regions bind the cache to this recording, independently
     # of camps, selected players, and the location of the original archive.
     key = sha256()
     for i, digest in frames.items():
         if i in targets:
             key.update(packed([i, digest, sorted(targets[i])]))
-    return cache_dir() / f"movie-air-v3-{key.hexdigest()}.gz"
+    prefix = "movie-air-victories-v1" if victories else "movie-air-v3"
+    return cache_dir() / f"{prefix}-{key.hexdigest()}.gz"
 
 
-def _combat(db, root, targets):
+def _combat(db, root, targets, *, victories=False):
     """Read only affected regions in verified original saves, once per recording."""
     if not targets or not root or not (root / "campaign.sqlite").is_file():
         return []
     rows = []
     try:
         frames = dict(db.execute("SELECT frame,sha256 FROM frames ORDER BY frame"))
-        path = _receipt_cache(frames, targets)
+        path = _receipt_cache(frames, targets, victories=victories)
         # Reuse a full export for a chapter cut, even on a portable copy with
         # no original archive. On a cold cache still inspect only the cut.
         candidates = [path]
-        if not path.is_file() and frames:
+        if not path.is_file() and frames and not victories:
             full = _targets(db, min(frames), max(frames))
             if full != targets:
                 candidates.append(_receipt_cache(frames, full))
@@ -103,12 +108,13 @@ def _combat(db, root, targets):
         ):
             tokens = Path(folder) / "tokens.tsv"
             tokens.write_text(_TOKENS)
+            side = "enemy" if victories else "friend"
 
             def inspect(item):
                 frame, raw = item
                 save = Path(folder) / f"{frame}.hoi4"
                 requests = {
-                    f"strategic_air/{tag}/combat_history/{zone}/friend": (tag, zone)
+                    f"strategic_air/{tag}/combat_history/{zone}/{side}": (tag, zone)
                     for tag, zone in targets[frame]
                 }
                 try:
@@ -121,7 +127,7 @@ def _combat(db, root, targets):
                 return [
                     (frame, tag, zone, *receipt)
                     for k, (tag, zone) in requests.items()
-                    for receipt in _receipts(parts[k], tag)
+                    for receipt in _receipts(parts[k], tag, victories=victories)
                 ]
 
             seen = 0
@@ -347,15 +353,8 @@ def _annual(matrix, group, year):
     return row.get(year, row.get(str(year)))
 
 
-def add_units(db, data, first, last, root, plan):
-    """Partition the recorded counts and estimated replacement IC of each camp.
-
-    A residual is an explicit part of the ledger. Combine it with the detailed
-    types of that class on both sides of a production/loss comparison.
-    """
-    sides = data["sides"]
-    if first >= last or not any(s.get("aircraft") is not None for s in sides.values()):
-        return
+def regional_losses(db, root, first, last):
+    """One source of owner-side aircraft losses and prices for both reports."""
     tables = {
         name
         for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -367,6 +366,31 @@ def add_units(db, data, first, last, root, plan):
     fields = {r[1] for r in db.execute("PRAGMA table_info(air_losses)")}
     if not {"region", "air_combat", "aa", "accident", "armored_train"} <= fields:
         return
+    losses = _losses(db, first, last)
+    prices = {}
+    if (
+        root
+        and losses
+        and {"models", "designs", "production", "stock", "units", "air_missions"}
+        <= tables
+    ):
+        prices = _prices(db, root, first, last, losses)
+    return losses, prices, tables
+
+
+def add_units(db, data, first, last, root, plan):
+    """Partition the recorded counts and estimated replacement IC of each camp.
+
+    A residual is an explicit part of the ledger. Combine it with the detailed
+    types of that class on both sides of a production/loss comparison.
+    """
+    sides = data["sides"]
+    if first >= last or not any(s.get("aircraft") is not None for s in sides.values()):
+        return
+    source = regional_losses(db, root, first, last)
+    if source is None:
+        return
+    losses, prices, tables = source
     dates = dict(
         db.execute(
             "SELECT frame,hours FROM frames WHERE frame BETWEEN ? AND ?", (first, last)
@@ -379,15 +403,6 @@ def add_units(db, data, first, last, root, plan):
     }
     if not years:
         return
-    losses = _losses(db, first, last)
-    prices = {}
-    if (
-        root
-        and losses
-        and {"models", "designs", "production", "stock", "units", "air_missions"}
-        <= tables
-    ):
-        prices = _prices(db, root, first, last, losses)
     evidence = _evidence(db, root, dates, tables) if losses else {}
     counts, costs = defaultdict(Counter), defaultdict(Counter)
     unpriced = set()

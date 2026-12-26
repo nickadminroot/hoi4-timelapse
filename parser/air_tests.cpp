@@ -188,17 +188,26 @@ void invalid() {
   check(d.losses.empty() && d.gaps.size() == 1, "no baseline after bad queue");
 }
 
-void receipts() {
+struct VictoryRows {
+  std::vector<int> frames;
+  void row(View table, int frame, const auto &...) {
+    if (table == "air_victories")
+      frames.push_back(frame);
+  }
+};
+
+void sorties() {
   Binary b;
   b.field(14325, 3);
   b.code(12);
   b.put(39);
   b.code(1);
   b.code(3);
-  auto sortie = [&](int side, const std::string &tag) {
+  auto sortie = [&](int side, const std::string &tag, int wing = 42,
+                    int hour = 1000) {
     b.field(side, 3);
-    b.number(11, 42);
-    b.number(424, 1000);
+    b.number(11, wing);
+    b.number(424, hour);
     auto event = [&](int key, int type, std::int64_t amount) {
       b.field(key, 3);
       b.number(225, type);
@@ -209,6 +218,9 @@ void receipts() {
     };
     event(198, 3, 600000); // disruptions
     event(198, 4, 200000);
+    event(198, 4, 0);
+    event(198, 4, -100000);
+    event(198, 4, 150000); // invalid fractional count
     event(198, 5, 100000);
     event(198, 10, 400000);
     event(198, 5, 50000);  // invalid fractional count
@@ -222,7 +234,13 @@ void receipts() {
   };
   sortie(10864, "AAA");
   sortie(10864, "BBB"); // allied
-  sortie(10983, "AAA"); // not a friend record
+  sortie(10983, "AAA"); // self
+  sortie(10983, "");
+  sortie(10983, "BBB", 0);
+  sortie(10983, "BBB", 42, 0);
+  sortie(10983, "BBB");
+  sortie(10983, "BBB"); // identical entry in the same snapshot
+  sortie(10983, "CCC", 57, 1003);
   b.code(4);
   b.code(4);
   Reader r(b.data);
@@ -239,6 +257,20 @@ void receipts() {
             f.receipts[1].amount == 1 && f.receipts[2].reason == 10 &&
             f.receipts[2].amount == 4,
         "per-wing receiver channels");
+  check(f.victories.size() == 3, "only enemy air combat receivers");
+  for (int i = 0; i < 3; ++i) {
+    const auto &v = f.victories[i];
+    check(v.tag == "AAA" && v.victim == (i < 2 ? "BBB" : "CCC") &&
+              v.region == 39 && v.hours == (i < 2 ? 1000 : 1003) &&
+              v.unit == (i < 2 ? 42 : 57) && v.amount == 2,
+          "victim owns the recorded wing");
+  }
+  VictoryRows rows;
+  AirTimeline snapshots;
+  snapshots.write(rows, 7, 1, 1001, f);
+  snapshots.write(rows, 8, 1, 1002, f);
+  check(rows.frames == std::vector<int>{7, 7, 7, 8, 8, 8},
+        "keep all victory records on every save, regardless of interval");
   const AirKey key{"AAA", 39};
   check(f.strikes.size() == 1 && f.strikes.at(key).at(1000) == 38505,
         "only own successful friend strikes count");
@@ -293,7 +325,7 @@ int main() try {
   signed_division_damage();
   rollovers();
   invalid();
-  receipts();
+  sorties();
   wing();
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';

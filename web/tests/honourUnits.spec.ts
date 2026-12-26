@@ -40,7 +40,7 @@ function labels(page: HonourPage, legend?: number) {
   return { text, cells: text.slice(index + 1, index + (page.air ? 8 : 7)) }
 }
 
-test('IC ranking survives opposite quantities on both the film and the still', () => {
+test('loss columns show unadjusted IC while average army size retains head and equipment counts', () => {
   const first = country(
     'A',
     {
@@ -53,7 +53,10 @@ test('IC ranking survives opposite quantities on both the film and the still', (
       ic: 610,
       menLost: 7,
       unitsLost: 8,
-      icLost: 750,
+      unitsLostGap: 1,
+      icLost: 749.95,
+      adjustedIc: 713,
+      adjustedIcLost: 888,
     },
     150,
   )
@@ -62,19 +65,18 @@ test('IC ranking survives opposite quantities on both the film and the still', (
   expect(pages.map((p) => p.rows[0].tag)).toEqual(['A', 'B'])
   for (const legend of [undefined, 0]) {
     const { text, cells } = labels(pages[0], legend)
-    expect(cells).toEqual(['25', '33', '4', '5', '7', '8'])
-    expect(text.filter((s) => s === msg.lossesUnits)).toHaveLength(3)
-    expect(text).not.toContain('IC')
-    expect(text).not.toContain('610')
+    expect(cells).toEqual(['25', '33', '4', '610', '7', '750'])
+    expect(text.filter((s) => s === msg.lossesUnits)).toHaveLength(1)
+    expect(text.filter((s) => s === 'IC')).toHaveLength(2)
   }
 })
 
 test('old IC-only rows, missing values, lower bounds and explicit zeros stay distinct', () => {
   const [legacy] = page([country('A', { days: 2, icDays: 4000, ic: 500, icLost: 99, men: 0 })])
-  expect(labels(legacy).cells).toEqual(['—', '—', '0', '—', '—', '—'])
-  const [partial] = page([country('A', { unitsLost: 12.99, unitsLostGap: 1, menLost: 17, units: 0.1 })])
+  expect(labels(legacy).cells).toEqual(['—', '—', '0', '500', '—', '99'])
+  const [partial] = page([country('A', { icLost: 12.99, unpricedLoss: 1, menLost: 17, ic: 0.1 })])
   expect(labels(partial).text.join(' ')).toContain('В журналах есть пропуски.')
-  expect(labels(partial).cells).toEqual(['—', '—', '—', '<1', '17', '12'])
+  expect(labels(partial).cells).toEqual(['—', '—', '—', '0,1', '17', '12'])
   const [incompleteArmy] = page([country('A', { unitDays: 33, days: 2, unitDaysGap: 1 })])
   expect(labels(incompleteArmy).cells[1]).toBe('16')
 })
@@ -85,6 +87,8 @@ test('aviation keeps damage in the original units and never fills missing histor
     planeDays: 48,
     kills: 10,
     lost: 4,
+    ic: 510,
+    icLost: 86,
     divisions: 2,
     buildings: 0,
     ships: 1,
@@ -92,9 +96,21 @@ test('aviation keeps damage in the original units and never fills missing histor
     trains: 4,
     railway_guns: 5,
   })
-  expect(labels(page([row], true)[0]).cells).toEqual(['24', '10', '4', '2', '0', '1', '12'])
-  expect(labels(page([{ ...row, gap: true }], true)[0]).cells).toEqual(['24', '10', '4', '2', '—', '1', '12'])
-  expect(labels(page([country('B', {})], true)[0]).cells).toEqual(Array(7).fill('—'))
+  expect(labels(page([row], true)[0]).cells).toEqual(['24', '510', '86', '2', '0', '1', '12'])
+  expect(labels(page([{ ...row, gap: true }], true)[0]).cells).toEqual([
+    '24',
+    '510',
+    '86',
+    '2',
+    '—',
+    '1',
+    '12',
+  ])
+  const { text } = labels(page([row], true)[0], 0)
+  expect(text).toEqual(expect.arrayContaining(['Сбито, IC', 'Потеряно, IC']))
+  const old = country('B', { kills: 10, lost: 4, units: 11, unitsLost: 13 })
+  expect(labels(page([old], true)[0]).cells).toEqual(Array(7).fill('—'))
+  expect(labels(page([old])[0]).cells).toEqual(Array(6).fill('—'))
 })
 
 const hour = 6940 * 365 * 24
@@ -196,4 +212,23 @@ test('legacy honours replay only observed year-end totals without fabricating in
   expect(current.date).toBe('1939')
   expect(current.interpolated).toBeFalsy()
   expect(contributionAt(page.trend!, Infinity).values).toEqual([1])
+})
+
+test('air lines plot replacement IC and reject legacy counts, including hidden countries', () => {
+  const row = (tag: string, cost?: number) => ({
+    ...country(tag, { kills: 9 }),
+    visible: tag === 'A',
+    increments: [[1, 0.5] as [number, number]],
+    events: [[1, 9] as [number, number]],
+    icEvents: cost == null ? undefined : [[1, cost] as [number, number]],
+  })
+  function graph(rows: Honours['land']['rows']) {
+    const h = { land: { rows: [], total: {} }, air: { rows, total: {} }, flags: {}, hours: [hour, hour + 24] }
+    return honoursPages(h, [1940], (name) => ({ name })).find((p) => p.air && p.mode === 'impact')!
+  }
+  const page = graph([row('A', 210), row('B', 50)])
+  expect(contributionAt(page.trend!, Infinity).amounts).toEqual([210, 50])
+  expect(contributionAt(page.trend!, at(0.5)).amounts).toEqual([105, 25])
+  expect(labels(page, 0).text).toContain('СБИТО САМОЛЁТОВ, IC')
+  expect(graph([row('A'), row('B')]).trend!.peak).toBe(0)
 })

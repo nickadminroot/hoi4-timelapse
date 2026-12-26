@@ -292,6 +292,11 @@ CREATE INDEX air_losses_region ON air_losses(region,side,frame);
 CREATE TABLE air_receipts(frame INTEGER, tag TEXT, region INTEGER, hours INTEGER,
  unit INTEGER, reason INTEGER, amount INTEGER);
 CREATE INDEX air_receipts_frame ON air_receipts(frame);
+-- Enemy receiver type 4 in tag's combat_history. The wing belongs to victim.
+-- Keep repeated entries and overlapping snapshots for matching to air_losses.
+CREATE TABLE air_victories(frame INTEGER, tag TEXT, victim TEXT, region INTEGER,
+ hours INTEGER, unit INTEGER, amount INTEGER);
+CREATE INDEX air_victories_frame ON air_victories(frame);
 -- Positive division hits in the attacker's short sortie history for this
 -- interval. Raw fixed point, 1e5. This overlaps the signed air_damage row.
 CREATE TABLE air_strikes(frame INTEGER, tag TEXT, region INTEGER, amount_raw INTEGER,

@@ -2,10 +2,20 @@ import { dateLabel, fmt, lerp, type Replay } from '../src/data'
 import { advantage, supplyText } from '../src/frontDisplay'
 import { tr } from './pageArt'
 import { msg } from '../src/i18n'
-import { defaultCurves, weeklyRows } from '../src/losses'
 import { signs, type Sign } from '../src/symbols'
 import { face, sans } from './sidebar'
-import { damage, forces, mapWidth, mapHeight, finish, type FrontPage, type Reading } from './frontHistory'
+import {
+  chartKey,
+  damage,
+  forces,
+  lossMetrics,
+  mapWidth,
+  mapHeight,
+  finish,
+  weeklyRows,
+  type FrontPage,
+  type Reading,
+} from './frontHistory'
 import { smooth } from './scene'
 
 export type FrontFrame = {
@@ -34,13 +44,23 @@ export const rows: Record<string, [Sign, string]> = {
   str_damage: ['shield', text.toStrength],
   week_casualties: ['soldier', msg.lossesManpower],
   week_ground_ic: ['crate', msg.equipmentIc],
-  week_aircraft: ['plane', msg.aircraft],
+  week_air_ic: ['plane', msg.airForce + ' · IC'],
 }
+export const equipmentNote = tr(
+  'Орудия, танки и самолёты в строю указаны в штуках. Сравнение по известной стоимости в IC.',
+  'Fielded guns, tanks and aircraft are counted in units and compared by known cost in IC.',
+)
 export function amount({ value, sign }: Reading, digits = 0) {
   if (value == null) return '—'
-  if (value > 0 && value < 0.005) return sign === '≥' ? '—' : '<' + fmt(0.01, 2)
-  const places = value < 1 ? 2 : digits
+  if (value > 0 && value < 0.00001) return '—'
+  const places = value > 0 && value < 1 ? Math.max(2, -Math.floor(Math.log10(value))) : digits
   return fmt(sign === '≥' ? Math.floor(value * 10 ** places) / 10 ** places : value, places)
+}
+
+// A shared region can attribute fractions of IC to different fronts. Keep
+// precision for small totals and round large ones in both layouts.
+export function lossTotal(row: Reading) {
+  return amount(row, (row.value ?? 0) < 100 ? 2 : 0)
 }
 
 // Both values always refer to the column's own side. The longer bar favours
@@ -105,7 +125,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   const trend = (metric: number | string, x: number, top: number, w: number, h: number, side?: number) => {
     const bottom = top + h,
       cursor = x + w * progress
-    const max = Math.max(1, row.maxima[typeof metric === 'string' ? metric : defaultCurves[metric]])
+    const max = Math.max(1, row.maxima[typeof metric === 'string' ? metric : lossMetrics[metric]])
     const weekly = side != null
     const pairAt = (sample: (typeof row.samples)[number] | FrontPage) =>
       typeof metric === 'string' ? sample.values[metric] : sample.losses[metric]
@@ -262,7 +282,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   }
   split(left, 244, right - left, 11, share)
   function compare(key: string, y: number, x = left, end = right) {
-    const pair = values[key],
+    const pair = values[chartKey(key)],
       small = x === margin,
       q = fraction(key, pair),
       mid = (x + end) / 2
@@ -289,7 +309,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
           span - 8,
         )
       label(
-        amount(pair[j], small ? 1 : 0),
+        amount(values[key][j], small ? 1 : 0),
         j ? end : x,
         y + 1,
         small ? 28 : 32,
@@ -338,7 +358,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     const y = 591 + 54 * i,
       pair = values[key]
     for (const j of [0, 1]) {
-      const digits = key === 'week_aircraft' && (pair[j].value ?? 0) < 10 ? 2 : 0
+      const digits = key.endsWith('_ic') && (pair[j].value ?? 0) < 10 ? 2 : 0
       label(
         amount(pair[j], digits),
         j ? right : left,
@@ -361,11 +381,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     caption(weeklyRows[metric], x + width / 2, 819, 27)
     for (const j of [0, 1]) {
       const { value, sign } = pair[j]
-      // Fronts sharing an air region can receive fractions of a loss. Avoid
-      // displaying two identical small integers next to a very different ratio.
-      const fractional = metric === 2 && value != null && !Number.isInteger(value)
-      const digits = fractional && value < 100 ? 2 : 0
-      const total = amount({ value, sign }, digits)
+      const total = lossTotal({ value, sign })
       label(total, j ? x + width : x, 819, 35, 770, sides[j].color, j ? 'right' : 'left', 166)
     }
     trend(metric, x, 859, width, 128)
@@ -393,15 +409,19 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     }
   }
   label(
-    tr(
-      'Часть потерь и стоимость снаряжения восстановлены по сейвам.',
-      'Some losses and equipment costs estimated from saves.',
-    ),
+    equipmentNote +
+      ' ' +
+      tr(
+        'Часть потерь и стоимость снаряжения восстановлены по сейвам.',
+        'Some losses and equipment costs estimated from saves.',
+      ),
     960,
     1057,
     19,
     520,
     muted,
+    'center',
+    1750,
   )
   c.restore()
 }

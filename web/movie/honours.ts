@@ -18,6 +18,7 @@ type Row = Contribution & {
   visible: boolean
   gap: boolean
   values: Dict<number>
+  icEvents?: [number, number][]
 }
 type Table = { rows: Row[]; total: Dict<number> }
 export type Honours = {
@@ -75,14 +76,17 @@ export function honoursPages(
       result.push({ air, mode: 'missing', years, rows: [] })
       continue
     }
-    const visible = data.rows
+    // Older air reports used events for aircraft counts. Only use explicitly
+    // priced observations on an IC axis, including every hidden participant.
+    const rows = air ? data.rows.map((r) => ({ ...r, events: r.icEvents })) : data.rows
+    const visible = rows
       .filter((r) => r.visible)
       .map((r, i) => ({
         ...r,
         ...identity(r.tag),
         color: palette[i % palette.length],
       }))
-    const other = data.rows.filter((r) => !r.visible && r.impact > 0)
+    const other = rows.filter((r) => !r.visible && r.impact > 0)
     const chart = visible.filter((r) => r.impact > 0).sort((a, b) => b.impact - a.impact)
     if (other.length)
       chart.push({
@@ -122,33 +126,26 @@ export function honoursPages(
   return result
 }
 
-// The exchange is unadjusted. Keep the score's monetary inputs out of the
-// labels, even for old reports that contain only IC. Air damage retains its
-// own units (e.g. strength damage is not a count of destroyed divisions).
+// Both services show the unadjusted replacement cost of equipment lost.
+// Force sizes and damage to other targets retain their original units.
 function scoreLabels(row: Row, air: boolean) {
   const v = row.values
   function value(n?: number | null, partial = false) {
     if (n == null || !Number.isFinite(n)) return '—'
     if (partial) return n >= 1 ? fmt(Math.floor(n)) : '—'
-    if (n > 0 && n < 1) return '<1'
+    if (n > 0 && n < 1) return fmt(n, 1)
     return fmt(n)
   }
   const average = (key: string) => value(v.days && v[key] != null ? v[key] / v.days : null, !!v[key + 'Gap'])
-  if (!air)
-    return [
-      average('soldierDays'),
-      average('unitDays'),
-      value(v.men),
-      value(v.units),
-      value(v.menLost),
-      value(v.unitsLost, !!v.unitsLostGap),
-    ]
   const partial = row.gap
+  const dealt = value(v.ic, partial || !!v.icGap)
+  const lost = value(v.icLost, partial || !!(v.icLostGap || v.unpricedLoss))
+  if (!air) return [average('soldierDays'), average('unitDays'), value(v.men), dealt, value(v.menLost), lost]
   const transport = [v.trucks, v.trains, v.railway_guns]
   return [
     average('planeDays'),
-    value(v.kills, partial),
-    value(v.lost, partial),
+    dealt,
+    lost,
     value(v.divisions, partial),
     value(v.buildings, partial),
     value(v.ships, partial),
@@ -237,13 +234,18 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
             'Вклад поровну учитывает потери противника в людях и стоимости техники за вычетом урона авиации.',
             'Contribution weights enemy manpower and equipment cost losses equally, excluding direct air damage.',
           )
-      : !air
+      : air
         ? tr(
-            'Число уничтоженных единиц техники оценено по боевым отчётам.',
-            'Equipment destroyed estimated from combat reports.',
+            'IC — оценка стоимости замены самолётов. У противника учтены потери в воздушных боях, у своих — по всем причинам.',
+            'Air-to-air victories and own losses from all causes, valued at aircraft replacement cost.',
           )
-        : ''
-  const incomplete = rows.some((r) => r.gap || r.values?.unitDaysGap || r.values?.unitsLostGap)
+        : tr(
+            'IC — оценка стоимости замены потерянной в бою техники до поправки на авиацию.',
+            'Combat losses at equipment replacement cost in IC, before air adjustment.',
+          )
+  const incomplete = rows.some(
+    ({ gap, values: v }) => gap || v?.unitDaysGap || v?.unpricedLoss || v?.icGap || v?.icLostGap,
+  )
   const foot = [note, incomplete ? tr('В журналах есть пропуски.', 'Some records are missing.') : '']
     .filter(Boolean)
     .join(' ')
@@ -319,7 +321,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
       h = 512
     small(
       air
-        ? tr('Сбито самолётов, шт.', 'Aircraft shot down')
+        ? tr('Сбито самолётов, IC', 'Aircraft shot down, IC')
         : tr('Потери противника, чел.', 'Enemy casualties'),
       x0 + w / 2,
       290,
@@ -390,18 +392,18 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
   const labels = air
     ? [
         t.honoursPlanes,
-        t.honoursKills,
-        t.honoursLost,
+        `${t.honoursKills}, IC`,
+        `${t.honoursLost}, IC`,
         t.honoursDivisions,
         t.honoursIndustry,
         t.honoursShips,
         t.honoursSupply,
       ]
-    : [t.honoursMen, msg.lossesUnits, t.honoursMen, msg.lossesUnits, t.honoursMen, msg.lossesUnits]
-  const ends = air ? [520, 651, 788, 943, 1077, 1194, 1349] : [564, 714, 884, 1034, 1201, 1351]
+    : [t.honoursMen, msg.lossesUnits, t.honoursMen, 'IC', t.honoursMen, 'IC']
+  const ends = air ? [515, 666, 824, 965, 1094, 1201, 1349] : [564, 714, 884, 1034, 1201, 1351]
   if (air) {
-    group(t.honoursFighters, 405, 392)
-    group(t.honoursDamage, 821, 538)
+    group(t.honoursFighters, 405, 427)
+    group(t.honoursDamage, 856, 503)
   } else {
     group(t.honoursForces, 405, 317)
     group(t.honoursCasualties, 746, 296)

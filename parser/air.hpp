@@ -37,11 +37,17 @@ struct AirReceipt {
   int region, hours, unit, reason;
   std::int64_t amount;
 };
+struct AirVictory {
+  std::string tag, victim;
+  int region, hours, unit; // unit belongs to the victim
+  std::int64_t amount;
+};
 struct AirHistory {
   bool present = false;
   std::map<AirKey, AirRegion> regions;
   std::vector<AirWing> wings;
   std::vector<AirReceipt> receipts;
+  std::vector<AirVictory> victories;
   // Own, positive sender type 2 records by region and game hour.
   std::map<AirKey, std::map<int, std::int64_t>> strikes;
 };
@@ -95,6 +101,9 @@ public:
              x.kamikaze);
     for (const auto &x : history.receipts)
       db.row("air_receipts", frame, x.tag, x.region, x.hours, x.unit, x.reason,
+             x.amount);
+    for (const auto &x : history.victories)
+      db.row("air_victories", frame, x.tag, x.victim, x.region, x.hours, x.unit,
              x.amount);
     for (const auto &x : delta.damage)
       db.row("air_damage", frame, x.tag, x.region, x.side, x.buildings,

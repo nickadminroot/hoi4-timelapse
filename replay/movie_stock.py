@@ -1,4 +1,4 @@
-"""Cost of equipment actually issued to the divisions on each film front."""
+"""Cost of equipment in divisions and wings on each film and report front."""
 
 import gzip
 import json
@@ -7,46 +7,67 @@ from tempfile import TemporaryDirectory
 
 from .clashes import _branches
 from .core import store
+from .forces import is_artillery
 from .loss_cost import SCALE
 from .postings import DEFAULT_RADIUS
 from .prices import Prices
 
+# Each pair holds replacement IC followed by the quantity without a price.
+_GROUND, _ARTILLERY, _TANKS, _PLANES = 0, 2, 4, 6
+
 
 def inventory(db, rules, scale, fronts_at):
-    # Use the same inclusive km cutoff as Postings. The tag that owns a model
-    # determines its price, the combat side determines which column receives it.
+    # Match the front's physical counts. The broader groups in Prices also
+    # include tank destroyers, anti-tank and anti-air equipment.
+    groups = {}
+    for revision, category, name in db.execute(
+        "SELECT revision,category,type FROM designs"
+    ):
+        if category == "tank":
+            groups[revision] = _TANKS
+        elif is_artillery(category, name):
+            groups[revision] = _ARTILLERY
+
+    # Only divisions have a distance cutoff. Wings follow their assigned
+    # front even when based abroad or on a carrier far from the line.
     query = """
-        SELECT u.front,u.side,u.tag,s.model,sum(s.amount_raw)
+        SELECT u.front,u.side,u.tag,u.kind,s.model,sum(s.amount_raw)
         FROM units u JOIN stock s USING(frame,kind,unit)
-        WHERE u.frame=? AND u.kind='D' AND u.front>0 AND s.amount_raw>0
-          AND coalesce(u.distance_px,0)*?<=?
-        GROUP BY u.front,u.side,u.tag,s.model"""
+        WHERE u.frame=? AND u.front>0 AND s.amount_raw>0
+          AND (u.kind='W' OR (u.kind='D' AND coalesce(u.distance_px,0)*?<=?))
+        GROUP BY u.front,u.side,u.tag,u.kind,s.model"""
     result = {}
     for frames, _ in _branches(db):
         prices = Prices(db, rules)
         for frame in frames:
             # A price observed before this front opened may still be valid.
-            prices.update(frame)
+            prices.update(frame, wings=False)  # Direct model prices, no regional means.
             active = {}
             for f in fronts_at(frame):
                 # Preserve actual zeroes, including the side with no divisions.
-                sides = {f["a"]: [0.0, 0], f["b"]: [0.0, 0]}
+                sides = {side: [0.0, 0] * 4 for side in (f["a"], f["b"])}
                 active[f["id"]] = sides
                 result.setdefault(f["track"], {})[frame] = sides
             if not active:
                 continue
-            for local, side, tag, model, raw in db.execute(
+            for local, side, tag, kind, model, raw in db.execute(
                 query, (frame, scale, DEFAULT_RADIUS)
             ):
+                # Price at the unit owner's rate, credit its combat side.
                 values = active[local][side]
-                price = prices.price(prices.models.get(model), tag)
-                if price:
-                    values[0] += raw * price
+                revision = prices.models.get(model)
+                price = prices.price(revision, tag)
+                slot = 0 if price else 1
+                amount = raw * price if price else raw
+                if kind == "W":
+                    values[_PLANES + slot] += amount
                 else:
-                    values[1] += raw
+                    values[_GROUND + slot] += amount
+                    if revision in groups:
+                        values[groups[revision] + slot] += amount
             for sides in active.values():
-                for pair in sides.values():
-                    pair[:] = [round(n / SCALE, 5) for n in pair]
+                for values in sides.values():
+                    values[:] = [round(n / SCALE, 5) for n in values]
     return result
 
 
@@ -56,7 +77,7 @@ def front_stock(db, folder: Path):
         with gzip.open(path) as stream:
             return json.load(stream)
 
-    cache = folder / f"front-stock-{DEFAULT_RADIUS}-v1.gz"
+    cache = folder / f"front-stock-{DEFAULT_RADIUS}-v2.gz"
     if cache.is_file():
         return read(cache)
     rules = folder / "rules.gz"

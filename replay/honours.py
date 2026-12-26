@@ -117,10 +117,10 @@ def table(data, dates, years, *, air=False, gaps=(), include=(), timeline=False)
 
     annual = Counter()
     increments = defaultdict(list)
-    # Keep the physical series independent from the multi-factor score. Use
-    # the same unadjusted columns as the exchange table for both services.
+    # The absolute lines and the unadjusted exchange table use the same fields.
+    # Use a separate event key so an old aircraft count cannot be labelled IC.
     events = defaultdict(list)
-    field = "kills" if air else "men"
+    field = "ic" if air else "men"
     indexes = {i: j for j, i in enumerate(sorted(dates))}
     start = dates[min(dates)]
     for (i, tag), values in data.items():
@@ -167,7 +167,7 @@ def table(data, dates, years, *, air=False, gaps=(), include=(), timeline=False)
                 **(
                     {
                         "increments": sorted(increments[tag]),
-                        "events": sorted(events[tag]),
+                        ("icEvents" if air else "events"): sorted(events[tag]),
                     }
                     if timeline
                     else {}
@@ -247,6 +247,10 @@ def prepare(db, stats, first, last, folder, database, plan):
         from .movie_losses import add_force_days
 
         add_force_days(db, folder, dates, land)
+        if available and air:
+            from .honour_air import add_costs
+
+            add_costs(db, folder, dates, air)
     include = players if thresholds["playerMinShare"] == 0 else ()
     result = {
         "land": table(land, dates, stats["years"], include=include, timeline=timeline),

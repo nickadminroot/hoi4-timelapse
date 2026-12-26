@@ -48,7 +48,7 @@ export function moment(clock: number[], progress: number) {
 export function contributions(log: ContributionLog, clock: number[], page: Spread) {
   const n = clock.length,
     combat = page.kind === 'lost' || page.kind === 'inflicted'
-  const pieces = page.kind === 'groups' || page.kind === 'detail'
+  const byType = page.kind === 'groups' || page.kind === 'detail'
   const tracks = new Map(
     page.rows.map((row) => [
       row.key,
@@ -88,13 +88,9 @@ export function contributions(log: ContributionLog, clock: number[], page: Sprea
     for (let i = 1; i < n; i++) flags[i] |= flags[i - 1]
     for (const part of partners.values()) cumulative(part)
   }
-  // Lines are the very same dated tracks as the table. Producer tags belong
-  // to the outer rim, never to a graph of equipment types. Preserve the
-  // pooled row and use the table's units even when cost and count ranks differ.
-  const lines = Array.from(tracks.values(), ({ row, weight, units }) => ({
-    row,
-    path: pieces ? units : weight,
-  }))
+  // Lines, sectors and ranks all follow the same cost (or manpower) ledger.
+  // Deliveries in pieces are labels only. This includes pooled subtypes.
+  const lines = Array.from(tracks.values(), ({ row, weight }) => ({ row, path: weight }))
     .filter(({ path }) => path[n - 1] > 0)
     .sort((a, b) => b.path[n - 1] - a.path[n - 1])
   const span = clock[n - 1] - clock[0] || 1
@@ -103,9 +99,8 @@ export function contributions(log: ContributionLog, clock: number[], page: Sprea
     clock.map((t) => (t - clock[0]) / span),
     page.rows.findIndex((r) => r.key === 'rest'),
   )
-  // A million rifles can hide every vehicle trace on one common scale.
   // Split only at a large gap. Keep axes and membership fixed while seeking.
-  const split = pieces
+  const split = byType
     ? lines.findIndex(({ path }, i) => i > 0 && lines[i - 1].path[n - 1] >= 6 * path[n - 1])
     : -1
   const groups = split > 0 ? [lines.slice(0, split), lines.slice(split)] : [lines]

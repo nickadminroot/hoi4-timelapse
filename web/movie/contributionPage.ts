@@ -215,7 +215,7 @@ function graph(a: PageArt, page: Spread, trend: Trends, now: Current) {
   const { lines, combat, plots } = trend
   a.small(
     family(page)
-      ? tr('Выпуск по типам, шт.', 'Units built by type')
+      ? tr('Выработка по типам, IC', 'Output by type, IC')
       : combat
         ? page.kind === 'inflicted'
           ? tr('Нанесённые потери, чел.', 'Casualties inflicted')
