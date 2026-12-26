@@ -42,7 +42,12 @@ function duration(s: DesignSeries) {
 function countryName(a: PageArt, s: DesignSeries) {
   return repoName(a.repo, s.tag, a.stats.sides[s.side ?? 'F:A']?.flags[s.tag]?.[1])
 }
-function title(a: PageArt, s: DesignSeries, print?: { first: number; last: number; color: string }) {
+function title(
+  a: PageArt,
+  s: DesignSeries,
+  print?: { first: number; last: number; color: string },
+  active = 0,
+) {
   const flag = a.flag(s.tag, s.side ?? 'F:A'),
     country = countryName(a, s)
   if (flag) a.flagMark(flag, left, 99, 99)
@@ -50,7 +55,19 @@ function title(a: PageArt, s: DesignSeries, print?: { first: number; last: numbe
     name = country + ' · ' + s.title
   if (!print) {
     a.headingText(name, x, 98, 1450 - x)
-    a.small(labels[s.kind], edge, 100, 'right', muted, 346)
+    const total = s.stages.length
+    a.small(labels[s.kind], edge, total > 3 ? 77 : 100, 'right', muted, 346)
+    if (total > 3)
+      a.label(
+        tr(`Версия ${active + 1} из ${total}`, `Version ${active + 1} of ${total}`),
+        edge,
+        116,
+        28,
+        690,
+        'right',
+        s.side ? a.accent[s.side] : ink,
+        346,
+      )
     return
   }
   const { first, last, color } = print,
@@ -374,7 +391,10 @@ function divisions(a: PageArt, d: DesignStage, prev: DesignStage | undefined, co
   const units = (type: 'line' | 'support') => (g ? grouped(g[type].cells) : d[type])
   const sections = [
     { label: tr('Батальоны', 'Battalions'), rows: units('line') },
-    { label: tr('Роты поддержки', 'Support companies'), rows: units('support') },
+    {
+      label: tr('Роты поддержки', 'Support companies'),
+      rows: units('support'),
+    },
     ...(reg?.cells.length ? [{ label: tr('В полках', 'Regiments'), rows: grouped(reg.cells) }] : []),
   ]
   const step = Math.min(73, 657 / sections.reduce((n, r) => n + 1 + r.rows.length, 0))
@@ -529,21 +549,38 @@ function equipment(
       }
   }
 }
-export function designSection(a: PageArt, ids?: string[]): Section {
+// Leave the previous two models beside a new one, keeping the uncut
+// sequence for the time step, module changes and production totals.
+export function designWindow(s: DesignSeries, active: number) {
+  const first = Math.max(0, active - 2)
+  const part = s.stages.length > 3 ? { ...s, stages: s.stages.slice(first, first + 3) } : s
+  return { part, index: active - first }
+}
+export function designSection(a: PageArt, ids?: string[], quick = false): Section {
   const data = a.stats.designs
   if (!data) throw Error('Missing design catalogue')
-  const series = selectedSeries(data, ids, false)
+  const series = selectedSeries(data, ids, quick && data.quick === true)
   if (!series.length) throw Error('No qualifying designs for this chapter')
   let seconds = 0
   const pages = series.map((s) => {
     const start = seconds
     seconds += duration(s)
-    return { s, start, end: seconds, step: duration(s) / s.stages.length, groups: statGroups(s) }
+    const windows = s.stages.map((_, i) => {
+      const { part, index } = designWindow(s, i)
+      return { part, index, groups: statGroups(part) }
+    })
+    return {
+      s,
+      start,
+      end: seconds,
+      step: duration(s) / s.stages.length,
+      windows,
+    }
   })
   return {
     seconds,
     draw: (t) => {
-      const { s, start, end, step, groups } = pages.findLast((p) => t >= p.start) ?? pages[0]
+      const { s, start, end, step, windows } = pages.findLast((p) => t >= p.start) ?? pages[0]
       const u = t - start,
         q = enter(u, 0, 0.43) * (end === seconds ? 1 : enter(end - t, 0, 0.43))
       const active = Math.min(s.stages.length - 1, Math.max(0, Math.floor(u / step))),
@@ -552,9 +589,10 @@ export function designSection(a: PageArt, ids?: string[]): Section {
         prev = s.stages[active - 1],
         color = s.side ? a.accent[s.side] : muted
       a.layer(q, 0, 13 * (1 - q), () => {
-        title(a, s)
-        timeline(a, s, active, local, color)
-        compare(a, s, groups, active, u, color)
+        const { part, index, groups } = windows[active]
+        title(a, s, undefined, active)
+        timeline(a, part, index, local, color)
+        compare(a, part, groups, index, u, color)
         if (s.kind === 'division') divisions(a, d, prev, color, local)
         else equipment(a, s, d, prev, color, local)
         impact(a, s, d, color)
@@ -571,7 +609,11 @@ function printRows(series: DesignSeries[], quick: boolean) {
   for (const s of series) {
     for (let first = 0; first < s.stages.length; first += 3) {
       const count = Math.min(3, s.stages.length - first)
-      const block = { series: s, first, width: singleWidth + (count - 1) * stride }
+      const block = {
+        series: s,
+        first,
+        width: singleWidth + (count - 1) * stride,
+      }
       const prev = rows.at(-1)
       if (quick && count === 1 && prev?.length === 1 && prev[0].width === singleWidth) prev.push(block)
       else rows.push([block])

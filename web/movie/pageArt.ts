@@ -100,6 +100,25 @@ const aliases: Dict<string> = {
   misc_air: 'other',
   rest: 'other',
 }
+const aircraft = new Set([
+  'air',
+  'fighter',
+  'heavy_fighter',
+  'cas',
+  'bomber',
+  'nav_bomber',
+  'tac_bomber',
+  'transport_plane',
+])
+const ships = new Set(['carrier', 'capitalShip', 'cruiser', 'escort', 'submarine', 'convoy'])
+
+// Leave a light gutter between the two stacks, even for a subpixel first year.
+export const lossGap = 6
+export function lossAxis(a: PageArt, left: number, y: number, right: number) {
+  a.line(left, y, right, y, '#fffef8', lossGap * 2)
+  a.line(left, y, right, y, '#203642', 6)
+}
+
 function icon(key: string) {
   const id = aliases[key] ?? key
   return (symbol[id] ??= new Path2D(shapes[id] ?? shapes.other))
@@ -185,13 +204,40 @@ export class PageArt {
     this.bar(x - 1, y - h / 2 - 1, width + 2, h + 2, '#16253233')
     c.drawImage(image, x, y - h / 2, width, h)
   }
-  glyph(key: string, x: number, y: number, size: number, color: string) {
+  glyph(key: string, x: number, y: number, size: number, color: string, lost = false) {
     const c = this.c
     c.save()
     c.translate(x - size / 2, y - 0.3 * size)
     c.scale(size / 100, size / 100)
     c.fillStyle = color
-    c.fill(icon(key), 'evenodd')
+    if (lost) {
+      const id = aliases[key] ?? key
+      c.save()
+      c.translate(40, 29)
+      // Diving aircraft and sinking hulls retain their class silhouette.
+      if (aircraft.has(id)) c.rotate(Math.PI * 0.87)
+      else if (ships.has(id)) c.rotate(0.29)
+      c.scale(0.86, 0.86)
+      c.translate(-50, -30)
+      c.fill(icon(key), 'evenodd')
+      c.restore()
+      // A white keyline keeps the mark distinct on both red and pale bands.
+      c.translate(80, 40)
+      c.beginPath()
+      c.arc(0, 0, 19.5, 0, Math.PI * 2)
+      c.fillStyle = '#b52d21'
+      c.fill()
+      c.strokeStyle = '#fffdf3'
+      c.lineWidth = 4
+      c.stroke()
+      c.beginPath()
+      c.moveTo(-9, -9)
+      c.lineTo(9, 9)
+      c.moveTo(-9, 9)
+      c.lineTo(9, -9)
+      c.lineWidth = 6.5
+      c.stroke()
+    } else c.fill(icon(key), 'evenodd')
     c.restore()
   }
   comparisonTitle(k: Side, x: number, y: number, align: 'left' | 'right', value?: string) {

@@ -116,6 +116,7 @@ test('seven years of industry fit all four camps and every small country on one 
   expect(sheets.map((s) => s.key)).toEqual(['industry'])
   const [sheet] = sheets
   await sheet.draw()
+  expect(sheet.width).toBeLessThan(4500)
   expect(sheet.height).toBeGreaterThan(2050)
   expect(
     labels
@@ -138,6 +139,22 @@ test('seven years of industry fit all four camps and every small country on one 
     const ys = minor.filter((f) => f.x === minor[0].x).map((f) => f.y)
     expect(Math.min(...ys.slice(1).map((y, i) => y - ys[i]))).toBeCloseTo(23, 8)
   }
+})
+
+test('three industrial bars per year fit the movie slot with space between years', () => {
+  const years = Array.from({ length: 7 }, (_, i) => 1936 + i)
+  const sides = codes.slice(0, 3)
+  const { art, data, labels, bars } = fixture(sides, years)
+  industrySection(art, data, sides).draw(Infinity)
+  const columns = bars.filter((b) => b.w > 50)
+  expect(columns).toHaveLength(3 * 7 * 3)
+  const slot = (1920 - 216) / years.length
+  for (const [i, bar] of columns.entries()) {
+    const left = 108 + (Math.floor(i / 3) % 7) * slot
+    expect(bar.x).toBeGreaterThan(left)
+    expect(bar.x + bar.w).toBeLessThan(left + slot)
+  }
+  expect(labels.map((l) => l.text)).toEqual(expect.arrayContaining(sides.map((s) => art.names[s])))
 })
 
 test('resource charts show the shortage leader and only the domestic production peak of each camp', async () => {

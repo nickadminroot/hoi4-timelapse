@@ -1,6 +1,6 @@
 import { fmt } from '../src/data'
 import type { Matrix, Side, Totals } from './finaleData'
-import { ink, leftEdge, muted, rightEdge, tr, type PageArt } from './pageArt'
+import { enter, ink, leftEdge, muted, rightEdge, tr, type PageArt } from './pageArt'
 import { W } from './scene'
 import { percent } from './sectorLabel'
 import type { Sheet } from './sheets'
@@ -24,7 +24,7 @@ export function campTotals(data: Totals['sides'][string]) {
   }
 }
 
-export function campSheets(a: PageArt, sides: Side[], title: string): Sheet[] {
+export function campSheets(a: PageArt, sides: Side[], title: string, time = () => Infinity): Sheet[] {
   const rows = sides.map((side) => ({
     side,
     ...campTotals(a.stats.sides[side]),
@@ -74,6 +74,7 @@ export function campSheets(a: PageArt, sides: Side[], title: string): Sheet[] {
         a.small(tr('Нанесённые потери', 'Casualties inflicted'), rightEdge, 204, 'right', muted, 242)
         a.line(leftEdge, top, rightEdge, top)
         function figures(row: typeof totals, y: number, color?: string) {
+          const progress = enter(time(), 0.4 + (y - top) / 770, 1.25)
           const font = color ? size : 34,
             weight = color ? 660 : 800
           const baseline = y + font * 0.77
@@ -81,7 +82,7 @@ export function campSheets(a: PageArt, sides: Side[], title: string): Sheet[] {
             a.label(fmt(n), right, y, font, weight, 'right', ink, w)
             if (!color) return
             a.bar(right - w, baseline, w, 6, '#20314116')
-            a.bar(right - w, baseline, (w * n) / max, 6, color)
+            a.bar(right - w, baseline, (progress * w * n) / max, 6, color)
           }
           amount(row.output, 916, 302, output)
           amount(row.lost, 1544, 204, losses)
@@ -91,9 +92,9 @@ export function campSheets(a: PageArt, sides: Side[], title: string): Sheet[] {
           a.label(share(row.air), 1284, y, font, weight, 'right', airColor, 143)
           if (row.output) {
             const tanks = (306 * row.tanks) / row.output
-            a.bar(978, baseline, 306, 8, otherColor)
-            a.bar(978, baseline, tanks, 8, tankColor)
-            a.bar(978 + tanks, baseline, (306 * row.air) / row.output, 8, airColor)
+            a.bar(978, baseline, 306 * progress, 8, otherColor)
+            a.bar(978, baseline, tanks * progress, 8, tankColor)
+            a.bar(978 + tanks * progress, baseline, (306 * row.air * progress) / row.output, 8, airColor)
           }
         }
         for (const [j, row] of page.entries()) {

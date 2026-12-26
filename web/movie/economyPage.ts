@@ -184,7 +184,15 @@ function trend(
     a.label(dateLabel(date, 'month'), edge, 1033 + extraHeight, 25, 700, 'center', ink, 174)
   }
 }
-function table(a: PageArt, key: 'construction' | 'fuel', side: Side, s: EconomySide, y0: number, t: number) {
+function table(
+  a: PageArt,
+  key: 'construction' | 'fuel',
+  side: Side,
+  s: EconomySide,
+  y0: number,
+  t: number,
+  compact = false,
+) {
   const tone = a.accent[side],
     labels = columns[key],
     totals = series[key](s),
@@ -200,9 +208,10 @@ function table(a: PageArt, key: 'construction' | 'fuel', side: Side, s: EconomyS
     a.label(label, x, y0 - 22, 23, 610, 'right', muted, step - 14)
     a.label(value(totals[i]), x, y0 + 17, 31, 760, 'right', tone, step - 14)
   }
-  a.line(panel, y0 + 51, panel + width, y0 + 51, tone + '9d', 1.7)
+  const line = y0 + (compact ? 45 : 51)
+  a.line(panel, line, panel + width, line, tone + '9d', 1.7)
   for (const [j, tag] of ranked.slice(0, 5).entries()) {
-    const y = y0 + 94 + j * 53,
+    const y = y0 + (compact ? 73 + j * 35 : 94 + j * 53),
       vals = series[key](s.countries[tag]),
       q = enter(t, 0.32 + 0.14 * j, 0.6)
     a.layer(q, 0, 12 * (1 - q), () => {
@@ -230,27 +239,40 @@ function resources(
   sides: readonly Side[],
   keys: string[],
   extraHeight: number,
+  compact = false,
 ) {
   a.small(tr('Доля покрытого спроса за партию', 'Share of demand met over the game'), panel, 214)
   const step = Math.min(95, (664 + extraHeight) / keys.length)
   for (const [j, k] of sides.entries()) {
-    const x = panel + 250 + j * resourceStep
-    a.label(a.names[k], x, 289, 30, 760, 'left', a.accent[k], 260, face)
+    const x = compact ? panel + 200 + j * 209 : panel + 250 + j * resourceStep
+    a.label(a.names[k], x, 289, 30, 760, 'left', a.accent[k], compact ? 190 : 260, face)
     for (const [i, key] of keys.entries()) {
       const y = 331 + (i + 0.5) * step,
         value = coverage(data.sides[k].resources[key]),
         q = enter(t, 0.5 + 0.175 * i, 0.65)
       a.layer(q, 0, 12 * (1 - q), () => {
         if (!j)
-          a.label(data.resources[key][language], panel, y, Math.min(32, step * 0.53), 650, 'left', ink, 225)
+          a.label(
+            data.resources[key][language],
+            panel,
+            y,
+            Math.min(32, step * 0.53),
+            650,
+            'left',
+            ink,
+            compact ? 175 : 225,
+          )
         if (value != null) {
-          a.bar(x, y - 10, 141, 20, '#b3533f')
-          a.bar(x, y - 10, 141 * value, 20, a.accent[k])
+          const w = compact ? 180 : 141,
+            top = compact ? y + 15 : y - 10,
+            h = compact ? 9 : 20
+          a.bar(x, top, w, h, '#b3533f')
+          a.bar(x, top, w * value, h, a.accent[k])
         }
         a.label(
           ratioText(value),
-          x + 259,
-          y,
+          x + (compact ? 180 : 259),
+          compact ? y - 9 : y,
           31,
           750,
           'right',
@@ -260,7 +282,7 @@ function resources(
       })
     }
   }
-  a.line(panel, 325, panel + width + resourceStep * Math.max(0, sides.length - 2), 325)
+  a.line(panel, 325, panel + width + (compact ? 0 : resourceStep * Math.max(0, sides.length - 2)), 325)
   if (!keys.length) a.label(msg.finale.noData, panel, 446, 30)
 }
 // For a shortage use the actual country, not a surplus held by another
@@ -298,36 +320,52 @@ export function affectedCountries(data: EconomyData, side: Side) {
 const shortageTitle = tr('Где не хватало ресурсов', 'Resource shortages')
 type Shortfalls = { side: Side; rows: ReturnType<typeof affectedCountries> }
 function shortfalls(a: PageArt, lists: Shortfalls[], high: number, t: number, paperWidth = W) {
-  const w = 810 + (paperWidth - W) / 2
+  const compact = lists.length > 2
+  const w = compact ? 536 : 810 + (paperWidth - W) / 2
   for (const [j, { side, rows }] of lists.entries()) {
     const color = a.accent[side],
-      x = 108 + j * (w + 83),
+      x = 108 + j * (w + (compact ? 48 : 83)),
       right = x + w
     a.label(a.names[side], x, 228, 38, 770, 'left', color, w - 30, face)
-    a.label(
-      tr('Заводы и верфи с нехваткой сырья в среднем за партию', 'Average capacity on short-supplied lines'),
-      x,
-      297,
-      29,
-      610,
-      'left',
-      muted,
-      w - 15,
-    )
+    if (!compact || !j)
+      a.label(
+        tr(
+          'Заводы и верфи с нехваткой сырья в среднем за партию',
+          'Average capacity on short-supplied lines',
+        ),
+        x,
+        297,
+        29,
+        610,
+        'left',
+        muted,
+        compact ? W - 216 : w - 15,
+      )
     a.line(x, 337, right, 337, color + '80', 2)
     for (const [i, text] of [
       tr('Сырьё', 'Key input'),
       tr('Покрытие', 'Coverage'),
       tr('По всем видам', 'All inputs'),
     ].entries())
-      a.label(text, right - [330, 190, 0][i], 377, 24, 620, 'right', muted, [150, 124, 174][i])
+      if (!compact || i)
+        a.label(
+          text,
+          right - [330, compact ? 145 : 190, 0][i],
+          377,
+          24,
+          620,
+          'right',
+          muted,
+          [150, 124, compact ? 130 : 174][i],
+        )
     for (const [i, r] of rows.entries()) {
       const y = 456 + i * 83,
         q = enter(t, 0.24 + 0.16 * i, 0.54)
       a.layer(q, 0, 10 * (1 - q), () => {
-        a.country(r.tag, side, x, y, w - 491, 27)
-        a.label(r.name, right - 330, y, 27, 660, 'right', ink, 148)
-        a.label(ratioText(r.ratio), right - 190, y, 29, 660, 'right', ink, 128)
+        a.country(r.tag, side, x, compact ? y - 19 : y, compact ? 254 : w - 491, 27)
+        if (compact) a.label(r.name, x + 51, y + 10, 22, 600, 'left', muted, 210)
+        else a.label(r.name, right - 330, y, 27, 660, 'right', ink, 148)
+        a.label(ratioText(r.ratio), right - (compact ? 145 : 190), y, 29, 660, 'right', ink, 128)
         a.label(
           r.affected > 0 && r.affected < 0.05 ? '<' + fmt(0.1, 1) : fmt(r.affected, 1),
           right,
@@ -365,22 +403,32 @@ function overview(
   sides: readonly Side[],
   report: ReturnType<typeof comparison>,
   extraHeight = 0,
+  compact = false,
 ) {
   const lines = trend(a, data, metric, sides, report.peaks, extraHeight)
   return (t: number) => {
     a.line(962, 195, 962, 1008 + extraHeight, mix('#edece1', ink, 0.2))
     lines(t)
-    if (metric === 'resources') resources(a, data, t, sides, report.keys, extraHeight)
+    if (metric === 'resources') resources(a, data, t, sides, report.keys, extraHeight, compact)
     else {
-      a.small(
-        metric === 'construction'
-          ? tr('Выработка за партию · оценка', 'Gross output · estimate')
-          : tr('За партию · оценка', 'Over the game · estimate'),
-        panel,
-        214,
-      )
+      if (!compact)
+        a.small(
+          metric === 'construction'
+            ? tr('Выработка за партию · оценка', 'Gross output · estimate')
+            : tr('За партию · оценка', 'Over the game · estimate'),
+          panel,
+          214,
+        )
       for (const [j, k] of sides.entries())
-        table(a, metric, k, data.sides[k], 301 + tableStep * j, t - j * 0.7)
+        table(
+          a,
+          metric,
+          k,
+          data.sides[k],
+          compact ? 211 + 277 * j : 301 + tableStep * j,
+          t - j * 0.7,
+          compact,
+        )
     }
   }
 }
@@ -436,25 +484,37 @@ export function campEconomySheets(a: PageArt, sides: Side[], metric: Metric, tit
   })
 }
 
-export function economySection(a: PageArt, metric: EconomyMetric): Section {
+export function economySection(
+  a: PageArt,
+  metric: EconomyMetric,
+  annualSides: readonly Side[] = camps,
+): Section {
   const data = a.stats.economy
   if (!data) throw Error('Missing economic data')
-  if (metric === 'industry') return industrySection(a, data)
-  const report = comparison(data, metric, camps)
-  const draw = overview(a, data, metric, camps, report)
-  const charts = metric === 'resources' ? resourceCharts(a, data) : undefined
-  const pages = [
-    (t: number) => {
-      economyHeading(a, titles[metric])
+  if (metric === 'industry') return industrySection(a, data, annualSides)
+  const report = comparison(data, metric, annualSides)
+  const pages: ((t: number) => void)[] = []
+  const sheets: Sheet[] = []
+  const screens: typeof pages = []
+  for (let i = 0; i < annualSides.length; i += 3) {
+    const group = annualSides.slice(i, i + 3)
+    const draw = overview(a, data, metric, group, report, 0, group.length > 2)
+    const charts = metric === 'resources' ? resourceCharts(a, data, group) : undefined
+    const lists = report.lists.slice(i, i + 3)
+    const overviewPage = (t: number) => {
+      economyHeading(a, titles[metric], group)
       draw(t)
-    },
-  ]
-  if (report.lists.some(({ rows }) => rows.length))
-    pages.push((t) => {
-      a.headingText(shortageTitle)
-      shortfalls(a, report.lists, report.high, t)
-    })
-  const screens = [...pages, ...(charts?.screens ?? [])]
+    }
+    const groupPages = [overviewPage]
+    if (lists.some(({ rows }) => rows.length))
+      groupPages.push((t) => {
+        a.headingText(shortageTitle)
+        shortfalls(a, lists, report.high, t)
+      })
+    pages.push(...groupPages)
+    screens.push(...groupPages, ...(charts?.screens ?? []))
+    sheets.push(...(charts?.sheets ?? []))
+  }
   return {
     sheets: (title) => [
       panels(
@@ -463,7 +523,7 @@ export function economySection(a: PageArt, metric: EconomyMetric): Section {
         title,
         pages.map((draw) => () => draw(Infinity)),
       ),
-      ...(charts?.sheets ?? []),
+      ...sheets,
     ],
     seconds: 13 + (screens.length - 1) * 9,
     draw: (t) => {

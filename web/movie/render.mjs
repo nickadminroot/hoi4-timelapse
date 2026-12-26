@@ -30,7 +30,7 @@ const preference = (name) =>
   json(resolve(repo, name)).catch((e) => {
     if (e.code !== 'ENOENT') throw e
   })
-const quick = images && plan.quick === true
+const quick = plan.quick === true
 c.camps =
   plan.camps ??
   (quick ? await preference('multiple-camps.json') : undefined) ??
@@ -134,7 +134,7 @@ function videoOptions() {
 scene.from ??= 1
 scene.to ??= c.count
 const multi = quick && c.camps === 'multi'
-if ((images && !c.camps) || (multi && plan.finale?.[0]?.compare !== 'camps')) {
+if (images && (!c.camps || (multi && plan.finale?.[0]?.compare !== 'camps'))) {
   const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
   const { stdout } = await promisify(execFile)(
     process.env.PYTHON || 'python3',
@@ -276,7 +276,7 @@ const server = createServer(async (req, res) => {
         [
           '-B',
           '-m',
-          images ? 'replay.image_stats' : 'replay.movie_stats',
+          images || quick ? 'replay.image_stats' : 'replay.movie_stats',
           db,
           c.camps,
           String(scene.from),

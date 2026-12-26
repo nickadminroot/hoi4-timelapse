@@ -53,6 +53,7 @@ export type FinalePart = { title: string; seconds: number } & (
 )
 export type PlayerPeriod = { from: number; to: number; players: string[] }
 export type Plan = {
+  quick?: boolean
   playerPeriods?: Dict<[number, number][]>
   pocketEvents?: import('../src/data').Occurrence[]
   playerCountries?: string[]

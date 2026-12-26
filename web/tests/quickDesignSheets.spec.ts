@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { designSection, designSheets, selectedSeries } from '../movie/designPage'
+import { designSection, designSheets, designWindow, selectedSeries } from '../movie/designPage'
 import type { PageArt } from '../movie/pageArt'
 import type { DesignData, DesignKind, DesignSeries, DesignStage } from '../src/designData'
 import { dateLabel, fmt } from '../src/data'
@@ -182,4 +182,19 @@ test('unassigned designs have a country label without the original F:A side', as
   await sheet.draw()
   expect(sheet.title).toContain('A')
   expect(text.some(({ value }) => value.includes('line-1'))).toBe(true)
+})
+
+test('quick video retains every revision and up to two predecessors inside the three columns', () => {
+  const series = family('line', 'division', 7)
+  const { art } = renderer([series])
+  expect(designSection(art, ['line'], true).seconds).toBe(27)
+  expect(() => designSection(renderer([series], false).art, ['line'], true)).toThrow(/series line/)
+  for (const [i, model] of series.stages.entries()) {
+    const { part, index } = designWindow(series, i)
+    expect(part.stages).toHaveLength(3)
+    expect(part.stages[index]).toBe(model)
+    if (i > 0) expect(part.stages[index - 1]).toBe(series.stages[i - 1])
+    if (i > 1) expect(part.stages[index - 2]).toBe(series.stages[i - 2])
+  }
+  expect(series.stages).toHaveLength(7)
 })

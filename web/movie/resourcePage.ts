@@ -44,7 +44,12 @@ export function deficitRows(data: EconomyData, codes: readonly Side[] = camps) {
 }
 
 const amount = (v: number) => (v > 0 && v < 0.05 ? '<' + fmt(0.1, 1) : fmt(v, 1))
-type ResourcePage = { codes: readonly Side[]; start: number; width: number; title: string }
+type ResourcePage = {
+  codes: readonly Side[]
+  start: number
+  width: number
+  title: string
+}
 const peakWidth = 269
 export function economyHeading(a: PageArt, title: string, codes: readonly Side[] = camps, width = W) {
   a.headingText(title, 108, 91, 785)
@@ -225,9 +230,16 @@ export function flowRows(data: EconomyData, codes: readonly Side[] = camps) {
 type FlowRow = ReturnType<typeof flowRows>[number]
 function flowPlots(a: PageArt, data: EconomyData, rows: FlowRow[], step: number, page: ResourcePage) {
   const { codes, start, width } = page
+  const pitch = Math.min(peakWidth, (width / 2 - 393) / codes.length)
   const axis = (x: number, right: number) => {
     const left = x + 76
-    return { x, left, right, peaks: right - codes.length * peakWidth, ...timeAxis(data, left, right) }
+    return {
+      x,
+      left,
+      right,
+      peaks: right - codes.length * pitch,
+      ...timeAxis(data, left, right),
+    }
   }
   const columns = [axis(108, width / 2 - 29), axis(width / 2 + 29, width - 108)]
   const plots = rows.map(({ name, sides: all, high, low }, i) => {
@@ -270,12 +282,13 @@ function flowPlots(a: PageArt, data: EconomyData, rows: FlowRow[], step: number,
       for (const [j, { values, peak }] of sides.entries()) {
         if (peak < 0 || dates[peak] > edge) continue
         const tone = a.accent[codes[j]],
-          px = peaks + (j + 1) * peakWidth,
+          px = peaks + (j + 1) * pitch,
           value = values[peak]!
         if (value !== 0) dot(a, codes[j], dates[peak], y(value))
         const date = a.repo.meta.frames[data.first - 1 + peak].date
-        a.label(amount(value), px - 138, title, 28, 770, 'right', tone, 108)
-        if (value !== 0) a.label(dateLabel(date, 'short'), px, title, 20, 530, 'right', muted, 126)
+        const gap = Math.min(138, pitch * 0.56)
+        a.label(amount(value), px - gap, title, 28, 770, 'right', tone, Math.min(108, pitch - gap - 10))
+        if (value !== 0) a.label(dateLabel(date, 'short'), px, title, 20, 530, 'right', muted, gap - 12)
       }
     }
   }
@@ -306,7 +319,7 @@ function resourceSheets(
   ) {
     const rowCount = (section: T[]) => Math.ceil(section.length / columns)
     if (screens) {
-      const page = { codes, start: 0, width, title }
+      const page = { codes, start: 0, width: W, title }
       const perScreen = 4 * columns
       for (let i = 0; i < rows.length; i += perScreen) {
         const section = rows.slice(i, i + perScreen)
@@ -321,7 +334,12 @@ function resourceSheets(
       for (let start = 0; start < codes.length; start += 4) {
         n++
         const label = !screens && pages > 1 ? `${title} · ${n}/${pages}` : title
-        const page = { codes: codes.slice(start, start + 4), start, width, title: label }
+        const page = {
+          codes: codes.slice(start, start + 4),
+          start,
+          width,
+          title: label,
+        }
         const draw = drawRows(a, data, section, step, page)
         sheets.push({
           key: n === 1 ? key : `${key}-${n}`,
@@ -339,9 +357,9 @@ function resourceSheets(
   return sheets
 }
 
-export function resourceCharts(a: PageArt, data: EconomyData) {
+export function resourceCharts(a: PageArt, data: EconomyData, codes: readonly Side[] = camps) {
   const screens: ((t: number) => void)[] = []
-  const sheets = resourceSheets(a, data, camps, screens)
+  const sheets = resourceSheets(a, data, codes, screens)
   return { screens, sheets }
 }
 

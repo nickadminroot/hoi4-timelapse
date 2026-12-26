@@ -185,7 +185,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       const icons = paths
       const chart = frame(1, 0.21)
       // Inspect an unobscured point in the same equipment band on each side.
-      const colors = [845, 1075].map((x) => Array.from(c.getImageData(x, 420, 1, 1).data))
+      const colors = [908, 1012].map((x) => Array.from(c.getImageData(x, 420, 1, 1).data))
       movie.chapter(2)
       c.drawImage = draw
       movie.draw(0.9, {
@@ -218,7 +218,43 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       resources[2].draw()
       const quantity = strings.splice(0).map((s) => s.label)
       movie.chapter(1)
+      // The final alliance only appears beyond this branch. Preserve the
+      // order of the three participating camps, even without a report plan.
+      const codes = ['F:M3', 'F:M2', 'F:M1', 'F:M4']
+      const multi: Finale = new Finale(
+        c,
+        {
+          meta: { frames: [{ date: '1940-01-01 00:00' }, { date: '1941-01-01 00:00' }] },
+          plan: {
+            actors: ['AA', 'BB', 'CC', 'DD'],
+            groups: codes.map((code) => ({ code })),
+            spans: {
+              AA: [[1, 2, codes[0]]],
+              BB: [[1, 2, codes[1]]],
+              CC: [[2, 3, codes[2]]],
+              DD: [[3, 4, codes[3]]],
+            },
+          },
+        },
+        {
+          scene: { from: 1, to: 2, legend: Object.fromEntries(codes.map((code) => [code, code])) },
+          finale: [{ compare: 'production', category: 'all' }],
+        },
+        {
+          years: [1940],
+          partial: [],
+          ends: [2],
+          sides: Object.fromEntries([...codes].reverse().map((code) => [code, side])),
+        },
+        flags,
+        mapAt2x(1920, 1080),
+        () => '#123456',
+      )
+      multi.chapter(0)
+      multi.draw(0.85)
+      const comparison = strings.splice(0)
       return {
+        comparison,
         volume,
         quantity,
         industry,
@@ -338,6 +374,16 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(frames.icons).toBeGreaterThanOrEqual(3)
     expect(pages[6].map((t) => t.label)).toContain('Alba')
     expect(chart.map((t) => t.label)).toContain('1940')
+    for (const rows of [chart, frames.comparison]) {
+      expect(rows.filter(({ label }) => label.includes(lang === 'ru' ? 'шт.' : 'units'))).toHaveLength(1)
+    }
+    expect(frames.comparison.filter(({ label }) => label.startsWith('F:')).map(({ label }) => label)).toEqual(
+      ['F:M3', 'F:M2', 'F:M1'],
+    )
+    const centers = frames.comparison.filter(({ label }) => label === '357').map(({ x }) => x)
+    expect(centers).toHaveLength(3)
+    expect(centers[1]).toEqual(960)
+    expect(centers[2] - centers[1]).toBeCloseTo(centers[1] - centers[0])
     expect(chart.map((t) => t.label).join(' ')).not.toMatch(/[≈≤≥%]/)
     expect(colors[0][2]).toBeLessThan(colors[0][1])
     expect(colors[1][2]).toBeGreaterThan(colors[1][1])

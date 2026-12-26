@@ -262,3 +262,28 @@ test('the paired movie and settled panel keep their existing ship counts and IC 
   expect(labels).toEqual(frame)
   expect(bars).toEqual(geometry)
 })
+
+test('alliance film uses the same three columns on the summary, production, fleet and loss screens', () => {
+  const { movie, sides, naval, labels } = renderer(3)
+  for (const [i, side] of sides.entries())
+    for (const key of ['output', 'owned', 'lost'] as const)
+      naval[side][key] = metric({
+        value: 400 + i,
+        units: 21 + i,
+        classes: { carrier: 400 + i },
+        classUnits: { carrier: { units: 21 + i } },
+      })
+  movie.headingText = () => {}
+  const section = navalSection(movie, sides)
+  expect(section.seconds).toBe(40)
+  for (const time of [7, 17, 27, 37]) {
+    labels.length = 0
+    section.draw(time)
+    const values = labels.map((l) => l.text)
+    for (const [i, side] of sides.entries()) {
+      expect(values).toContain(movie.names[side])
+      expect(values).toContain(String(21 + i))
+    }
+    expect(labels.filter(({ x, y }) => x < 0 || x > 1920 || y < 0 || y > 1080)).toEqual([])
+  }
+})

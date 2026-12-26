@@ -2,6 +2,7 @@ import { camps } from '../src/camps'
 import { fmt } from '../src/data'
 import { msg } from '../src/i18n'
 import { signs } from '../src/symbols'
+import { bandHeight, bandLabel } from './bandLabels'
 import type { EconomyData, IndustryKind, IndustryYear } from './economyData'
 import { outputYears, type Side } from './finaleData'
 import { enter, ink, mix, muted, tr, type PageArt, type Section } from './pageArt'
@@ -76,10 +77,18 @@ function stack(
       }
       continue
     }
-    const image = a.flag(tag, side),
-      flag = Math.min(37, h * 1.13, width * 0.42),
-      size = Math.min(24, width * 0.3, h * 0.79)
+    const image = a.flag(tag, side)
     const front = contrast(bar)
+    if (h - gap >= bandHeight) {
+      const { iconY, textY, size } = bandLabel(center, h - gap)
+      const flag = Math.min(37, size)
+      if (image) a.flagMark(image, x - flag / 2, iconY, flag)
+      else a.label(tag, x, iconY, 17, 750, 'center', front, width - 6)
+      a.label(quantity(value), x, textY, 22, 730, 'center', front, width - 6)
+      continue
+    }
+    const flag = Math.min(31, h * 1.1, width * 0.39),
+      size = Math.min(22, width * 0.3, h * 0.79)
     const left = x - width / 2 + 5
     if (image) a.flagMark(image, left, center, flag)
     else a.label(tag, left, center, size * 0.8, 750, 'left', front, flag)
@@ -97,11 +106,11 @@ function stack(
     )) {
       const r = labels[index],
         image = a.flag(r.tag, side)
-      a.line(edge, r.y, edge + sign * 16, cy, color + '91', 1.3)
-      const start = edge + sign * 31
+      a.line(edge, r.y, edge + sign * 9, cy, color + '91', 1.3)
+      const start = edge + sign * 23
       if (image) a.flagMark(image, start - 12, cy, 24)
       else a.label(r.tag, start, cy, 15, 650, 'center', color, 24)
-      a.label(quantity(r.value), edge + sign * 49, cy, 19, 650, sign > 0 ? 'left' : 'right', ink, 31)
+      a.label(quantity(r.value), edge + sign * 40, cy, 19, 650, sign > 0 ? 'left' : 'right', ink, 27)
     }
   }
   a.label(
@@ -138,7 +147,9 @@ function industryReport(a: PageArt, data: EconomyData, sides: readonly Side[]) {
   })
   // Keep the same vertical scale and label capacity across continuations.
   const count = Math.min(4, sides.length)
-  const paperWidth = Math.max(W, years.length * 175 * Math.max(2, count) + 160, 875 + count * 510)
+  const strip = 78,
+    column = 70
+  const paperWidth = Math.max(W, years.length * (column + strip) * count + 160, 875 + count * 510)
   const paperHeight = 2050 + rows.reduce((sum, r) => sum + (r.height - 422), 0)
   const draw = (t: number, print = false, first = 0, heading = industryTitle) => {
     const page = sides.slice(first, first + count)
@@ -173,9 +184,9 @@ function industryReport(a: PageArt, data: EconomyData, sides: readonly Side[]) {
       // Reserve one strip for flag callouts per camp. Point them away from
       // the middle, keeping the original 12 px gap between the central bars.
       const slot = (width - 2 * margin) / years.length
-      const strip = 89
-      const barWidth = print ? Math.min(88, slot / page.length - strip) : Math.min(118, slot * 0.38)
-      const pitch = barWidth + (print ? strip : Math.min(12, slot * 0.07))
+      const gap = print ? strip : Math.min(10, (slot * 0.1) / page.length)
+      const barWidth = print ? column : Math.min(92, (slot * 0.9) / page.length - gap)
+      const pitch = barWidth + gap
       const scale = height / row.high
       const c = a.c
       c.save()
@@ -246,8 +257,8 @@ function industryReport(a: PageArt, data: EconomyData, sides: readonly Side[]) {
   }
 }
 
-export function industrySection(a: PageArt, data: EconomyData): Section {
-  const { draw, sheets } = industryReport(a, data, camps)
+export function industrySection(a: PageArt, data: EconomyData, sides: readonly Side[] = camps): Section {
+  const { draw, sheets } = industryReport(a, data, sides)
   return { seconds: 13, draw, sheets: (title) => sheets(title, industryTitle) }
 }
 

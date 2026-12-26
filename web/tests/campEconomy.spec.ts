@@ -208,3 +208,20 @@ test('paired reports keep their original film duration, layout and two additiona
   expect(resources[0].height).toBe(2 * H)
   expect(render(resources[0])).toContain('Где не хватало ресурсов')
 })
+
+test('three alliances share the film frame for construction, fuel, coverage, shortages and resources', () => {
+  const { art, labels } = fixture()
+  const selected = sides.slice(0, 3)
+  for (const key of ['construction', 'fuel', 'resources'] as const) {
+    const film = economySection(art, key, selected)
+    expect(film.seconds).toBe(key === 'resources' ? 40 : 13)
+    for (let time = 9; time < film.seconds; time += 9) {
+      labels.length = 0
+      film.draw(time)
+      const values = labels.map((row) => row.text)
+      for (const side of selected) expect(values).toContain(art.names[side])
+      expect(values).not.toContain(art.names[sides[3]])
+      expect(labels.filter(({ x, y }) => x < 0 || x > W || y < 0 || y > H)).toEqual([])
+    }
+  }
+})

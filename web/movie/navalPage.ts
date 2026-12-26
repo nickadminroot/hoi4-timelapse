@@ -169,7 +169,8 @@ function constructionShares(m: NavalMetric) {
   return [1 - convoys, convoys].map((n) => fmt(n * 100, 1) + '%')
 }
 
-export function navalSection(a: PageArt): Section {
+export function navalSection(a: PageArt, sides: readonly Side[] = camps): Section {
+  if (sides.some((side) => !camps.some((code) => code === side))) return allianceFleets(a, sides)
   const data = a.stats.naval
   if (!data) throw Error('Missing naval report')
   const draw = (k: (typeof measure)[number], t: number) => {
@@ -270,7 +271,11 @@ const ledgers = [...measure, 'convoyOwned', 'convoyLost'] as const
 type NavalRow = {
   label: string
   glyph?: string
-  cell: (fleet: Fleet) => { cost?: number | null; count?: NavalCount; share?: string }
+  cell: (fleet: Fleet) => {
+    cost?: number | null
+    count?: NavalCount
+    share?: string
+  }
 }
 const perPage = 4,
   rowHeight = 60,
@@ -291,7 +296,10 @@ function summaryRows(fleets: Fleet[]): NavalRow[] {
   for (const k of work) rows.push({ label: extra[k], cell: (f) => ({ share: workShare(f, k) }) })
   if (!work.length && fleets.some((f) => constructionShares(f.output).length))
     for (const [i, label] of splitLabels.entries())
-      rows.push({ label, cell: (f) => ({ share: constructionShares(f.output)[i] ?? '—' }) })
+      rows.push({
+        label,
+        cell: (f) => ({ share: constructionShares(f.output)[i] ?? '—' }),
+      })
   return rows
 }
 
@@ -342,7 +350,7 @@ function navalNotes(fleets: Fleet[]) {
   return notes
 }
 
-export function campNavalSheets(a: PageArt, sides: Side[], title: string): Sheet[] {
+function navalTables(a: PageArt, sides: readonly Side[]) {
   const data = a.stats.naval
   if (!data) throw Error('Missing naval report')
   const fleets = sides.map((s) => data[s]).filter(Boolean)
@@ -359,6 +367,78 @@ export function campNavalSheets(a: PageArt, sides: Side[], title: string): Sheet
     const { cost, count } = row.cell(data[s])
     return (cost ?? 0) > 0 || (count?.units ?? 0) > 0
   }
+  return { data, tables, present }
+}
+
+// Keep the same ledgers, pricing, ranks and scales as the quick export.
+// A video frame holds one ledger, with one column per alliance.
+function allianceFleets(a: PageArt, sides: readonly Side[]): Section {
+  const { data, tables, present } = navalTables(a, sides)
+  const pages: ((typeof tables)[number] & { group: readonly Side[]; index: number })[] = []
+  for (let offset = 0; offset < sides.length; offset += perPage) {
+    const group = sides.slice(offset, offset + perPage)
+    for (const [index, table] of tables.entries()) {
+      const rows = index ? table.rows.filter((row) => group.some((s) => present(s, row))) : table.rows
+      if (rows.length) pages.push({ ...table, rows, group, index })
+    }
+  }
+  return {
+    seconds: 10 * pages.length,
+    draw(time) {
+      const { rows, name, max, group, index } = pages[Math.floor(time / 10)]
+      const t = time % 10,
+        rise = enter(t, 0, 0.55) * enter(10 - t, 0, 0.45)
+      const step = Math.min(104, 694 / rows.length)
+      const pitch = (rightEdge - leftEdge - nameWidth) / group.length
+      a.layer(rise, 0, 14 * (1 - rise), () => {
+        a.headingText(index ? name : tr('Флот и конвои', 'Fleets and convoys'), leftEdge, 105, 1150)
+        a.label(
+          tr('Полосы показывают стоимость в морском IC', 'Bars show naval IC'),
+          rightEdge,
+          108,
+          25,
+          600,
+          'right',
+          muted,
+          545,
+        )
+        a.small(index ? tr('Класс', 'Class') : name, leftEdge, 219)
+        a.line(leftEdge, 262, rightEdge, 262, muted, 1.7)
+        for (const [j, side] of group.entries()) {
+          const x = leftEdge + nameWidth + j * pitch + 35
+          a.bar(x, 204, 10, 30, a.accent[side])
+          a.label(a.names[side], x + 30, 219, 34, 790, 'left', a.accent[side], pitch - 65)
+        }
+        for (const [i, row] of rows.entries()) {
+          const y = 268 + step * (i + 0.5),
+            elapsed = t - 0.1 * i
+          a.layer(enter(elapsed, 0, 0.5), 0, 0, () => {
+            if (i) a.line(leftEdge, y - step / 2, rightEdge, y - step / 2)
+            if (row.glyph) a.glyph(row.glyph, leftEdge + 38, y, 76, muted)
+            const dx = row.glyph ? 93 : 0
+            a.label(row.label, leftEdge + dx, y, 31, 670, 'left', ink, nameWidth - dx)
+            for (const [j, side] of group.entries()) {
+              const { cost, count, share } = row.cell(data[side])
+              const x = leftEdge + nameWidth + j * pitch + 35,
+                edge = x + pitch - 35
+              const w = edge - x - 116
+              if (cost != null) {
+                a.bar(x, y - 11, w, 22, '#20314110')
+                a.bar(x, y - 11, w * (cost / max) * ease(elapsed / 1.75), 22, a.accent[side])
+              }
+              a.label(share ?? amount(count), edge, y, 33, 720, 'right', share ? a.accent[side] : ink, 112)
+            }
+          })
+        }
+        const notes = navalNotes(group.map((s) => data[s]))
+        a.label(notes.join('  '), 960, 1017, 22, 550, 'center', muted, rightEdge - leftEdge)
+      })
+    },
+  }
+}
+
+export function campNavalSheets(a: PageArt, sides: Side[], title: string): Sheet[] {
+  const { data, tables, present } = navalTables(a, sides)
   const pages = Math.ceil(sides.length / perPage)
   return Array.from({ length: pages }, (_, i) => {
     const page = sides.slice(i * perPage, (i + 1) * perPage),
