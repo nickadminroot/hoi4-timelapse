@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { mkdtemp, readFile, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import sharp from 'sharp'
 import { imageFiles } from '../movie/imageFiles.mjs'
 
 const meta = { campaign: 'test', language: 'ru', quick: true, camps: 'AAA', from: 1, to: 6 }
@@ -100,4 +102,49 @@ test('an older chapter-numbered report migrates in manifest order when only a la
     '003-designs-air.png',
   ])
   expect(await readFile(join(out, 'notes.txt'), 'utf8')).toBe('local notes')
+})
+
+const limit = 20_000_000
+
+test('a PNG at the byte limit is untouched and one byte over is compressed losslessly', async () => {
+  const stage = await mkdtemp(join(out, '.stage-'))
+  const report = await imageFiles(out, { ...meta, quick: false }, null)
+  const sheet = { title: 'Map', key: 'map', width: 120, height: 180 }
+  const exact = report.add(2, 'Fronts', sheet)
+  const over = report.add(2, 'Fronts', sheet)
+  const raw = { width: sheet.width, height: sheet.height, channels: 4 as const }
+  const pixels = randomBytes(raw.width * raw.height * raw.channels)
+  const png = await sharp(pixels, { raw }).png().toBuffer()
+  for (const file of [exact, over]) {
+    // Pad after IEND to exercise the exact boundary with a small bitmap.
+    await writeFile(join(stage, file), png)
+    await truncate(join(stage, file), file === exact ? limit : limit + 1)
+  }
+  await report.publish(stage, 'Replay')
+  expect((await stat(join(out, exact))).size).toBe(limit)
+  expect((await stat(join(out, over))).size).toBeLessThanOrEqual(limit)
+  expect((await sharp(join(out, over)).raw().toBuffer()).equals(pixels)).toBe(true)
+})
+
+test('a retained high-entropy PNG is scaled to the cap and its new size reaches the gallery', async () => {
+  const sheet = { chapter: 2, key: 'map', file: '001-map.png', title: 'Map', width: 2150, height: 3200 }
+  const path = join(out, sheet.file)
+  const { width, height } = sheet
+  const raw = { width, height, channels: 3 as const }
+  await sharp(randomBytes(width * height * raw.channels), { raw })
+    .png()
+    .toFile(path)
+  expect((await stat(path)).size).toBeGreaterThan(limit)
+  await writeFile(join(out, 'images.json'), JSON.stringify({ ...meta, files: [sheet] }))
+  const stage = await mkdtemp(join(out, '.stage-'))
+  const report = await imageFiles(out, meta, [3])
+  await report.publish(stage, 'Replay')
+  expect((await stat(path)).size).toBeLessThanOrEqual(limit)
+  const result = await sharp(path).metadata()
+  expect(result.format).toBe('png')
+  expect(result.width).toBeLessThan(width)
+  expect(Math.abs(result.height - (result.width * height) / width)).toBeLessThan(1)
+  const manifest = JSON.parse(await readFile(join(out, 'images.json'), 'utf8'))
+  expect(manifest.files[0]).toMatchObject({ width: result.width, height: result.height })
+  expect(await readFile(join(out, 'index.html'), 'utf8')).toContain(`${result.width} × ${result.height}`)
 })

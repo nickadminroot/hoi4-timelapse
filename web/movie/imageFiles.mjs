@@ -1,7 +1,34 @@
 import { constants } from 'node:fs'
-import { copyFile, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { gallery } from './gallery.mjs'
+
+const maxPngBytes = 20_000_000
+
+// Chromium favours encoding speed. Try full resolution before reducing the
+// dimensions, and always resample the original to avoid compounding blur.
+async function compressSheet(input, target) {
+  const { default: sharp } = await import('sharp')
+  const original = sharp(input)
+  if ((await original.stats()).isOpaque) original.removeAlpha()
+  let image = original
+  for (;;) {
+    const { data, info } = await image
+      .png({ compressionLevel: 6, adaptiveFiltering: true })
+      .toBuffer({ resolveWithObject: true })
+    const { width, height } = info
+    if (data.length <= maxPngBytes) {
+      await writeFile(target, data)
+      return { width, height }
+    }
+    const scale = 0.99 * Math.sqrt(maxPngBytes / data.length)
+    image = original.clone().resize({
+      width: Math.max(1, Math.floor(width * scale)),
+      height: Math.max(1, Math.floor(height * scale)),
+      fit: 'inside',
+    })
+  }
+}
 
 function name(number, key, digits = 3) {
   if (!/^[a-z0-9-]+$/.test(key)) throw Error('Invalid sheet key ' + key)
@@ -41,11 +68,17 @@ export async function imageFiles(out, metadata, chapters) {
       // same key, and a chapter can grow, shrink or disappear altogether.
       for (const [i, source] of ordered.entries()) {
         const file = files[i].file
-        if (keep.includes(source)) {
+        const retained = keep.includes(source)
+        const input = resolve(retained ? out : stage, source.file)
+        const target = resolve(stage, file)
+        // Check retained pages too when updating a report made before the cap.
+        if ((await stat(input)).size > maxPngBytes) {
+          Object.assign(files[i], await compressSheet(input, target))
+        } else if (retained) {
           if (file === source.file) continue
-          await copyFile(resolve(out, source.file), resolve(stage, file), constants.COPYFILE_FICLONE)
+          await copyFile(input, target, constants.COPYFILE_FICLONE)
         } else if (file !== source.file) {
-          await rename(resolve(stage, source.file), resolve(stage, file))
+          await rename(input, target)
         }
         changes.push(file)
       }
