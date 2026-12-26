@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from replay.movie_economy import prepare
+from replay.movie_stats import YEAR
 
 
 class EconomyTest(unittest.TestCase):
@@ -102,6 +103,82 @@ class EconomyTest(unittest.TestCase):
         self.assertEqual(b["leaders"]["industry"], ["CCC"])
         self.assertEqual(a["leaders"]["industry"], ["BBB", "AAA"])
 
+    def test_industry_years_split_hours_across_years_and_camps(self):
+        # Relative to New Year the saves are at -8, +4, +4, +28 and +100 h.
+        midnight = (5000 + 1940) * YEAR
+        self.db.execute("UPDATE frames SET hours=hours+?", (midnight - 108,))
+        self.plan["spans"]["BBB"] = [[5, 6, "F:A"]]
+        self.plan["spans"]["CCC"] = [[3, 3, "F:B"], [6, 6, "F:B"]]
+        self.write(
+            "series.gz",
+            {
+                "fields": ["capacity_civ", "capacity_mil", "capacity_dock"],
+                "values": {
+                    "AAA": [None, [25, 50, 0], None, [10, 20, 5], [20, 10, 0], None],
+                    "BBB": [None] * 4 + [[25, 0, 10], None],
+                    "CCC": [[999, 999, 999]] * 6,
+                },
+            },
+        )
+        a, b = self.economy()["sides"].values()
+        self.assertEqual(
+            a["industryYears"],
+            [
+                {
+                    "year": 1939,
+                    "hours": 8,
+                    "civ": {"AAA": 25},
+                    "mil": {"AAA": 50},
+                    "dock": {"AAA": 0},
+                },
+                {
+                    "year": 1940,
+                    "hours": 100,
+                    "civ": {"AAA": 1, "BBB": 18},
+                    "mil": {"AAA": 2, "BBB": 0},
+                    "dock": {"AAA": 0, "BBB": 7.2},
+                },
+            ],
+        )
+        # B is empty for the first four hours of 1940. AAA contributes for
+        # 24 then 72 hours, while CCC appears only on zero-duration saves.
+        self.assertEqual(
+            b["industryYears"],
+            [
+                {"year": 1939, "hours": 8, "civ": None, "mil": None, "dock": None},
+                {
+                    "year": 1940,
+                    "hours": 100,
+                    "civ": {"AAA": 16.8},
+                    "mil": {"AAA": 12},
+                    "dock": {"AAA": 1.2},
+                },
+            ],
+        )
+
+    def test_industry_gap_affects_only_one_year_camp_and_category(self):
+        midnight = (5000 + 1940) * YEAR
+        self.db.execute("UPDATE frames SET hours=hours+?", (midnight - 112,))
+        self.write(
+            "series.gz",
+            {
+                "fields": ["capacity_civ", "capacity_mil", "capacity_dock"],
+                "values": {
+                    "AAA": [[8, 4, 0]] * 3 + [[8, None, 0]] + [[8, 4, 0]] * 2,
+                    "BBB": [[3, 2, 1]] * 6,
+                    "CCC": [[5, 6, 0]] * 6,
+                },
+            },
+        )
+        a, b = self.economy()["sides"].values()
+        self.assertEqual(a["industryYears"][0]["mil"], {"AAA": 4, "BBB": 2})
+        self.assertEqual(a["industryYears"][1]["mil"], {"BBB": 2})
+        self.assertEqual(b["industryYears"][0]["mil"], {"CCC": 6})
+        year = b["industryYears"][1]
+        self.assertIsNone(year["mil"])
+        self.assertEqual(year["civ"], {"AAA": 8, "CCC": 5})
+        self.assertEqual(year["dock"], {"AAA": 0, "CCC": 0})
+
     def test_fuel_is_a_rolling_observation_at_interval_end(self):
         self.db.executemany(
             """UPDATE nations SET fuel_gain_24h=?,fuel_consumed_24h=?,fuel=?
@@ -178,6 +255,78 @@ class EconomyTest(unittest.TestCase):
         self.assertEqual(b["resources"]["steel"]["totals"]["missing"], 27)
         self.assertEqual(b["totals"]["shortMil"], 30)
         self.assertEqual(b["leaders"]["shortages"], ["AAA"])
+
+    def test_additional_orders_are_distinct_from_standard_lines_and_energy(self):
+        self.db.executescript("""
+            INSERT INTO production(frame,tag,kind,line,active) VALUES (2,'AAA','M',1,4);
+            INSERT INTO line_resources VALUES (2,'AAA','M',1,'steel',2,6);
+            INSERT INTO extra_line_resources VALUES
+                (2,'AAA','M',1,5,'steel',4,5), (2,'AAA','M',1,5,'ore',0,4),
+                (2,'AAA','N',1,9,'steel',12,3), (2,'BBB','M',1,7,'steel',25,1);
+            INSERT INTO national_resources(frame,tag,resource,production,energy_amount,energy_need)
+                VALUES (2,'AAA','steel',35,2.4,0.1);
+        """)
+        x = self.economy()["sides"]["F:A"]
+        steel = x["resources"]["steel"]
+        self.assertEqual(steel["peak"], {"index": 0, "tag": "AAA", "amount": 14.1})
+        self.assertEqual(steel["missing"][0], 15.1)
+        self.assertEqual(steel["demand"][0], 60.5)
+        self.assertEqual(x["shortMil"][0], 16)
+        self.assertEqual(x["shortDock"][0], 9)
+        self.db.execute("DROP TABLE extra_line_resources")
+        from unittest.mock import patch
+
+        with patch(
+            "replay.extra_resources.recover",
+            return_value=[(2, "AAA", "N", 1, 9, "steel", 24, 0)],
+        ) as old:
+            restored = self.economy()["sides"]["F:A"]
+            old.assert_called_once_with(self.db, self.root, {(2, "AAA")})
+        self.assertEqual(restored["resources"]["steel"]["missing"][0], 6.1)
+        self.assertEqual(restored["shortMil"][0], 4)
+
+    def test_total_resources_follow_ownership_and_actual_traded_amounts(self):
+        self.db.executescript("""
+            INSERT INTO national_resources(frame,tag,resource,produced,imported,exported,
+              to_export,subject_transfer,available,balance) VALUES
+              (2,'AAA','rubber',80,0,10,40,-4,36,-19),
+              (2,'BBB','rubber',20,10,0,5,4,29,26),
+              (2,'CCC','rubber',0,0,8,8,0,-8,-14),
+              (3,'AAA','rubber',6,0,0,3,0,3,3),
+              (4,'AAA','rubber',35,2.5,0,4,0,33.5,15.5),
+              (4,'ZZZ','rubber',1000,0,0,0,0,1000,1000),
+              (5,'AAA','ore',0,1,0,0,0,1,1),
+              (6,'CCC','rubber',11,0,0,1,0,10,2),
+              (6,'BBB','oil',130,0,0,60,0,70,70);
+            INSERT INTO production(frame,tag,kind,line,active) VALUES(2,'AAA','M',7,3);
+            INSERT INTO line_resources VALUES(2,'AAA','M',7,'rubber',2,19);
+            DELETE FROM nations WHERE tag='BBB' AND frame=5;
+        """)
+        data = self.economy()
+        self.assertEqual(set(data["flows"]), {"rubber", "oil", "ore"})
+        a, b = (s["flows"] for s in data["sides"].values())
+        self.assertEqual(a["rubber"]["produced"], [100, 6, 0, None, 0])
+        self.assertEqual(a["rubber"]["available"], [65, 3, 0, None, 0])
+        self.assertEqual(b["rubber"]["produced"], [0, 0, 35, 0, 11])
+        self.assertEqual(b["rubber"]["available"], [-8, 0, 33.5, 0, 10])
+        self.assertEqual(b["ore"]["available"], [0, 0, 0, 1, 0])
+        self.assertEqual(a["oil"]["available"][-1], 70)
+        self.assertEqual(data["sides"]["F:A"]["resources"]["rubber"]["missing"][0], 19)
+
+    def test_national_balance_separate_from_line_demand_and_other_countries_surplus(
+        self,
+    ):
+        self.db.executescript("""
+            INSERT INTO national_resources(frame,tag,resource,produced,balance) VALUES
+            (2,'AAA','oil',0,-7),(2,'BBB','oil',140,100),(4,'BBB','oil',2,-4);
+            DELETE FROM nations WHERE tag='BBB' AND frame=5;
+        """)
+        data = self.economy()
+        self.assertNotIn("oil", data["resources"])
+        a = data["sides"]["F:A"]["balances"]["oil"]
+        self.assertEqual(a["missing"], [7, 0, 4, None, 0])
+        self.assertEqual(a["peak"], {"index": 0, "tag": "AAA", "amount": 7})
+        self.assertIsNone(data["sides"]["F:B"]["balances"]["oil"]["peak"])
 
     def test_partial_sources_do_not_turn_unknown_into_zero(self):
         self.write(
@@ -258,6 +407,8 @@ class EconomyTest(unittest.TestCase):
         a = self.economy()["sides"]["F:A"]
         # Offsite + incoming trade + licences for two countries, before spending.
         self.assertEqual([a[k][0] for k in ("civ", "mil", "dock")], [16, 6, 2])
+        # AAA spends just the first 12 of the 108 recorded hours in A.
+        self.assertEqual(a["industryYears"][0]["civ"], {"AAA": 0.88889, "BBB": 8})
 
     def test_reject_rewinds_and_hours_without_duration(self):
         for bounds in [(6, 7), (2, 8), (3, 4), (0, 2), (4, 4)]:

@@ -25,7 +25,6 @@ export type FrontDamage = Record<number, Record<number, Record<string, [number, 
 // Quantity labels follow the same snapshots, cuts and sides as the IC traces.
 export const weeklyCounts = [weekPeople, 'week_ground_units', 'week_aircraft']
 export const lossCounts = ['front_losses', 'loss_ground_units', 'loss_aircraft']
-export const forceLabel = (key: string) => (key === 'issued_ic' ? 'issued_units' : key)
 // The order of the four pairs in Stock.
 const equipment = ['field_artillery', 'tanks', 'planes']
 export const chartKey = (key: string) => (equipment.includes(key) ? key + '_ic' : key)
@@ -201,7 +200,9 @@ function history(
       values[key] = sides.map((side, j) => carry(reading(side, bases[j], key), carried?.values[key][j]))
     values.issued_units = sides.map((s) => current(s, 'issued_units'))
     for (const [index, key] of stockKeys.entries())
-      values[chartKey(key)] = codes.map((code, j) => price(issued.get(code), index, sides[j][key]))
+      values[chartKey(key)] = codes.map((code, j) =>
+        price(issued.get(code), index, sides[j][index ? key : 'issued_units']),
+      )
     for (const key of ['soldiers', ...equipment, ...damage, ...weeklyRows, ...weeklyCounts.slice(1)])
       values[key] = sides.map((side) =>
         hour - excluded < 7 * 24 && !forces.includes(key) ? { value: null, sign: '' } : current(side, key),

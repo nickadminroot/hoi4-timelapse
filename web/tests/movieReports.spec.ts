@@ -1,3 +1,5 @@
+import { industryBars, industryHeight } from '../movie/industryPage'
+import { deficitRows } from '../movie/resourcePage'
 import { expect, test } from '@playwright/test'
 import type { Replay } from '../src/data'
 import { facts, layout, selectedSeries, statGroups } from '../movie/designPage'
@@ -173,4 +175,52 @@ test('designer shows completed units right after IC, before peak employment and 
   expect(facts({ ...tank, kind: 'air' }, { ...stage, produced: null })[1][1]).toBe('—')
   expect(facts({ ...tank, kind: 'ship' }, { ...stage, hulls: 0 })[1]).toEqual(['Построено · шт.', '0'])
   expect(facts({ ...tank, kind: 'division' }, stage)).toEqual([['Дивизии в боях', '8']])
+})
+
+test('industry bars retain small countries with a stable order and distinguish zero and missing years', () => {
+  const year = (year: number, hours: number, civ: Record<string, number> | null) => ({
+    year,
+    hours,
+    civ,
+    mil: null,
+    dock: null,
+  })
+  const bars = industryBars(
+    [
+      year(1940, 8760, { A: 26, B: 10, C: 0.3 }),
+      year(1941, 3, { B: 32, A: 11 }),
+      year(1942, 200, null),
+      year(1943, 300, { A: 0 }),
+    ],
+    'civ',
+  )
+  expect(bars[0]?.parts.map((v) => v.tag)).toEqual(['A', 'B', 'C'])
+  expect(bars[0]?.total).toBeCloseTo(36.3)
+  expect(bars[1]?.parts.map((v) => v.tag)).toEqual(['A', 'B'])
+  expect(bars[2]).toBeNull()
+  expect(bars[3]).toEqual({ parts: [], total: 0 })
+})
+
+test('each raw material has a scale shared by both camps, including gaps and no shortfall', () => {
+  const side = (n: number) => ({
+    resources: { a: { missing: [null, 0, n] }, b: { missing: [0, 0, 0] } },
+    balances: { oil: { missing: [0, 4, null] } },
+  })
+  const report = {
+    sides: { 'F:A': side(2), 'F:B': side(3) },
+    resources: { a: {}, b: {} },
+    balances: { oil: {} },
+  } as unknown as EconomyData
+  expect(deficitRows(report).map(({ key, max, balance }) => [key, max, balance])).toEqual([
+    ['a', 3, false],
+    ['b', 0, false],
+    ['oil', 4, true],
+  ])
+})
+
+test('give every small country a flag and number outside a crowded annual column', () => {
+  const parts = Array.from({ length: 39 }, (_, i) => ({ tag: String(i), i, value: 1 }))
+  const h = industryHeight([{ parts, total: 39 }, null], 1000)
+  expect(h - 25).toBeGreaterThanOrEqual((parts.length - 1) * 23)
+  expect(industryHeight([{ parts: parts.slice(0, 10), total: 10 }], 1000)).toBe(422)
 })

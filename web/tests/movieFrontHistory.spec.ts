@@ -441,7 +441,7 @@ function marks(draw: (c: CanvasRenderingContext2D) => void) {
   }
 }
 
-test('film and PNG plot IC and label deployed and lost equipment in units even with opposite ranks', () => {
+test('film and PNG show aggregate deployed equipment in IC and individual types and losses in units', () => {
   const army = (tanks: number, ic: number) =>
     side(0, {
       tanks,
@@ -486,7 +486,8 @@ test('film and PNG plot IC and label deployed and lost equipment in units even w
   // At the last save 2 tanks cost 3 times as much as 8. The time average is 2:1.
   expect(film.text(369)).toEqual(['×3', '2', '8'])
   expect(film.widths(355)).toEqual([-207, -207, 207, 69])
-  expect(png.text(252)).toEqual(['13', '22'])
+  expect(film.text(283)).toEqual(['800', '800'])
+  expect(png.text(252)).toEqual(['800', '800'])
   expect(png.text(400)).toEqual(['2', '8'])
   expect(png.widths(417)).toEqual([138, -69, 2])
   expect(png.lines).toContainEqual([408, 408, 376])

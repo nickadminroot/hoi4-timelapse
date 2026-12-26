@@ -1004,6 +1004,7 @@ export class Finale extends PageArt {
       })
       return [panels(this, 'honours', title, pages, pages.length >= 4 ? 2 : 1)]
     }
+    if (this.section?.sheets) return this.section.sheets(title)
     if (this.section?.panels && compare) return [panels(this, compare, title, this.section.panels)]
     const sheets = this.annualCharts.map((chart) => this.annualSheet(chart))
     if (this.frontRows.length || compare === 'fronts')

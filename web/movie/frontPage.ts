@@ -6,7 +6,6 @@ import { signs, type Sign } from '../src/symbols'
 import { face, sans } from './sidebar'
 import {
   chartKey,
-  forceLabel,
   lossCounts,
   weeklyCounts,
   damage,
@@ -40,7 +39,7 @@ const text = msg.finale
 const ground = tr('Техника · шт.', 'Equipment · units')
 export const rows: Record<string, [Sign, string]> = {
   soldiers: ['soldier', msg.manpower],
-  issued_ic: ['crate', ground],
+  issued_ic: ['crate', tr('Техника · IC', 'Equipment · IC')],
   field_artillery: ['gun', msg.companiesGuns],
   tanks: ['tank', msg.tanks],
   planes: ['plane', msg.aircraft],
@@ -52,8 +51,8 @@ export const rows: Record<string, [Sign, string]> = {
 }
 export const byCost = tr('по IC', 'by IC')
 export const equipmentNote = tr(
-  'Техника и самолёты в штуках. Графики, полосы и соотношения по стоимости в IC.',
-  'Equipment and aircraft are counted in units. Curves, bars and ratios use replacement cost in IC.',
+  'Техника в IC. Орудия, танки, самолёты и потери техники в штуках. Сравнение по IC.',
+  'Equipment in IC. Guns, tanks, aircraft and equipment losses in units. Comparisons by IC.',
 )
 export function amount({ value, sign }: Reading, digits = 0) {
   if (value == null) return '—'
@@ -314,7 +313,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
           span - 8,
         )
       label(
-        amount(values[forceLabel(key)][j], small ? 1 : 0),
+        amount(values[key][j], small ? 1 : 0),
         j ? end : x,
         y + 1,
         small ? 28 : 32,

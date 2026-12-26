@@ -3,7 +3,7 @@ import { signs } from '../src/symbols'
 import { amount, byCost, equipmentNote, lossTotal, rows, type FrontFrame } from './frontPage'
 import type { Position } from './staticFrontData'
 import { hair, ink, muted, paper } from './staticFrontArt'
-import { chartKey, damage, forceLabel, forces } from './frontHistory'
+import { chartKey, damage, forces } from './frontHistory'
 import { lossKeys, overview, type Profile } from './staticFrontMetrics'
 import { tr } from './pageArt'
 import { face, sans } from './sidebar'
@@ -162,7 +162,7 @@ export function drawSummary(
       bar(center + span / 2, y + 17, span * (frac - 1), 6, sides[1].color)
       if (frac && frac < 1) bar(center + span * (frac - 0.5) - 1, y + 17, 2, 6, paper)
     }
-    const labels = daily[lossKeys.indexOf(key)] ?? series[forceLabel(key)].map((v) => v.mean)
+    const labels = daily[lossKeys.indexOf(key)] ?? series[key].map((v) => v.mean)
     for (const [j, mean] of labels.entries()) {
       const color = sides[j].color,
         align = j ? 'right' : 'left',

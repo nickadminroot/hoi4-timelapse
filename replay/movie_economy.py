@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from . import industry
 from .camps import CAMPS, side_at
+from .movie_stats import split_years
 
 _CAPACITY = ("civ", "mil", "dock")
 _FUEL = ("fuel", "maxFuel", "gain", "use")
@@ -182,22 +183,19 @@ class _Inputs(NamedTuple):
     has_lines: bool
 
 
-def _inputs(db, bounds, owners):
+def _inputs(db, bounds, owners, root=None):
     """Combine direct raw materials with fuel-independent energy inputs once."""
     direct, energy = set(), set()
     # Supplied, missing, affected factories, affected dockyards.
     inputs = defaultdict(lambda: defaultdict(lambda: [0, 0, 0, 0]))
     short = defaultdict(lambda: [0, 0])
     lines = {"amount", "need"} <= _columns(db, "line_resources")
-    if lines:
-        affected = set()
-        for tag, frame, key, kind, line, supplied, missing, active in db.execute(
-            """SELECT r.tag,r.frame,r.resource,r.kind,r.line,r.amount,r.need,p.active
-               FROM line_resources r LEFT JOIN production p USING(frame,tag,kind,line)
-               WHERE r.frame BETWEEN ? AND ? AND r.kind IN ('M','N')
-               AND (r.amount>0 OR r.need>0 OR r.amount IS NULL OR r.need IS NULL)""",
-            bounds,
-        ):
+    affected = set()
+
+    def consume(rows, extra=False):
+        for frame, tag, kind, line, active, key, supplied, missing in rows:
+            if supplied == missing == 0:
+                continue
             if tag not in owners or not owners[tag][frame - bounds[0]]:
                 continue
             point = tag, frame
@@ -208,7 +206,7 @@ def _inputs(db, bounds, owners):
             if missing == 0:
                 continue
             slot = 0 if kind == "M" else 1
-            uid = point, kind, line
+            uid = point, kind, extra, line
             if missing is None:
                 active = None
             # A slot can be short of multiple inputs. Count it once for the
@@ -219,6 +217,27 @@ def _inputs(db, bounds, owners):
             if uid not in affected:
                 short[point][slot] = _sum((short[point][slot], active))
                 affected.add(uid)
+
+    if lines:
+        consume(
+            db.execute(
+                """SELECT r.frame,r.tag,r.kind,r.line,p.active,r.resource,r.amount,r.need
+               FROM line_resources r LEFT JOIN production p USING(frame,tag,kind,line)
+               WHERE r.frame BETWEEN ? AND ? AND r.kind IN ('M','N')""",
+                bounds,
+            )
+        )
+    recorded = bool(_columns(db, "extra_line_resources"))
+    if recorded:
+        consume(
+            db.execute(
+                """SELECT frame,tag,kind,line,active,resource,amount,need
+               FROM extra_line_resources WHERE frame BETWEEN ? AND ?""",
+                bounds,
+            ),
+            extra=True,
+        )
+    gaps = []
     if {"energy_amount", "energy_need", "production"} <= _columns(
         db, "national_resources"
     ):
@@ -244,10 +263,20 @@ def _inputs(db, bounds, owners):
             if demand and (
                 line_demand is None or round(line_demand, 5) + rounded < demand
             ):
-                # A recorded demand without complete line allocations is a gap.
-                direct.add(key)
-                inputs[point][key] = [None] * 4
-                short[point] = [None] * 2
+                gaps.append((point, key, demand - rounded, energy_demand or 0))
+    if gaps and lines and not recorded and root:
+        # Only reopen saves where a queue is missing from the old import.
+        from .extra_resources import recover
+
+        wanted = {(frame, tag) for (tag, frame), *_ in gaps}
+        consume(recover(db, root, wanted), extra=True)
+    for point, key, demand, power in gaps:
+        seen = _sum(inputs[point][key][:2])
+        if seen is None or round(seen - power, 5) < demand:
+            # Unverified lines are a gap, not a recorded shortage or a zero.
+            direct.add(key)
+            inputs[point][key] = [None] * 4
+            short[point] = [None] * 2
     return _Inputs(inputs, short, direct, energy, lines)
 
 
@@ -355,6 +384,97 @@ def _aggregate(countries, members, fields, integrals):
     }
 
 
+def _industry_years(countries, members, years):
+    def average(key, intervals, duration):
+        totals = defaultdict(int)
+        for i, dt in intervals:
+            for tag in members[i]:
+                value = countries[tag][key][i]
+                if value is None:
+                    return None
+                totals[tag] += value * dt
+        # Empty stretches dilute every contribution. An entirely inactive
+        # camp has no observation, unlike an active one with zero capacity.
+        return {tag: _number(v / duration) for tag, v in totals.items()} or None
+
+    rows = []
+    for year, intervals in years.items():
+        duration = sum(dt for _, dt in intervals)
+        row = {"year": year, "hours": duration}
+        for key in _CAPACITY:
+            row[key] = average(key, intervals, duration)
+        rows.append(row)
+    return rows
+
+
+def _peak(curve, readings):
+    # Attribute only the largest contribution to the actual camp peak, even
+    # for countries outside the seven leaders in affected factory-days.
+    i = max(range(len(curve)), key=lambda i: curve[i] or 0)
+    if not curve[i]:
+        return None
+    values = readings(i)
+    tag = max(sorted(values), key=values.get)
+    return {"index": i, "tag": tag, "amount": _number(values[tag])}
+
+
+def _materials(db, bounds, owners, keys):
+    """Read the two saved flows and the separate balances for non-line inputs."""
+    columns = _columns(db, "national_resources")
+    if not {"balance", "produced", "imported"} <= columns:
+        return {}, {}
+    # available is to_use[0], already net of the trade law and transfers.
+    # The game can commit more to export than it produces. Keep the sign.
+    available = "available" if "available" in columns else "NULL"
+    balances = defaultdict(dict)
+    flows = defaultdict(dict)
+    for frame, tag, key, produced, usable, balance, imported in db.execute(
+        f"""SELECT frame,tag,resource,produced,{available},balance,imported
+            FROM national_resources WHERE frame BETWEEN ? AND ?""",
+        bounds,
+    ):
+        i = frame - bounds[0]
+        if tag not in owners or not owners[tag][i]:
+            continue
+        if "available" in columns:
+            flows[key][tag, i] = produced, usable
+        # Oil normally goes into fuel conversion, not production-line demand.
+        if key not in keys and (produced or imported or balance):
+            balances[key][tag, i] = max(0, -balance) if balance is not None else None
+    return dict(sorted(flows.items())), dict(sorted(balances.items()))
+
+
+def _flow_curve(rows, members, snapshots, first):
+    # A material with zero flows is omitted from the save. An absent national
+    # snapshot, however, cannot be silently included as a zero contribution.
+    produced, available = [], []
+    for i, tags in enumerate(members):
+        values = [
+            rows.get(
+                (tag, i), (0, 0) if (tag, first + i) in snapshots else (None, None)
+            )
+            for tag in tags
+        ]
+        for j, curve in enumerate((produced, available)):
+            curve.append(_number(_sum(row[j] for row in values)) if tags else None)
+    return {"produced": produced, "available": available}
+
+
+def _balance_curve(rows, members, snapshots, first):
+    def values(i):
+        # national_resources omits empty materials within a national snapshot.
+        return {
+            tag: rows.get((tag, i), 0 if (tag, first + i) in snapshots else None)
+            for tag in members[i]
+        }
+
+    curve = [
+        _number(_sum(values(i).values())) if tags else None
+        for i, tags in enumerate(members)
+    ]
+    return {"missing": curve, "peak": _peak(curve, values)}
+
+
 def _camp(countries, members, keys, players):
     out = _aggregate(
         countries,
@@ -378,6 +498,14 @@ def _camp(countries, members, keys, players):
         )
         for key in keys
     }
+    for key, row in out["resources"].items():
+        row["peak"] = _peak(
+            row["missing"],
+            lambda i, key=key: {
+                tag: countries[tag]["resources"][key]["missing"][i]
+                for tag in members[i]
+            },
+        )
     chosen = set(players)
     out["leaders"] = {}
     for category, names in _LEADERS.items():
@@ -424,9 +552,14 @@ def prepare(db, data, first, last, root, plan, film):
         _capacity(db, root, first, last, actors),
         _construction(db, bounds, actors),
         _fuel(db, bounds, actors),
-        _inputs(db, bounds, owners),
+        _inputs(db, bounds, owners, root),
     )
     keys = sorted(sources.inputs.direct | sources.inputs.energy)
+    flows, balances = _materials(db, bounds, owners, keys)
+    years = defaultdict(list)
+    for i, (start, end) in enumerate(pairwise(hours)):
+        for year, span in split_years(start, end):
+            years[year].append((i, round(span * 24)))
     sides = {}
     for camp in CAMPS:
         members = [[] for _ in hours]
@@ -447,9 +580,20 @@ def prepare(db, data, first, last, root, plan, film):
                 keys,
             )
         sides[camp] = _camp(countries, members, keys, film.get("playerCountries", ()))
+        sides[camp]["flows"] = {
+            key: _flow_curve(rows, members, sources.fuel, first)
+            for key, rows in flows.items()
+        }
+        sides[camp]["balances"] = {
+            key: _balance_curve(rows, members, sources.fuel, first)
+            for key, rows in balances.items()
+        }
+        sides[camp]["industryYears"] = _industry_years(countries, members, years)
     data["economy"] = {
         "first": first,
         "hours": hours,
         "resources": _labels(root, keys, sources.inputs.energy),
+        "balances": _labels(root, balances, set()),
+        "flows": _labels(root, flows, sources.inputs.energy),
         "sides": sides,
     }

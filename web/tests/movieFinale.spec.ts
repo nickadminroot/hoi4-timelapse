@@ -86,6 +86,26 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         corner.fillRect(map.width - 20, map.height - 20, 20, 20)
         return map
       }
+      const supply = {
+        industryYears: [
+          { year: 1940, hours: 8760, civ: { AA: 63, BB: 33 }, mil: { AA: 113, BB: 42 }, dock: { BB: 8 } },
+        ],
+        resources: {
+          rubber: {
+            missing: [555, 0],
+            supplied: [0, 50],
+            demand: [555, 50],
+            totals: { demand: 555, supplied: 0 },
+            peak: { index: 0, tag: 'BB', amount: 436 },
+          },
+        },
+        balances: { oil: { missing: [0, 0], peak: null } },
+        flows: { rubber: { produced: [125, 85], available: [-130, 470] } },
+        shortDock: [0, 0],
+        shortMil: [0, 8],
+        leaders: { shortages: [] },
+        countries: {},
+      }
       const movie: Finale = new Finale(
         c,
         {
@@ -103,9 +123,23 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         },
         {
           scene: { from: 1, to: 2, legend: { 'F:A': 'West', 'F:B': 'East' } },
-          finale: [{ side: 'F:A' }, { compare: 'production' }, { compare: 'frontHistory' }],
+          finale: [
+            { side: 'F:A' },
+            { compare: 'production' },
+            { compare: 'frontHistory' },
+            { compare: 'industry', title: 'Capacity' },
+            { compare: 'resources', title: 'Inputs' },
+          ],
         },
         {
+          economy: {
+            first: 1,
+            hours: [6940 * 8760, 6941 * 8760],
+            resources: { rubber: { ru: 'Резина', en: 'Rubber' } },
+            balances: { oil: { ru: 'Нефть', en: 'Oil' } },
+            flows: { rubber: { ru: 'Резина', en: 'Rubber' } },
+            sides: { 'F:A': supply, 'F:B': supply },
+          },
           frontCounts: { 3: { 2: { 'F:A': [120, 17, 11], 'F:B': [75, 72, 13] } } },
           frontStock: { 3: { 2: { 'F:A': [99, 0, 13, 0, 40, 0, 0, 0], 'F:B': [11, 0, 2, 0, 8, 0, 0, 0] } } },
           years: [1940],
@@ -168,8 +202,30 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       // The left army loses three times as many people. Its 75% share of the troops
       // and 25% of the inverse loss bar should put the centres on opposite sides.
       const splits = [249, 605].map((y) => Array.from(c.getImageData(1329, y, 1, 1).data))
+      const industry = frame(3, 0.8).map((s) => s.label)
+      const sheets = () =>
+        movie.sheets(() => {
+          throw Error('unexpected front')
+        })
+      const [bars] = sheets()
+      bars.draw()
+      const annual = strings.splice(0).map((s) => s.label)
+      const supplies = frame(4, 21 / 31).map((s) => s.label)
+      const volume = frame(4, 30 / 31).map((s) => s.label)
+      const resources = sheets()
+      resources[1].draw()
+      const graph = strings.splice(0).map((s) => s.label)
+      resources[2].draw()
+      const quantity = strings.splice(0).map((s) => s.label)
       movie.chapter(1)
       return {
+        volume,
+        quantity,
+        industry,
+        annual,
+        supplies,
+        graph,
+        keys: [bars.key, ...resources.map((s) => s.key)],
         lastCorner,
         frontCorner,
         pages,
@@ -206,8 +262,9 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         '×6',
         '×2',
         '×9',
-        '120',
-        '75',
+        '99',
+        '11',
+        lang === 'ru' ? 'Техника · IC' : 'Equipment · IC',
         messages.manpower,
         lang === 'ru' ? 'Техника · шт.' : 'Equipment · units',
         messages.aircraft,
@@ -215,6 +272,25 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         messages.finale.ongoing,
       ]),
     )
+    const issued = frames.history.filter((s) => s.y === 283 && /^\d/.test(s.label))
+    expect(issued.map(({ label }) => label)).toEqual(['99', '11'])
+    expect(frames.keys).toEqual(['industry', 'resources', 'resource-deficits', 'resource-amounts'])
+    for (const list of [frames.industry, frames.annual]) {
+      expect(list).toEqual(expect.arrayContaining(['1940', '96', '155', '8']))
+      expect(list.join(' ')).not.toMatch(/К КОНЦУ ПАРТИИ|AT THE END/)
+    }
+    for (const list of [frames.supplies, frames.graph]) {
+      expect(list).toEqual(
+        expect.arrayContaining([lang === 'ru' ? 'Резина' : 'Rubber', '555', '436', 'Bora']),
+      )
+      expect(list.some((s) => s.startsWith(lang === 'ru' ? 'Нефть' : 'Oil'))).toBeTruthy()
+    }
+    for (const list of [frames.volume, frames.quantity]) {
+      expect(list).toEqual(
+        expect.arrayContaining([lang === 'ru' ? 'Резина' : 'Rubber', '470', '125', '-130']),
+      )
+      expect(list.filter((label) => label === '470').length).toBeGreaterThanOrEqual(4)
+    }
     const [troops, losses] = frames.splits
     expect(troops[0]).toBeGreaterThan(troops[2])
     expect(losses[0]).toBeLessThan(losses[2])

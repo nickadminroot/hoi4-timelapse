@@ -1,3 +1,6 @@
+import { industrySection } from './industryPage'
+import { resourceCharts, economyHeading } from './resourcePage'
+import { panels } from './sheets'
 import { camps } from '../src/camps'
 import { abbreviated, addHours, clamp, dateLabel, fmt, lerp, locate, type Dict } from '../src/data'
 import { language, msg } from '../src/i18n'
@@ -9,30 +12,22 @@ import { enter, ink, muted, mix, tr, type PageArt, type Section } from './pageAr
 import type { EconomyMetric } from './scene'
 
 const titles = {
-  industry: tr('Промышленность', 'Industry'),
   construction: tr('Строительный IC', 'Construction IC'),
   fuel: tr('Топливо', 'Fuel'),
   resources: tr('Снабжение производства', 'Industrial supplies'),
 }
 const columns = {
-  industry: [tr('Фабрики', 'Civilian'), tr('Заводы', 'Military'), tr('Верфи', 'Dockyards')],
   construction: [tr('Стройки', 'Construction'), tr('Ремонт', 'Repairs')],
   fuel: [tr('Запас в конце', 'Final stock'), tr('Приход', 'Total gain'), tr('Расход', 'Total use')],
 }
 const end = (a: EconomyCurve) => a.at(-1) ?? null
 const series = {
-  industry: (s: EconomySeries) => [end(s.civ), end(s.mil), end(s.dock)],
   construction: (s: EconomySeries) => [s.totals.built, s.totals.repaired],
   fuel: (s: EconomySeries) => [end(s.fuel), s.totals.gain, s.totals.use],
 }
 const panel = 1004,
   width = 808
 const charts = {
-  industry: [
-    ['civ', tr('Гражданские фабрики', 'Civilian factories'), 'civilianFactory'],
-    ['mil', tr('Военные заводы', 'Military factories'), 'armsFactory'],
-    ['dock', tr('Верфи', 'Dockyards'), 'dockyard'],
-  ],
   construction: [
     ['built', tr('Новое строительство · IC', 'New construction · IC')],
     ['buildRate', tr('Стройки · IC в сутки', 'Construction · IC per day')],
@@ -79,7 +74,7 @@ export function sample(curve: EconomyCurve, i: number, f: number) {
   if (value == null || next == null || f === 0) return value
   return lerp(value, next, f)
 }
-function trend(a: PageArt, data: EconomyData, metric: EconomyMetric) {
+function trend(a: PageArt, data: EconomyData, metric: Exclude<EconomyMetric, 'industry'>) {
   const { hours } = data,
     from = hours[0],
     until = hours.at(-1)!,
@@ -175,14 +170,7 @@ function trend(a: PageArt, data: EconomyData, metric: EconomyMetric) {
     a.label(dateLabel(date, 'month'), edge, 1033, 25, 700, 'center', ink, 174)
   }
 }
-function table(
-  a: PageArt,
-  key: Exclude<EconomyMetric, 'resources'>,
-  side: Side,
-  s: EconomySide,
-  y0: number,
-  t: number,
-) {
+function table(a: PageArt, key: 'construction' | 'fuel', side: Side, s: EconomySide, y0: number, t: number) {
   const tone = a.accent[side],
     labels = columns[key],
     totals = series[key](s),
@@ -191,7 +179,7 @@ function table(
     const country = s.countries[tag]
     return country && series[key](country).some((v) => v != null && v > 0)
   })
-  const value = (n: number | null) => (key === 'industry' || n == null ? fmt(n) : abbreviated(n))
+  const value = (n: number | null) => (n == null ? fmt(n) : abbreviated(n))
   a.label(a.names[side], panel, y0, 33, 800, 'left', tone, 285, face, -0.55)
   for (const [i, label] of labels.entries()) {
     const x = panel + width - step * (labels.length - 1 - i)
@@ -304,18 +292,18 @@ function shortfalls(a: PageArt, data: EconomyData, t: number) {
     )
     a.line(x, 337, x + 810, 337, color + '80', 2)
     for (const [i, text] of [
-      tr('Не хватало', 'Key shortage'),
+      tr('Сырьё', 'Key input'),
       tr('Покрытие', 'Coverage'),
       tr('По всем видам', 'All inputs'),
     ].entries())
-      a.label(text, x + [453, 594, 810][i], 377, 24, 620, 'right', muted, [196, 124, 197][i])
+      a.label(text, x + [480, 620, 810][i], 377, 24, 620, 'right', muted, [150, 124, 174][i])
     for (const [i, r] of rows.entries()) {
       const y = 456 + i * 83,
         q = enter(t, 0.24 + 0.16 * i, 0.54)
       a.layer(q, 0, 10 * (1 - q), () => {
-        a.country(r.tag, side, x, y, 254, 27)
-        a.label(r.name, x + 453, y, 27, 660, 'right', ink, 190)
-        a.label(ratioText(r.ratio), x + 594, y, 29, 660, 'right', ink, 128)
+        a.country(r.tag, side, x, y, 319, 27)
+        a.label(r.name, x + 480, y, 27, 660, 'right', ink, 148)
+        a.label(ratioText(r.ratio), x + 620, y, 29, 660, 'right', ink, 128)
         a.label(
           r.affected > 0 && r.affected < 0.05 ? '<' + fmt(0.1, 1) : fmt(r.affected, 1),
           x + 810,
@@ -336,12 +324,11 @@ function shortfalls(a: PageArt, data: EconomyData, t: number) {
 export function economySection(a: PageArt, metric: EconomyMetric): Section {
   const data = a.stats.economy
   if (!data) throw Error('Missing economic data')
+  if (metric === 'industry') return industrySection(a, data)
   const lines = trend(a, data, metric)
   const details = metric === 'resources' && camps.some((k) => affectedCountries(data, k).length)
   const overview = (t: number) => {
-    a.headingText(titles[metric], 108, 102, 932)
-    for (const [i, side] of camps.entries())
-      a.comparisonTitle(side, [1090, 1812][i], 109, i ? 'right' : 'left')
+    economyHeading(a, titles[metric])
     a.line(962, 195, 962, 1008, mix('#edece1', ink, 0.2))
     lines(t)
     if (metric === 'resources') resources(a, data, t)
@@ -349,27 +336,34 @@ export function economySection(a: PageArt, metric: EconomyMetric): Section {
       a.small(
         metric === 'construction'
           ? tr('Выработка за партию · оценка', 'Gross output · estimate')
-          : metric === 'fuel'
-            ? tr('За партию · оценка', 'Over the game · estimate')
-            : tr('К концу партии · оценка', 'At the end · estimate'),
+          : tr('За партию · оценка', 'Over the game · estimate'),
         panel,
         214,
       )
       for (const [j, k] of camps.entries()) table(a, metric, k, data.sides[k], 301 + 391 * j, t - j * 0.7)
     }
   }
-  const panels = [() => overview(Infinity)]
-  if (details) panels.push(() => shortfalls(a, data, Infinity))
+  const charts = metric === 'resources' ? resourceCharts(a, data) : undefined
+  const pages = [overview]
+  if (details) pages.push((t) => shortfalls(a, data, t))
+  const screens = [...pages, ...(charts?.screens ?? [])]
   return {
-    panels,
-    seconds: details ? 22 : 13,
+    sheets: (title) => [
+      panels(
+        a,
+        metric,
+        title,
+        pages.map((draw) => () => draw(Infinity)),
+      ),
+      ...(charts?.sheets ?? []),
+    ],
+    seconds: 13 + (screens.length - 1) * 9,
     draw: (t) => {
-      if (details && t >= 13) {
-        const q = enter(t, 13, 0.55)
-        a.layer(q, 0, 12 * (1 - q), () => shortfalls(a, data, t - 13))
-        return
-      }
-      a.layer(details ? enter(13 - t, 0, 0.59) : 1, 0, 0, () => overview(t))
+      const i = t < 13 ? 0 : Math.min(screens.length - 1, 1 + Math.floor((t - 13) / 9))
+      const time = i ? t - 13 - (i - 1) * 9 : t
+      const q =
+        (i ? enter(time, 0, 0.55) : 1) * (i === screens.length - 1 ? 1 : enter((i ? 9 : 13) - time, 0, 0.59))
+      a.layer(q, 0, 12 * (1 - q), () => screens[i](time))
     },
   }
 }

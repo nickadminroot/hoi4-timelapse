@@ -2,6 +2,7 @@
 import { clamp, lerp, type Dict, type Replay } from '../src/data'
 import { language } from '../src/i18n'
 import { smooth, W, type Scene } from './scene'
+import type { Sheet } from './sheets'
 import { face, sans } from './sidebar'
 import type { Side, Totals } from './finaleData'
 
@@ -103,7 +104,12 @@ function icon(key: string) {
   const id = aliases[key] ?? key
   return (symbol[id] ??= new Path2D(shapes[id] ?? shapes.other))
 }
-export type Section = { seconds: number; draw: (time: number) => void; panels?: (() => void)[] }
+export type Section = {
+  seconds: number
+  draw: (time: number) => void
+  panels?: (() => void)[]
+  sheets?: (title: string) => Sheet[]
+}
 export class PageArt {
   readonly accent: Record<Side, string>
   readonly names: Record<Side, string>

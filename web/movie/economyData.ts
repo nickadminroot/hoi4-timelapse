@@ -1,9 +1,8 @@
 // One entry per save at first + index. Null means unknown or outside membership.
 export type EconomyCurve = (number | null)[]
-export type ResourceSeries = {
+export type ResourceSeries = Deficit & {
   demand: EconomyCurve
   supplied: EconomyCurve
-  missing: EconomyCurve
   // Active military factories and dockyards on lines short of this input.
   mil: EconomyCurve
   dock: EconomyCurve
@@ -34,6 +33,10 @@ export type EconomySeries = {
   >
 }
 export type EconomySide = EconomySeries & {
+  industryYears: IndustryYear[]
+  // National resource flows at each save, before industrial demand.
+  flows?: Record<string, { produced: EconomyCurve; available: EconomyCurve }>
+  balances?: Record<string, Deficit>
   countries: Record<string, EconomySeries>
   leaders: Record<'industry' | 'construction' | 'fuel' | 'shortages', string[]>
 }
@@ -41,5 +44,17 @@ export type EconomyData = {
   first: number
   hours: number[]
   resources: Record<string, { ru: string; en: string; energy: boolean }>
+  flows?: Record<string, { ru: string; en: string }>
+  balances?: Record<string, { ru: string; en: string }>
   sides: Record<'F:A' | 'F:B', EconomySide>
+}
+
+export type IndustryKind = 'civ' | 'mil' | 'dock'
+export type IndustryYear = { year: number; hours: number } & Record<
+  IndustryKind,
+  Record<string, number> | null
+>
+export type Deficit = {
+  missing: EconomyCurve
+  peak?: { index: number; tag: string; amount: number } | null
 }
