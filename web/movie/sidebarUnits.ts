@@ -21,7 +21,6 @@ const ground = [
   'tank_aa',
 ]
 const inventory = ground.flatMap((k) => [k === 'tank' ? 'tanks' : 'field_' + k, 'store_' + k])
-const losses = ground.map((k) => 'loss_' + k)
 
 function groundCount(repo: Replay, code: string, i: number, keys: string[], cost: Value): Count {
   // No physical series for issued deployment orders, unclassified models,
@@ -37,30 +36,6 @@ function groundCount(repo: Replay, code: string, i: number, keys: string[], cost
   return { value: !missing && cost === 0 ? 0 : null }
 }
 
-// ships_lost is the visible journal, not a running total. Charge it once
-// on a new ledger debit. An old entry can persist, so mark the count as an
-// estimate. Reset at each branch and ignore the opening journal balance.
-function shipLosses(repo: Replay, code: string, costs: Value[]): Count[] {
-  let total = 0,
-    unpriced = 0,
-    cost = 0,
-    gap = false
-  return costs.map((price, i) => {
-    const lost = repo.atIndex(code, 'ships_lost', i)
-    const unknown = repo.atIndex(code, 'loss_unpriced_naval_ic', i)
-    if (!i || repo.meta?.frames[i].run !== repo.meta?.frames[i - 1].run) {
-      total = cost = unpriced = 0
-      gap = !!price || !!unknown
-    } else if ((price != null && price > cost) || (unknown != null && unknown > unpriced)) {
-      if (lost != null && lost > 0) total += lost
-      else gap = true
-    }
-    if (price != null) cost = price
-    if (unknown != null) unpriced = unknown
-    return { value: lost == null || gap ? null : total, estimated: true }
-  })
-}
-
 // Prepare once from the columns already loaded by Replay. The player and
 // selected-front plots keep their original fields, labels and scales.
 export function sidebarUnits(
@@ -69,9 +44,8 @@ export function sidebarUnits(
   key: string,
   rows: Column[],
 ): SidebarUnits | undefined {
-  // Mixed military production is measured in industrial capacity. The
-  // national equipment counters overlap and also include conversions.
-  if (key === 'est_mil_ic')
+  // For military output and ground losses the label uses the same IC as the curve.
+  if (key === 'est_mil_ic' || key === 'loss_ground_ic')
     return { costs: rows, counts: rows.map((row) => row.values.map((value) => ({ value, estimated: true }))) }
   if (key === 'soldiers' || key === 'observed_casualties') return
   const airCost = key === 'owned_aircraft' ? 'owned_air_ic' : key === 'loss_aircraft' ? 'loss_air_ic' : null
@@ -80,11 +54,13 @@ export function sidebarUnits(
     : rows
   const counts = codes.map((code, j) => {
     const prices = costs[j].values
-    if (key === 'loss_naval_ic') return shipLosses(repo, code, prices)
+    if (key === 'loss_naval_ic') {
+      const hulls = repo.losses?.shipsLost(code)
+      return prices.map((_, i) => ({ value: hulls?.[i] ?? null }))
+    }
     let gap = false
     return prices.map((price, i): Count => {
-      if (key === 'owned_ground_ic' || key === 'loss_ground_ic')
-        return groundCount(repo, code, i, key === 'owned_ground_ic' ? inventory : losses, price)
+      if (key === 'owned_ground_ic') return groundCount(repo, code, i, inventory, price)
       if (key === 'owned_naval_ic') return { value: repo.atIndex(code, 'ships', i) }
       const value = rows[j].values[i]
       if (key === 'loss_aircraft' && repo.losses?.keys.includes('week_aircraft')) {

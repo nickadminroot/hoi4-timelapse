@@ -13,7 +13,7 @@ function replay(a: Fields, b: Fields = {}, runs = [1, 1, 1]) {
     clock,
     meta: { frames: runs.map((run) => ({ run })) },
     date: () => '1936-01-01 00:00',
-    losses: { keys: Object.keys(a) },
+    losses: { keys: Object.keys(a), shipsLost: (code: string) => values[code].hulls },
     atIndex: (code: string, key: string, i: number) => values[code][key]?.[i] ?? null,
   } as unknown as Replay
 }
@@ -56,7 +56,7 @@ test('the sidebar plots the more expensive air force higher even with fewer plan
   sidebar.draw(moment(repo, 0), 0, 0, null, [])
   expect(
     Object.keys(movieTitles).filter((k) => movieTitles[k as keyof typeof movieTitles].includes('IC')),
-  ).toEqual(['est_mil_ic'])
+  ).toEqual(['est_mil_ic', 'loss_ground_ic'])
   for (const [index, expected] of [
     [3, ['2', '8']],
     [7, ['1', '5']],
@@ -68,7 +68,7 @@ test('the sidebar plots the more expensive air force higher even with fewer plan
   }
 })
 
-test('ground counts use disjoint categories once and indicate incomplete inventory and loss coverage', () => {
+test('ground inventory counts disjoint categories while losses show the IC of the plotted curve', () => {
   const repo = replay({
     owned_ground_ic: [700, 701, 702],
     tanks: [4, 5],
@@ -89,8 +89,9 @@ test('ground counts use disjoint categories once and indicate incomplete invento
   })
   expect(sample(repo, 'owned_ground_ic', 0)).toEqual({ ends: [700, null], text: ['10к', '—'] })
   expect(sample(repo, 'owned_ground_ic', 1).text[0]).toBe('5')
-  expect(sample(repo, 'loss_ground_ic', 0)).toEqual({ ends: [600, null], text: ['10', '—'] })
-  expect(sample(repo, 'loss_ground_ic', 2).text[0]).toBe('—')
+  expect(sample(repo, 'loss_ground_ic', 0)).toEqual({ ends: [600, null], text: ['600', '—'] })
+  expect(sample(repo, 'loss_ground_ic', 2).text[0]).toBe('602')
+  expect(sample(repo, 'loss_ground_ic', 0, 0.5).text[0]).toBe('601')
 })
 
 test('the industrial series labels the absolute interpolated IC of each camp independently', () => {
@@ -121,14 +122,15 @@ test('missing aircraft counts and missing prices stay separate, air-log gaps per
   expect(sample(repo, 'loss_aircraft', 3).text[0]).toBe('2')
 })
 
-test('ships in service exclude convoys, and a retained sinking journal contributes once per ledger debit', () => {
+test('warship labels ignore convoys and retained journal entries in favour of cumulative hull debits', () => {
   const repo = replay(
     {
       owned_naval_ic: [3000],
       ships: [2],
       convoys: [340],
       loss_naval_ic: [0, 140, 140, 990, 0, 50],
-      ships_lost: [8, 3, 3, 1, 7, 2],
+      ships_lost: [8, 3, 3, 4, 7, 2],
+      hulls: [0, 3, 3, 4, 0, 2],
     },
     { loss_naval_ic: [0, 100, 100], ships_lost: [0, null, 0] },
     [1, 1, 1, 1, 2, 2],

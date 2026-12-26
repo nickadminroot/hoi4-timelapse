@@ -23,7 +23,7 @@ export const movieTitles: Record<(typeof mainCurves)[number], string> = {
   owned_aircraft: msg.aircraft,
   owned_naval_ic: msg.warships,
   observed_casualties: msg.dashboardCasualties,
-  loss_ground_ic: language === 'ru' ? 'Потери техники · шт.' : 'Equipment lost · units',
+  loss_ground_ic: msg.movieGroundLoss,
   loss_aircraft: msg.aircraftLost,
   loss_naval_ic: msg.shipsLost,
 }

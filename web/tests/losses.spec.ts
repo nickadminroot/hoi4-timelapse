@@ -227,9 +227,9 @@ test('fleet IC follows owners but sinking debits stay with the original faction 
       [4, 'A', 'F:B', 500, 0, 35, 0],
     ],
     countries: [
-      [2, 'A', 'F:C', { naval: 110, convoy: 35 }],
-      [3, 'A', 'F:C', { unpriced_naval: 2 }],
-      [4, 'A', 'F:B', { naval: 30 }],
+      [2, 'A', 'F:C', { naval: 110, convoy: 35, ship_count: 3 }],
+      [3, 'A', 'F:C', { unpriced_naval: 2, ship_count: 2 }],
+      [4, 'A', 'F:B', { naval: 30, ship_count: 1 }],
       [7, 'A', 'F:B', { unpriced_naval: 1 }],
     ],
   }
@@ -245,6 +245,9 @@ test('fleet IC follows owners but sinking debits stay with the original faction 
     'loss_naval_ic',
   ])
   const world = new CountryLosses(meta, series, ledger, plan, navy)
+  expect(world.shipsLost('F:A')).toEqual([0, 3, 5, 5, 5, 5, 0, 0])
+  expect(world.shipsLost('F:B')).toEqual([0, 0, 0, 1, 1, 1, null, null])
+  expect(world.shipsLost('A')).toEqual([0, 3, 5, 6, 6, 6, null, null])
   expect(world.value('F:A', 'owned_naval_ic', 1)).toBe(320)
   expect(world.value('F:A', navalCoverage('owned_naval_ic')!, 1)).toBe(1)
   expect(world.value('F:A', 'owned_naval_ic', 2)).toBeNull()

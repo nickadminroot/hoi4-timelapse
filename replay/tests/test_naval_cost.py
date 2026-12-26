@@ -142,9 +142,9 @@ class NavalCosts(unittest.TestCase):
         self.assertEqual(
             data["countries"],
             [
-                [2, "T", "F:L", {"naval": 600}],
-                [4, "T", "F:R", {"naval": 300}],
-                [7, "T", "F:R", {"naval": 150}],
+                [2, "T", "F:L", {"naval": 600, "ship_count": 3}],
+                [4, "T", "F:R", {"naval": 300, "ship_count": 1}],
+                [7, "T", "F:R", {"naval": 150, "ship_count": 1}],
             ],
         )
         first, second = self.movie().values()
@@ -172,6 +172,12 @@ class NavalCosts(unittest.TestCase):
         )
         first, second = self.movie().values()
         self.assertEqual(first["lost"]["value"], 0)
+        self.assertTrue(
+            all(
+                "ship_count" not in r[3]
+                for r in ledger(self.db, self.root)["countries"]
+            )
+        )
         self.assertEqual(first["convoyLost"]["units"], 4)
         self.assertEqual(first["convoyLost"]["annual"][1939]["value"], 70)
         self.assertEqual(first["convoyLost"]["annual"][1940]["value"], 70)
@@ -195,7 +201,8 @@ class NavalCosts(unittest.TestCase):
         self.assertEqual(result["lost"]["unpriced"], 2)
         self.assertTrue(result["lost"]["lower"])
         self.assertEqual(
-            ledger(self.db, self.root)["countries"][0][-1], {"unpriced_naval": 2}
+            ledger(self.db, self.root)["countries"][0][-1],
+            {"unpriced_naval": 2, "ship_count": 2},
         )
         (self.root / "rules.gz").unlink()
         self.assertIsNone(self.movie()[B]["owned"]["value"])

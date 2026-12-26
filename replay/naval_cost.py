@@ -318,6 +318,9 @@ def ledger(db, root):
             changes = defaultdict(Counter)
             for tag, kind, qty, cost, _ in lost:
                 key = "convoy" if kind == "convoy" else "naval"
+                # Count each hull with its ledger debit, even when its price is missing.
+                if key == "naval":
+                    changes[tag]["ship_count"] += qty
                 if cost is None:
                     changes[tag]["unpriced_" + key] += qty
                 else:

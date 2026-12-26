@@ -301,6 +301,22 @@ export class CountryLosses {
       }
     }
   }
+  // The snapshot's ships_lost journal repeats old entries and may expire.
+  // Count each new hull on the same day and side as its naval IC debit.
+  shipsLost(code: string) {
+    const days = this.days.get(code)
+    let count: number | null = 0
+    return this.meta.frames.map((frame, i) => {
+      if (!i || this.meta.frames[i - 1].run !== frame.run || this.starts.has(frame.frame)) count = 0
+      const debit = days?.get(frame.frame)
+      if (debit?.naval || debit?.unpriced_naval) {
+        // An older ledger has no reliable count. Keep a gap until the next branch.
+        if (debit.ship_count == null) count = null
+        else if (count != null) count += debit.ship_count
+      }
+      return count
+    })
+  }
   value(code: string, key: string, i: number) {
     const cacheKey = code + '/' + key
     let column = this.cache.get(cacheKey)
