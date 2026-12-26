@@ -6,15 +6,12 @@ import { signs, type Sign } from '../src/symbols'
 import { face, sans } from './sidebar'
 import {
   chartKey,
-  lossCounts,
-  weeklyCounts,
+  lossRows,
   damage,
   forces,
-  lossMetrics,
   mapWidth,
   mapHeight,
   finish,
-  weeklyRows,
   type FrontPage,
   type Reading,
 } from './frontHistory'
@@ -36,23 +33,22 @@ const margin = 76,
   right = 1920 - margin,
   middle = (left + right) / 2
 const text = msg.finale
-const ground = tr('Техника · шт.', 'Equipment · units')
+const lossIcons: Record<string, Sign> = { people: 'soldier', ground: 'crate', air: 'plane' }
 export const rows: Record<string, [Sign, string]> = {
   soldiers: ['soldier', msg.manpower],
-  issued_ic: ['crate', tr('Техника · IC', 'Equipment · IC')],
+  issued_ic: ['crate', msg.equipmentIc],
   field_artillery: ['gun', msg.companiesGuns],
   tanks: ['tank', msg.tanks],
   planes: ['plane', msg.aircraft],
   org_damage: ['battle', text.toOrg],
   str_damage: ['shield', text.toStrength],
-  week_casualties: ['soldier', msg.lossesManpower],
-  week_ground_ic: ['crate', ground],
-  week_air_ic: ['plane', msg.aircraft + ' · ' + msg.lossesUnits],
 }
+for (const { key, title, cost } of lossRows)
+  rows[key] = [lossIcons[key], cost ? title + ' · ' + msg.lossesUnits : title]
 export const byCost = tr('по IC', 'by IC')
 export const equipmentNote = tr(
-  'Техника в IC. Орудия, танки, самолёты и потери техники в штуках. Сравнение по IC.',
-  'Equipment in IC. Guns, tanks, aircraft and equipment losses in units. Comparisons by IC.',
+  'Техника и её потери в IC. Орудия, танки и самолёты в штуках. Сравнение по IC.',
+  'Equipment and its losses in IC. Guns, tanks and aircraft in units. Comparisons by IC.',
 )
 export function amount({ value, sign }: Reading, digits = 0) {
   if (value == null) return '—'
@@ -62,7 +58,7 @@ export function amount({ value, sign }: Reading, digits = 0) {
 }
 
 // Some aircraft and ground losses are allocated across several fronts.
-// Round the final count once, after combining all intervals.
+// Round the final value once, after combining all intervals.
 export function lossTotal(row: Reading) {
   return amount(row)
 }
@@ -126,17 +122,16 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   }
   // All plots share the same game clock. Compare magnitudes on a fixed
   // scale for the two sides, including the two weekly profiles further apart.
-  const trend = (metric: number | string, x: number, top: number, w: number, h: number, side?: number) => {
+  const trend = (metric: string, x: number, top: number, w: number, h: number, side?: number) => {
     const bottom = top + h,
       cursor = x + w * progress
-    const max = Math.max(1, row.maxima[typeof metric === 'string' ? metric : lossMetrics[metric]])
+    const max = Math.max(1, row.maxima[metric])
     const weekly = side != null
-    const pairAt = (sample: (typeof row.samples)[number] | FrontPage) =>
-      typeof metric === 'string' ? sample.values[metric] : sample.losses[metric]
+    const cumulative = lossRows.some(({ plot }) => plot.total === metric)
     if (!weekly) {
       for (let i = 0; i <= 4; i++) line(x + (w * i) / 4, top, x + (w * i) / 4, bottom, '#26384920')
       line(x, top, x + w, top, '#26384920')
-      if (typeof metric === 'number') line(x, top + h / 2, x + w, top + h / 2, '#26384920')
+      if (cumulative) line(x, top + h / 2, x + w, top + h / 2, '#26384920')
     }
     line(x, bottom, x + w, bottom, '#26384958', 1.5)
     if (last !== first) line(cursor, top - 2, cursor, bottom + 3, '#31495a70', 1.5)
@@ -173,9 +168,9 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
       }
       for (let n = 0; n <= page.i && last !== first; n++) {
         if (n && row.samples[n].period !== row.samples[n - 1].period) close()
-        add(x + (w * (row.hours[n] - first)) / (last - first), pairAt(row.samples[n]))
+        add(x + (w * (row.hours[n] - first)) / (last - first), row.samples[n].values[metric])
       }
-      add(cursor, pairAt(page))
+      add(cursor, values[metric])
       const dot = down
       close()
       const wash = c.createLinearGradient(0, top, 0, bottom)
@@ -184,7 +179,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
       c.fillStyle = wash
       c.fill(fill)
       c.strokeStyle = color
-      c.lineWidth = weekly ? 2.5 : typeof metric === 'string' ? 3.5 : 4.5
+      c.lineWidth = weekly ? 2.5 : cumulative ? 4.5 : 3.5
       c.stroke(path)
       if (dot) {
         c.save()
@@ -358,12 +353,12 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   heading(text.inflictedDamage, margin, mapRight, 592)
   damage.forEach((key, i) => compare(key, 645 + 53 * i, margin, mapRight))
   heading(text.recentLosses, left, right, 536)
-  weeklyRows.forEach((key, i) => {
+  lossRows.forEach(({ key, week, plot }, i) => {
     const y = 591 + 54 * i,
-      pair = values[key]
+      pair = values[plot.week]
     for (const j of [0, 1]) {
       label(
-        lossTotal(values[weeklyCounts[i]][j]),
+        lossTotal(values[week][j]),
         j ? right : left,
         y + 1,
         32,
@@ -372,21 +367,22 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
         j ? 'right' : 'left',
         150,
       )
-      trend(key, j ? middle + 144 : left + 163, y - 19, 208, 35, j)
+      trend(plot.week, j ? middle + 144 : left + 163, y - 19, 208, 35, j)
     }
     caption(key, middle, y - 7, 26)
-    split(middle - 111, y + 12, 222, 8, fraction(key, pair))
+    split(middle - 111, y + 12, 222, 8, fraction(plot.week, pair))
   })
   heading(row.samples[0].period ? text.periodLosses : text.frontLosses, margin, right, 765)
   const width = 540
-  for (const [metric, pair] of page.losses.entries()) {
-    const x = lerp(margin, right - width, metric / 2)
-    caption(weeklyRows[metric], x + width / 2, 819, 27)
+  for (const [i, { key, total, plot, priced }] of lossRows.entries()) {
+    const x = lerp(margin, right - width, i / 2)
+    const pair = values[plot.total]
+    caption(key, x + width / 2, 819, 27)
     for (const j of [0, 1]) {
-      const total = lossTotal(metric === 0 ? pair[j] : values[lossCounts[metric]][j])
-      label(total, j ? x + width : x, 819, 35, 770, sides[j].color, j ? 'right' : 'left', 166)
+      const value = lossTotal(values[total][j])
+      label(value, j ? x + width : x, 819, 35, 770, sides[j].color, j ? 'right' : 'left', 166)
     }
-    trend(metric, x, 859, width, 128)
+    trend(plot.total, x, 859, width, 128)
     const [a, b] = pair.map((v) => v.value)
     if (a && b && Math.min(a, b) >= 0.005 && !pair.some((v) => v.sign === '≥')) {
       const centre = x + width / 2
@@ -403,7 +399,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
           j ? 'left' : 'right',
           90,
         )
-        if (metric > 0 && j === 1)
+        if (priced && j === 1)
           label(
             byCost,
             centre + 23 + Math.min(90, c.measureText(fmt(ratio, ratio < 10 ? 2 : 1)).width),

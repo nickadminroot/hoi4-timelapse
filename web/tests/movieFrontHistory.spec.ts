@@ -96,7 +96,7 @@ test('read the player’s weekly numbers directly, price both armies and interpo
   })
   const start = historyAt(rows, 0)
   expect(start.values.week_casualties[0].value).toBe(10)
-  expect(start.losses[0][0].value).toBe(0)
+  expect(start.values.front_losses[0].value).toBe(0)
   expect(start.values.issued_ic[1].value).toBeNull()
   const middle = historyAt(rows, (finish + 0.85) / 2)
   expect(middle.values.issued_ic[0].value).toBeCloseTo(30)
@@ -159,12 +159,12 @@ test('unpriced aircraft and missing air IC are kept distinct from observed zero 
   const old = side(1, { week_aircraft: 80, loss_aircraft: 100 })
   const r = repo({ 1: track(line(1, before, old), line(2, priced, old), line(3, partial, old)) })
   const [start, mid, last] = frontHistories(r, scene, [[1, 'Front']])[0].samples
-  expect(start.losses[2][0].value).toBe(0)
-  expect(mid.losses[2][0]).toEqual({ value: 90, sign: '' })
+  expect(start.values.loss_air_ic[0].value).toBe(0)
+  expect(mid.values.loss_air_ic[0]).toEqual({ value: 90, sign: '' })
   expect(mid.values.week_air_ic[0]).toEqual({ value: 90, sign: '≥' })
-  expect(last.losses[2][0]).toEqual({ value: 120, sign: '≥' })
+  expect(last.values.loss_air_ic[0]).toEqual({ value: 120, sign: '≥' })
   expect(last.values.week_air_ic.map((v) => v.value)).toEqual([null, null])
-  expect(last.losses[2][1].value).toBeNull()
+  expect(last.values.loss_air_ic[1].value).toBeNull()
 })
 
 test('a cut subtracts its left endpoint once and keeps a closed line at its last real save', () => {
@@ -184,22 +184,26 @@ test('a cut subtracts its left endpoint once and keeps a closed line at its last
     [1, 'North'],
   ])
   expect(rows.map((d) => d.title)).toEqual(['South', 'North'])
-  expect(rows[0].samples[0].losses[0][1].value).toBe(50)
+  expect(rows[0].samples[0].values.front_losses[1].value).toBe(50)
   const end = historyAt(rows, secondsPerFront + finish + 1)
   expect(end.hour).toBe(168)
   expect(end.battles).toBe(30)
   expect(end.codes).toEqual(['F:A', 'F:B'])
-  expect(end.losses.map((pair) => pair.map((r) => r.value))).toEqual([
+  expect(
+    [end.values.front_losses, end.values.loss_ground_ic, end.values.loss_air_ic].map((pair) =>
+      pair.map((r) => r.value),
+    ),
+  ).toEqual([
     [30, 14],
     [60, 28],
     [15, 7],
   ])
-  expect(end.losses[0][0].sign).toBe('')
+  expect(end.values.front_losses[0].sign).toBe('')
   const halfwayTime = secondsPerFront + (0.85 + finish) / 2
   const halfway = historyAt(rows, halfwayTime)
   expect(halfway.hour).toBeCloseTo(96)
-  expect(halfway.losses[0][0].value).toBeCloseTo(25.5)
-  expect(historyAt(rows, secondsPerFront + finish)).toMatchObject({ hour: 168, losses: end.losses, fade: 1 })
+  expect(halfway.values.front_losses[0].value).toBeCloseTo(25.5)
+  expect(historyAt(rows, secondsPerFront + finish)).toMatchObject({ hour: 168, values: end.values, fade: 1 })
   expect(historyAt(rows, halfwayTime)).toEqual(halfway)
 })
 
@@ -234,17 +238,21 @@ test('renamed sides retain their counters, missing prices and gaps never become 
     ),
   })
   const [start, middle, end] = frontHistories(r, scene, [[2, 'local']])[0].samples
-  expect(start.losses[1][0].value).toBe(0)
+  expect(start.values.loss_ground_ic[0].value).toBe(0)
   expect(middle.codes).toEqual(['Z', 'Y'])
-  expect(middle.losses.map((p) => p[0])).toEqual([
+  expect([
+    middle.values.front_losses[0],
+    middle.values.loss_ground_ic[0],
+    middle.values.loss_air_ic[0],
+  ]).toEqual([
     { value: 11, sign: '≈' },
     { value: 6, sign: '≥' },
     { value: 3, sign: '' },
   ])
-  expect(middle.losses[1][1]).toEqual({ value: 3, sign: '≥' })
-  expect(middle.losses[2][1].value).toBeNull()
-  expect(end.losses[1].map((p) => p.value)).toEqual([null, null])
-  expect(end.losses[2][0]).toEqual({ value: 7, sign: '≥' })
+  expect(middle.values.loss_ground_ic[1]).toEqual({ value: 3, sign: '≥' })
+  expect(middle.values.loss_air_ic[1].value).toBeNull()
+  expect(end.values.loss_ground_ic.map((p) => p.value)).toEqual([null, null])
+  expect(end.values.loss_air_ic[0]).toEqual({ value: 7, sign: '≥' })
   expect(end.battles).toBeNull()
 })
 
@@ -346,7 +354,11 @@ test('PvP cuts exclude bot days from the table, peaks, totals, weekly metrics, f
   expect(row.samples.map((s) => s.values.week_casualties[0].value)).toEqual([null, null, 123])
   expect(row.samples.map((s) => s.values.org_damage[0].value)).toEqual([null, null, 17])
   const end = historyAt(rows, finish)
-  expect(end.losses.map((pair) => pair.map((r) => r.value))).toEqual([
+  expect(
+    [end.values.front_losses, end.values.loss_ground_ic, end.values.loss_air_ic].map((pair) =>
+      pair.map((r) => r.value),
+    ),
+  ).toEqual([
     [19, 12],
     [38, 24],
     [9.5, 6],
@@ -441,7 +453,7 @@ function marks(draw: (c: CanvasRenderingContext2D) => void) {
   }
 }
 
-test('film and PNG show aggregate deployed equipment in IC and individual types and losses in units', () => {
+test('film and PNG price ground stock and losses in IC but keep aircraft and type counts', () => {
   const army = (tanks: number, ic: number) =>
     side(0, {
       tanks,
@@ -449,8 +461,8 @@ test('film and PNG show aggregate deployed equipment in IC and individual types 
       week_aircraft: tanks,
       loss_air_ic: ic,
       week_air_ic: ic,
-      loss_ground_ic: ic * 3,
-      week_ground_ic: ic * 3,
+      loss_ground_ic: 43 + ic * 3,
+      week_ground_ic: ic * 2,
     })
   const r = repo({ 1: track(line(1, army(2, 0), army(8, 0)), line(2, army(2, 90), army(8, 30))) })
   r.meta.frames.forEach((f, i) => (f.hours = r.clock[i]))
@@ -494,20 +506,31 @@ test('film and PNG show aggregate deployed equipment in IC and individual types 
   const air = msg.aircraft + ' · ' + msg.lossesUnits
   expect(film.text(692)).toContain(air)
   expect(film.text(700)).toEqual(['2', '8'])
-  expect(film.text(646).slice(-2)).toEqual(['7', '19'])
+  // Stock, weekly debits and period deltas deliberately disagree with the piece counts.
+  expect(film.text(638)).toContain(msg.equipmentIc)
+  expect(film.text(646).slice(-2)).toEqual(['180', '60'])
   expect(film.widths(711)).toEqual([56, 167, 3])
-  expect(film.text(819)).toEqual(expect.arrayContaining([air, '2', '8', '15', '31']))
+  expect(film.text(819)).toEqual(expect.arrayContaining([msg.equipmentIc, '270', '90', air, '2', '8']))
   expect(png.text(863)).toContain(air)
   expect(png.text(869)).toEqual(['2', '8'])
-  expect(png.text(793)).toEqual(['15', '31'])
-  expect(png.text(1017)).toContain(air)
-  expect(png.text(1016)).toEqual(expect.arrayContaining(['2', '8', '15', '31']))
+  expect(png.text(787)).toContain(msg.equipmentIc)
+  expect(png.text(793)).toEqual(['270', '90'])
+  expect(png.text(1017)).toEqual(expect.arrayContaining([msg.equipmentIc, air]))
+  expect(png.text(1016)).toEqual(expect.arrayContaining(['270', '90', '2', '8']))
 
   expect(png.text(1261)).toContain('3 ∶ 1')
   expect(png.text(1261).filter((s) => s === 'по IC')).toHaveLength(2)
   expect(film.text(1019).filter((s) => s === 'по IC')).toHaveLength(2)
+  const west = r.series.fronts[1].points[1][2]['F:A']
+  delete west.loss_ground_ic
+  delete west.week_ground_ic
+  const gap = render()
+  expect(gap.film.text(646).slice(-2)).toEqual(['—', '60'])
+  expect(gap.film.text(819).slice(4, 6)).toEqual(['—', '90'])
+  expect(gap.png.text(793)).toEqual(['—', '90'])
+  expect(gap.png.text(1016).slice(2, 4)).toEqual(['—', '90'])
   delete units[1][2]
-  expect(render().png.text(1016).slice(2, 4)).toEqual(['—', '—'])
+  expect(render().png.text(1016).slice(2, 4)).toEqual(['—', '90'])
   for (const n of [1, 2]) stock[1][n] = { 'F:A': [800, 0], 'F:B': [800, 0] }
   const legacy = render()
   expect(legacy.film.text(369)).toEqual(['2', '8'])
@@ -517,7 +540,7 @@ test('film and PNG show aggregate deployed equipment in IC and individual types 
   expect(legacy.png.lines.some((ys) => ys.some((y) => y >= 376 && y <= 424))).toBe(false)
 })
 
-test('count labels keep small debits and omit accuracy signs in both layouts', () => {
+test('loss labels keep small debits and omit accuracy signs in both layouts', () => {
   expect(lossTotal({ value: 24353.8, sign: '≈' })).toBe('24 354')
   expect(lossTotal({ value: 24353.8, sign: '≥' })).toBe('24 353')
   expect(amount({ value: 0.0002, sign: '≈' })).toBe('0,0002')

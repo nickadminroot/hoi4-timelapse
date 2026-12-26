@@ -1,14 +1,20 @@
 import { blend, clamp, lerp, locate, type Counts, type Front, type Replay, type Track } from '../src/data'
 import { mixSupply, supplyKey, supplyRatio } from '../src/supply'
 import { campAt } from '../src/camps'
-import { weekPeople } from '../src/losses'
+import { frontLossRows, weekPeople } from '../src/losses'
 import { wrap } from '../src/contours'
 import { smooth, type Plan, type PlayerPeriod, type Scene, type View } from './scene'
 
 // Front history is measured on the selected run. The campaign-level war
 // counters include actions that cannot be attributed to any one front.
-export const lossMetrics = ['front_losses', 'loss_ground_ic', 'loss_air_ic']
-export const weeklyRows = [weekPeople, 'week_ground_ic', 'week_air_ic']
+export const lossRows = frontLossRows.map((row) => {
+  const plot = row.cost ?? row
+  return { ...row, plot, priced: plot.total.endsWith('_ic') }
+})
+const counters = (period: 'week' | 'total') =>
+  frontLossRows.flatMap((row) => (row.cost ? [row[period], row.cost[period]] : [row[period]]))
+const weekly = counters('week')
+const cumulative = counters('total')
 const unpriced: Record<string, string> = {
   loss_ground_ic: 'loss_unpriced_ground_ic',
   loss_air_ic: 'loss_unpriced_air_ic',
@@ -22,9 +28,6 @@ export type FrontStock = Record<number, Record<number, Record<string, Stock>>>
 type Quantities = [issued: number | null, lost: number | null, week: number | null]
 export type FrontCounts = Record<number, Record<number, Record<string, Quantities>>>
 export type FrontDamage = Record<number, Record<number, Record<string, [number, number]>>>
-// Quantity labels follow the same snapshots, cuts and sides as the IC traces.
-export const weeklyCounts = [weekPeople, 'week_ground_units', 'week_aircraft']
-export const lossCounts = ['front_losses', 'loss_ground_units', 'loss_aircraft']
 // The order of the four pairs in Stock.
 const equipment = ['field_artillery', 'tanks', 'planes']
 export const chartKey = (key: string) => (equipment.includes(key) ? key + '_ic' : key)
@@ -40,7 +43,6 @@ type Sample = {
   values: Pairs
   codes: string[]
   supply: Counts[]
-  losses: Reading[][]
   battles: number | null
   inflicted?: (number[] | undefined)[]
 }
@@ -156,13 +158,8 @@ function history(
     }
     const pieces = align(counts?.[n])
     const sides = codes.map((k) => {
-      const q = pieces.get(k)
-      if (!q) return totals[k]
-      const row: Counts = { ...totals[k] }
-      if (q[0] != null) row.issued_units = q[0]
-      if (q[1] != null) row.loss_ground_units = q[1]
-      if (q[2] != null) row.week_ground_units = q[2]
-      return row
+      const issued = pieces.get(k)?.[0]
+      return issued == null ? totals[k] : { ...totals[k], issued_units: issued }
     })
     const period = periods?.find((p) => n >= p.from && n <= p.to)
     previous = codes
@@ -179,13 +176,9 @@ function history(
     }
     prior = sides
     if (n === from) bases = sides
-    const losses = lossMetrics.map((key, i) =>
-      sides.map((v, j) => {
-        const row = carry(reading(v, bases[j], key), carried?.losses[i][j])
-        maxima[key] = Math.max(maxima[key] ?? 0, row.value ?? 0)
-        return row
-      }),
-    )
+    const values: Pairs = {}
+    for (const key of cumulative)
+      values[key] = sides.map((side, j) => carry(reading(side, bases[j], key), carried?.values[key][j]))
     // The same engagement is written to both participants.
     const count = change(sides[0], bases[0], 'front_battles')
     const battles = count == null || carried?.battles === null ? null : count + (carried?.battles ?? 0)
@@ -195,25 +188,22 @@ function history(
     playHours.push((playHours.at(-1) ?? 0) + (hour - (before ?? hour)))
     hours.push(hour)
     const issued = align(stock?.[n])
-    const values: Pairs = {}
-    for (const key of lossCounts.slice(1))
-      values[key] = sides.map((side, j) => carry(reading(side, bases[j], key), carried?.values[key][j]))
     values.issued_units = sides.map((s) => current(s, 'issued_units'))
     for (const [index, key] of stockKeys.entries())
       values[chartKey(key)] = codes.map((code, j) =>
         price(issued.get(code), index, sides[j][index ? key : 'issued_units']),
       )
-    for (const key of ['soldiers', ...equipment, ...damage, ...weeklyRows, ...weeklyCounts.slice(1)])
+    for (const key of ['soldiers', ...equipment, ...damage, ...weekly])
       values[key] = sides.map((side) =>
         hour - excluded < 7 * 24 && !forces.includes(key) ? { value: null, sign: '' } : current(side, key),
       )
     values.soldiers.forEach(({ value }, j) => {
       peakMen[j] = Math.max(peakMen[j], value ?? 0)
     })
-    for (const key of ['soldiers', ...weeklyRows])
+    for (const key of ['soldiers', ...weekly, ...cumulative])
       maxima[key] = Math.max(maxima[key] ?? 0, ...values[key].map((v) => v.value ?? 0))
     values[supplyKey] = sides.map((side) => ({ value: supplyRatio(side), sign: '' }))
-    const sample: Sample = { n, period, codes, values, losses, battles, supply: sides }
+    const sample: Sample = { n, period, codes, values, battles, supply: sides }
     if (hits) {
       const aligned = align(hits[n])
       // A scenario starts at a snapshot. Its first interval ends at the
@@ -230,7 +220,9 @@ function history(
     first = samples[0].n,
     last = end.n
   const cut = last < points.at(-1)![0]
-  const losses = end.losses.slice(0, 2).map((pair) => pair.reduce((sum, v) => sum + (v.value ?? 0), 0))
+  const losses = [end.values.front_losses, end.values.loss_ground_ic].map((pair) =>
+    pair.reduce((sum, v) => sum + (v.value ?? 0), 0),
+  )
   const weights = [peak, peakIC, ...losses]
   return {
     track,
@@ -354,7 +346,6 @@ export function historyAt(rows: History[], seconds: number) {
         sign: value == null || other.value == null ? sign : partial ? '≥' : sign || other.sign,
       }
     })
-  const losses = u ? a.losses.map((pair, j) => tween(lossMetrics[j], pair, b.losses[j])) : a.losses
   const values = u
     ? Object.fromEntries(Object.entries(a.values).map(([k, pair]) => [k, tween(k, pair, b.values[k])]))
     : a.values
@@ -362,7 +353,7 @@ export function historyAt(rows: History[], seconds: number) {
   const battles = u ? blend(a.battles, b.battles, u) : a.battles
   const fade =
     smooth(elapsed / 0.55) * (index === rows.length - 1 ? 1 : smooth((secondsPerFront - elapsed) / 0.46))
-  return { row, elapsed, progress, hour, i, values, losses, battles, codes: a.codes, fade }
+  return { row, elapsed, progress, hour, i, values, battles, codes: a.codes, fade }
 }
 export type FrontPage = ReturnType<typeof historyAt>
 

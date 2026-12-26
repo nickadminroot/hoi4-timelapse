@@ -66,7 +66,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         org_damage: n === 13 ? 60 : 10,
         str_damage: n === 13 ? 10 : 20,
         week_casualties: n === 13 ? 15 : 5,
-        week_ground_ic: 30,
+        week_ground_ic: n + 2,
         week_aircraft: 11,
         week_air_ic: 0,
         front_losses: n,
@@ -300,14 +300,16 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         '×9',
         '99',
         '11',
-        lang === 'ru' ? 'Техника · IC' : 'Equipment · IC',
         messages.manpower,
-        lang === 'ru' ? 'Техника · шт.' : 'Equipment · units',
         messages.aircraft,
         messages.aircraft + ' · ' + messages.lossesUnits,
         messages.finale.ongoing,
       ]),
     )
+    const ground = lang === 'ru' ? 'Техника · IC' : 'Equipment · IC'
+    expect(frames.history.filter((s) => s.label === ground).map((s) => s.y)).toEqual([282, 638, 819])
+    const weekly = frames.history.filter((s) => s.y === 646 && /^\d/.test(s.label) && s.x > 800)
+    expect(weekly.map((s) => s.label)).toEqual(['15', '21'])
     const issued = frames.history.filter((s) => s.y === 283 && /^\d/.test(s.label))
     expect(issued.map(({ label }) => label)).toEqual(['99', '11'])
     expect(frames.keys).toEqual(['industry', 'resources', 'resource-deficits', 'resource-amounts'])
@@ -333,7 +335,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(entries.filter((t) => t === '∶')).toHaveLength(3)
     // Every chart keeps its own side on the same edge even if the lead changes.
     const sums = frames.history.filter((s) => s.y === 819 && /^\d/.test(s.label)).sort((a, b) => a.x - b.x)
-    expect(sums.map((s) => s.label)).toEqual(['13', '19', '17', '72', '39', '57'])
+    expect(sums.map((s) => s.label)).toEqual(['13', '19', '26', '38', '39', '57'])
     expect(entries.filter((t) => t.includes('1941'))).toHaveLength(1)
     // Overall production is denominated in IC. Only equipment breakdowns
     // use delivered pieces, even when both counts are available.

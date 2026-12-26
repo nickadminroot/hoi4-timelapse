@@ -184,7 +184,7 @@ export function fronts(
   if (periods)
     return frontHistories(repo, scene, selected, undefined, periods).map((row) => {
       const end = row.samples.at(-1)!
-      const pair = camps.map((k) => end.losses[0][end.codes.indexOf(k)])
+      const pair = camps.map((k) => end.values.front_losses[end.codes.indexOf(k)])
       if (!pair.every(Boolean)) throw Error('Missing camp on front ' + row.track)
       return {
         name: row.title!,

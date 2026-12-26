@@ -4,7 +4,7 @@ import { amount, byCost, equipmentNote, lossTotal, rows, type FrontFrame } from 
 import type { Position } from './staticFrontData'
 import { hair, ink, muted, paper } from './staticFrontArt'
 import { chartKey, damage, forces } from './frontHistory'
-import { lossKeys, overview, type Profile } from './staticFrontMetrics'
+import { overview, type Profile } from './staticFrontMetrics'
 import { tr } from './pageArt'
 import { face, sans } from './sidebar'
 import { msg } from '../src/i18n'
@@ -18,9 +18,6 @@ const left = 76,
 const captions: typeof rows = {
   ...rows,
   supply_ratio: ['crate', msg.supply],
-  people: rows.week_casualties,
-  ground: rows.week_ground_ic,
-  air: rows.week_air_ic,
 }
 export function drawSummary(
   c: CanvasRenderingContext2D,
@@ -35,7 +32,7 @@ export function drawSummary(
     sides,
     page: { row },
   } = frame
-  const { series, totals, counts, daily, days, time, starts } = overview(row, repo.meta.frames)
+  const { series, totals, daily, days, time, starts } = overview(row, repo.meta.frames)
   const label = (
     value: string,
     x: number,
@@ -162,8 +159,8 @@ export function drawSummary(
       bar(center + span / 2, y + 17, span * (frac - 1), 6, sides[1].color)
       if (frac && frac < 1) bar(center + span * (frac - 0.5) - 1, y + 17, 2, 6, paper)
     }
-    const labels = daily[lossKeys.indexOf(key)] ?? series[key].map((v) => v.mean)
-    for (const [j, mean] of labels.entries()) {
+    const readings = daily[key] ?? series[key].map((v) => v.mean)
+    for (const [j, mean] of readings.entries()) {
       const color = sides[j].color,
         align = j ? 'right' : 'left',
         x = j ? hi : lo
@@ -273,22 +270,22 @@ export function drawSummary(
   for (const [i, key] of [...forces.slice(1), 'supply_ratio'].entries()) profile(key, 252 + i * 74)
   label(equipmentNote, mid, 597, 19, end - start, 'center', muted, 540)
   header(tr('Средние потери за сутки', 'Average losses per day'), start, 643, end - start)
-  lossKeys.forEach((key, i) => profile(key, 717 + i * 76))
+  totals.forEach(({ key }, i) => profile(key, 717 + i * 76))
   header(tr('Суммарные потери за период', 'Total losses over the period'), left, 953, end - left)
-  for (const [k, data] of totals.entries()) {
+  for (const [k, { key, ledger: data, labels, priced }] of totals.entries()) {
     const w = 542,
       x = left + (k * (end - left - w)) / 2
-    caption(lossKeys[k], x + w / 2, 1016, 26, 212)
-    for (const [j, count] of counts[k].entries())
-      label(lossTotal(count), j ? x + w : x, 1016, 35, 163, j ? 'right' : 'left', sides[j].color, 770)
+    caption(key, x + w / 2, 1016, 26, 212)
+    for (const [j, reading] of labels.entries())
+      label(lossTotal(reading), j ? x + w : x, 1016, 35, 163, j ? 'right' : 'left', sides[j].color, 770)
     chart(data, x, 1067, w, 157)
     const [a, b] = data.map((v) => v.mean.value)
     if (a && b && Math.min(a, b) >= 0.005 && data.every((v) => v.mean.sign !== '≥')) {
       const d = Math.min(a, b)
       const ratio = `${fmt(a / d, 2)} ∶ ${fmt(b / d, 2)}`
-      const middle = x + w / 2 - (k ? 26 : 0)
+      const middle = x + w / 2 - (priced ? 26 : 0)
       label(ratio, middle, 1261, 27, 178)
-      if (k)
+      if (priced)
         label(
           byCost,
           middle + Math.min(178, c.measureText(ratio).width) / 2 + 10,

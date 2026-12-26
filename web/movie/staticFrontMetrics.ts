@@ -1,10 +1,9 @@
 import type { Replay } from '../src/data'
 import { supplyKey } from '../src/supply'
-import { costKeys, damage, forces, lossCounts, type History, type Reading } from './frontHistory'
+import { costKeys, damage, forces, lossRows, type History, type Reading } from './frontHistory'
 
 export type Trace = { mean: Reading; points: (number | null)[] }
 export type Profile = [Trace, Trace]
-export const lossKeys = ['people', 'ground', 'air']
 const missing: Reading = { value: null, sign: '' }
 
 // Use HOI4 hours, not the strictly increasing playback clock. A zero-time
@@ -56,6 +55,8 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
 
   // Interval deltas and totals share a denominator. Repeated saves and a
   // report at the start of a span belong to that span's nearest interval.
+  const dailyRate = ({ value, sign }: Reading) =>
+    days && value != null ? { value: value / days, sign } : missing
   const rates = (amounts: (number | null)[], sum: Reading): Trace => {
     const points: (number | null)[] = Array(samples.length).fill(null)
     let first = 0,
@@ -83,8 +84,7 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
       pending = 0
       seen = false
     }
-    const mean = days && sum.value != null ? { value: sum.value / days, sign: sum.sign } : missing
-    return { mean, points }
+    return { mean: dailyRate(sum), points }
   }
   damage.forEach((key, index) => {
     series[key] = pair((j) => {
@@ -95,10 +95,11 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
       return rates(delta, partial && !sum ? missing : { value: sum, sign: partial ? '≥' : '' })
     })
   })
-  const totals = lossKeys.map((key, k) => {
+  const daily: Record<string, Reading[]> = {}
+  const totals = lossRows.map(({ key, total, plot, priced }) => {
     const ledger = pair((j) => ({
-      mean: samples.at(-1)!.losses[k][j],
-      points: samples.map((s) => s.losses[k][j].value),
+      mean: samples.at(-1)!.values[plot.total][j],
+      points: samples.map((s) => s.values[plot.total][j].value),
     }))
     series[key] = pair((j) => {
       const { points, mean } = ledger[j]
@@ -113,15 +114,10 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
         mean,
       )
     })
-    return ledger
+    // Use the same readings as the last video frame, before rounding.
+    const labels = samples.at(-1)!.values[total]
+    daily[key] = labels.map(dailyRate)
+    return { key, ledger, labels, priced }
   })
-  // Counters are already clipped to the same PvP periods as the IC totals.
-  // Keep the count and its daily rate separate from all chart geometry.
-  const counts = lossKeys.map((_, k) =>
-    k === 0 ? totals[0].map((v) => v.mean) : samples.at(-1)!.values[lossCounts[k]],
-  )
-  const daily = counts.map((pair) =>
-    pair.map(({ value, sign }) => (days && value != null ? { value: value / days, sign } : missing)),
-  )
-  return { series, totals, counts, daily, days, time, starts }
+  return { series, totals, daily, days, time, starts }
 }

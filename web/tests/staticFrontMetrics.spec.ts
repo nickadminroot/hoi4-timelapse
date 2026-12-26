@@ -24,7 +24,7 @@ function report(dates: number[], values: number[], losses: number[], periods = [
       supply_need: n,
       supply_met: i === 0 ? 0 : n,
       front_losses: losses[i],
-      loss_ground_ic: 0,
+      loss_ground_ic: losses[i] * 2,
       loss_air_ic: losses[i] * 3,
       loss_aircraft: losses[i] / 10,
       week_casualties: 99999,
@@ -60,7 +60,7 @@ function report(dates: number[], values: number[], losses: number[], periods = [
 }
 
 test('static charts weight fielded strength by actual time and supply by demand; both sides share dates', () => {
-  const { days, time, series: s, totals, counts, daily } = report([0, 24, 96], [0, 100, 200], [500, 540, 600])
+  const { days, time, series: s, totals, daily } = report([0, 24, 96], [0, 100, 200], [500, 540, 600])
   expect(days).toBe(4)
   expect(time).toEqual([0, 0.25, 1])
   expect(s.soldiers[0].mean.value).toBe(125)
@@ -82,12 +82,14 @@ test('static charts weight fielded strength by actual time and supply by demand;
   expect(s.str_damage[0].mean.value).toBe(1.75)
   expect(s.people[0].mean.value).toBe(25)
   expect(s.people[0].points).toEqual([40, 40, 20])
-  expect(totals[0][0].points).toEqual([0, 40, 100])
+  expect(totals[0].ledger[0].points).toEqual([0, 40, 100])
   expect(s.air[0].points).toEqual([120, 120, 60])
   expect(s.air[0].mean.value).toBe(75)
-  expect(totals[2][0].points).toEqual([0, 120, 300])
-  expect(counts.map((p) => p[0].value)).toEqual([100, 300, 10])
-  expect(daily.map((p) => p[0].value)).toEqual([25, 75, 2.5])
+  expect(totals[2].ledger[0].points).toEqual([0, 120, 300])
+  expect(totals.map((p) => p.labels[0].value)).toEqual([100, 200, 10])
+  expect(daily.people[0].value).toBe(25)
+  expect(daily.ground[0].value).toBe(50)
+  expect(daily.air[0].value).toBe(2.5)
 })
 
 test('a gap in prices breaks the cost trace and hides the split while retaining the mean count', () => {
@@ -105,7 +107,6 @@ test('a gap contributes no time or losses to the selected intervals', () => {
     starts,
     series: s,
     totals,
-    counts,
     daily,
   } = report(
     [0, 24, 48, 200, 224],
@@ -121,9 +122,10 @@ test('a gap contributes no time or losses to the selected intervals', () => {
   expect(s.soldiers[0].mean.value).toBe(150)
   expect(s.people[0].mean.value).toBe(9)
   expect(s.org_damage[0].mean.value).toBe(5.5)
-  expect(totals[0][0].points).toEqual([0, 8, 15, 18])
-  expect(counts[1][0].value).toBe(54)
-  expect(daily[2][0].value).toBeCloseTo(0.9)
+  expect(totals[0].ledger[0].points).toEqual([0, 8, 15, 18])
+  expect(totals[1].labels[0].value).toBe(36)
+  expect(daily.ground[0].value).toBe(18)
+  expect(daily.air[0].value).toBeCloseTo(0.9)
 })
 
 test('repeat saves add no time and missing counters do not become zero or a seven-day estimate', () => {

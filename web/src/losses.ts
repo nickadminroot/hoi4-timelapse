@@ -119,14 +119,27 @@ export const ledgerUnit = (key: string) =>
 export const ledgerLoss = (key: string) =>
   ledgerKey(key) && !assetKey(key) && !['recovered', 'output', 'balance'].includes(component(key))
 export const weekPeople = 'week_casualties'
-export const defaultCurves = ['front_losses', 'loss_ground_ic', 'loss_aircraft']
+// The player, film and static report share the displayed quantities. Only
+// aircraft have a separate replacement-cost series for price comparisons.
+export const frontLossRows = [
+  { key: 'people', title: msg.lossesManpower, week: weekPeople, total: 'front_losses' },
+  { key: 'ground', title: msg.equipmentIc, week: 'week_ground_ic', total: 'loss_ground_ic' },
+  {
+    key: 'air',
+    title: msg.aircraft,
+    week: 'week_aircraft',
+    total: 'loss_aircraft',
+    cost: { week: 'week_air_ic', total: 'loss_air_ic' },
+  },
+]
+export const defaultCurves = frontLossRows.map((row) => row.total)
 export const triple = 'loss_charts'
-export const curveTitles = [msg.lossesManpower, msg.equipmentIc, msg.aircraft]
+export const curveTitles = frontLossRows.map((row) => row.title)
 export const curvesFor = (front: boolean) =>
   front ? defaultCurves : ['observed_casualties', ...defaultCurves.slice(1)]
 export const chartOptions = (keys: string[], front = true) =>
   curvesFor(front).every((k) => keys.includes(k)) ? [triple, ...keys] : keys
-export const weeklyRows = [weekPeople, 'week_ground_ic', 'week_aircraft']
+export const weeklyRows = frontLossRows.map((row) => row.week)
 export const costGroups = [
   msg.icLosses7Days,
   msg.icLossesCumulative,
