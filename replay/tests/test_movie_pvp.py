@@ -100,6 +100,28 @@ class PlayerFronts(unittest.TestCase):
             },
         )
 
+    def test_week_is_elapsed_time_in_one_uninterrupted_player_span(self):
+        for n in (1, 4, 6, 8):
+            self.fight(n)
+
+        def fronts():
+            return player_fronts(
+                self.db, self.players, 1, 8, lambda _: self.frame, min_hours=168
+            )
+
+        self.assertEqual(fronts(), {})  # gap at 5 separates two short contacts
+        self.players[5].add("FOE")
+        self.assertEqual(fronts()[7][0]["to"], 8)  # exactly 168 hours
+        self.db.execute("UPDATE frames SET hours=hours-1 WHERE frame=8")
+        self.assertEqual(fronts(), {})
+        self.db.execute("UPDATE frames SET hours=24 WHERE frame<=8")
+        self.assertEqual(fronts(), {})
+        self.players[5].remove("FOE")
+        self.db.execute("UPDATE frames SET hours=CASE WHEN frame<4 THEN 0 ELSE 168 END")
+        self.assertEqual(
+            fronts(), {7: [{"from": 1, "to": 4, "players": ["FOE", "VOL"]}]}
+        )
+
     def test_filter_both_chapters_and_preserve_page_duration(self):
         labels = [[7, "North"], [8, "South"]]
         parts = [

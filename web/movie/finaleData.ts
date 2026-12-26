@@ -30,6 +30,7 @@ export type Totals = {
   economy?: import('./economyData').EconomyData
   honours?: import('./honours').Honours
   frontStock?: FrontStock
+  playerFronts?: Plan['playerFronts']
   years: number[]
   partial: number[]
   ends: (number | null)[]

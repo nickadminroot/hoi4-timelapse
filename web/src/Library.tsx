@@ -1,8 +1,8 @@
 import { diagnostic } from './i18n/diagnostics'
-import { msg, decimal } from './i18n'
+import { msg, decimal, language } from './i18n'
 import { LanguageSelect } from './LanguageSelect'
 import type { Player } from './player'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   ArchiveRestore,
@@ -16,8 +16,10 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
+  Copy,
   FileSearch,
   FolderInput,
+  Images,
   Layers,
   LibraryBig,
   LoaderCircle,
@@ -271,7 +273,31 @@ function FileInfo({ data: b }: { data: Bundle }) {
     </>
   )
 }
+function ReportFolder({ path }: { path: string }) {
+  const [note, notify] = useState('')
+  async function copyPath() {
+    try {
+      await navigator.clipboard.writeText(path)
+      notify(msg.folderPathCopied)
+    } catch {
+      notify(msg.browserBlockedCopying)
+    }
+  }
+  return (
+    <>
+      <p className="row lib-output">
+        <code className="mono">{path}</code>
+        <Button icon={Copy} tip={msg.copyFolderPath} onClick={copyPath} />
+      </p>
+      {note && <p>{note}</p>}
+    </>
+  )
+}
 function Status({ job: j }: { job: Job }) {
+  const images = j.action === 'images'
+  const title = images
+    ? [msg.quickExport, j.title].filter(Boolean).join(' · ')
+    : j.title || msg.importCampaign
   return (
     <div className={'lib-status ' + j.status} role="status">
       <div className="row">
@@ -282,16 +308,17 @@ function Status({ job: j }: { job: Job }) {
         ) : (
           <CircleAlert size={17} />
         )}
-        <b>{j.title || msg.importCampaign}</b>
-        {!!j.done && (
+        <b>{title}</b>
+        {(!!j.done || (images && j.status === 'done')) && (
           <span className="mono">
-            {j.done}
-            {j.total ? ' / ' + j.total : ''}
+            {fmt(j.done)}
+            {images ? ' PNG' : j.total ? ' / ' + fmt(j.total) : ''}
           </span>
         )}
       </div>
       {j.status === 'running' && <progress max={j.total || 1} value={j.total ? j.done : undefined} />}
       <p>{diagnostic(j.stage)}</p>
+      {images && j.status === 'done' && j.output && <ReportFolder key={j.output} path={j.output} />}
     </div>
   )
 }
@@ -299,6 +326,7 @@ function Entry({
   c,
   active,
   onView,
+  onExport,
   manage,
   running,
   available,
@@ -308,6 +336,7 @@ function Entry({
   c: Campaign
   active: boolean
   onView: () => void
+  onExport: () => void
   manage: () => void
   running: boolean
   available: boolean
@@ -316,7 +345,7 @@ function Entry({
 }) {
   return (
     <section className={'lib-entry' + (active ? ' lib-active' : '')}>
-      <div className="row between">
+      <div className="row between lib-entry-head">
         <div className="row">
           <h3>{c.title}</h3>
           {c.archived && (
@@ -333,14 +362,20 @@ function Entry({
             {msg.restoreReplay}
           </button>
         ) : (
-          <button
-            className={'action ' + (active ? 'quiet' : 'primary')}
-            disabled={!available}
-            onClick={onView}
-          >
-            <Play size={13} fill="currentColor" />
-            {active ? msg.return : msg.watch}
-          </button>
+          <div className="row lib-actions">
+            <button
+              className={'action ' + (active ? 'quiet' : 'primary')}
+              disabled={!available}
+              onClick={onView}
+            >
+              <Play size={13} fill="currentColor" />
+              {active ? msg.return : msg.watch}
+            </button>
+            <button className="action" title={msg.quickExportHint} disabled={running} onClick={onExport}>
+              <Images size={15} />
+              {msg.quickExport}
+            </button>
+          </div>
         )}
       </div>
       <div className="lib-dates row">
@@ -536,6 +571,7 @@ export function Library({
   close?: () => void
 }) {
   const active = player?.repo.c
+  const list = useRef<HTMLDivElement>(null)
   const [draft] = useState<Form | undefined>(() => history.state?.draft)
   const [listing, show] = useState<Listing>(),
     [view, open] = useState<View>(draft ? 'import' : 'list'),
@@ -593,6 +629,31 @@ export function Library({
     if ('game' in x || 'mods' in x) read(undefined)
     set({ ...form, ...x })
     fail('')
+  }
+  async function exportImages(c: Campaign) {
+    if (!listing || busy || running) return
+    const job: Job = {
+      id: c.id,
+      title: c.title,
+      action: 'images',
+      status: 'running',
+      stage: msg.server.preparingReport,
+      started: Date.now() / 1000,
+      done: 0,
+      total: 0,
+    }
+    list.current?.scrollTo(0, 0)
+    lock('images')
+    fail('')
+    show({ ...listing, job })
+    try {
+      await request('/api/images', undefined, { id: c.id, language })
+      bump((x) => x + 1)
+    } catch (e) {
+      show({ ...listing, job: { ...job, status: 'error', stage: (e as Error).message } })
+    } finally {
+      lock('')
+    }
   }
   async function submit(
     mode: 'profile' | 'preview' | 'verify' | 'import' | 'storage' | 'archive' | 'restore',
@@ -691,7 +752,12 @@ export function Library({
             }}
           />
           {view === 'list' ? (
-            <Button tip={msg.refreshLibrary} icon={RefreshCw} onClick={() => bump((x) => x + 1)} />
+            <Button
+              tip={msg.refreshLibrary}
+              icon={RefreshCw}
+              disabled={!!busy}
+              onClick={() => bump((x) => x + 1)}
+            />
           ) : (
             <Button tip={msg.backToLibrary} icon={ArrowLeft} disabled={!!busy} onClick={() => page('list')}>
               {msg.backToList}
@@ -709,13 +775,14 @@ export function Library({
               {msg.importCampaign}
             </button>
           </div>
-          <div className="d-body lib-list">
+          <div className="d-body lib-list" ref={list}>
             {listing?.job && <Status job={listing.job} />}
             {rows.map((c) => (
               <Entry
                 c={c}
                 key={c.id}
                 onView={() => choose(c)}
+                onExport={() => void exportImages(c)}
                 onProfile={() => void submit('profile', c)}
                 active={active?.id === c.id && !c.archived && active.revision === c.revision}
                 running={running || !!busy}
@@ -926,7 +993,7 @@ export function Library({
           {error}
         </p>
       )}
-      {busy && (
+      {busy && busy !== 'images' && (
         <div className="lib-busy row" role="status">
           <LoaderCircle size={16} className="spin" />
           {busy === 'import' ? msg.startingImport : msg.readingGameFiles}
@@ -957,7 +1024,11 @@ export function Library({
             disabled={running || disabled || !form.source.trim()}
             onClick={() => void submit('import')}
           >
-            {running ? msg.importInProgress : msg.import}
+            {running
+              ? listing.job?.action === 'images'
+                ? msg.exportInProgress
+                : msg.importInProgress
+              : msg.import}
             <ArrowRight size={15} />
           </button>
         </footer>

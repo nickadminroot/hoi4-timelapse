@@ -196,14 +196,22 @@ export function frontHistories(
   selected?: [number, string][],
   stock?: FrontStock,
   periods?: Plan['playerFronts'],
+  allPlayers = false,
 ): History[] {
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
+  const titles = new Map(selected)
   const rows = Object.entries(repo.series.fronts).flatMap(([key, v]) => {
-    if (periods && !periods[+key]) return []
-    if (selected && !selected.some(([track]) => track === +key)) return []
+    if ((allPlayers || periods) && !periods?.[+key]?.length) return []
+    if (!allPlayers && selected && !titles.has(+key)) return []
     return history(+key, v, repo, scene, stock?.[+key], periods?.[+key]) ?? []
   })
+  // A static report has room for every confirmed contact, even a single
+  // observation before the ledger records losses. Film titles are optional.
+  if (allPlayers)
+    return rows
+      .sort((a, b) => a.last - b.last || a.track - b.track)
+      .map((row) => ({ ...row, title: titles.get(row.track) }))
   if (selected) {
     const byTrack = new Map(rows.map((row) => [row.track, row]))
     return selected.map(([track, title]) => {

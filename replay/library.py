@@ -463,6 +463,7 @@ class Library:
                     self.job
                     and self.job["id"] == ident
                     and self.job["status"] == "running"
+                    and self.job["action"] != "images"
                 ):
                     raise ValueError("Идёт архивация партии")
                 campaign.readers += 1
@@ -520,7 +521,7 @@ class Library:
         return self._start("import", secrets.token_hex(8), params, background)
 
     def manage(self, action, data, background=True):
-        if action not in ("archive", "restore"):
+        if action not in ("archive", "restore", "images"):
             raise ValueError("Нет такой команды")
         return self._start(action, str(data.get("id")), data, background)
 
@@ -529,7 +530,14 @@ class Library:
             if self.job and self.job["status"] == "running":
                 raise ValueError("Библиотека уже выполняет другую задачу")
             campaign = self.items.get(ident)
-            if action != "import":
+            if action == "images":
+                if not campaign or campaign.item.get("archived"):
+                    raise ValueError("Выберите доступную партию")
+                language = params.get("language", "ru")
+                if language not in ("ru", "en"):
+                    raise ValueError("Неизвестный язык отчёта")
+                params = {"title": campaign.item["title"], "language": language}
+            elif action != "import":
                 if not campaign or bool(campaign.item.get("archived")) != (
                     action == "restore"
                 ):
@@ -547,7 +555,9 @@ class Library:
             self.job = {
                 "id": ident,
                 "action": action,
-                "stage": "Открытие архива",
+                "stage": "Подготовка отчёта"
+                if action == "images"
+                else "Открытие архива",
                 "status": "running",
                 "done": 0,
                 "total": 0,
@@ -572,6 +582,23 @@ class Library:
                 self.job = dict(self.job, stage=stage, done=done, total=total)
 
         try:
+            if action == "images":
+                from . import image_report
+
+                ensure_built(web=False)
+                output, count = image_report.export(
+                    campaign, params["language"], report
+                )
+                with self.lock:
+                    self.job = dict(
+                        self.job,
+                        status="done",
+                        stage="Готово",
+                        done=count,
+                        total=count,
+                        output=str(output),
+                    )
+                return
             if action == "archive":
                 with self.lock:
                     self.lock.wait_for(lambda: not campaign.readers)

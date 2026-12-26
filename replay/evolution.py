@@ -234,7 +234,8 @@ def restore_designs(db, root, first, last, options, designs):
     for s in designs["series"]:
         prefix = s["id"].rsplit(":", 1)[0]
         for d in s["stages"]:
-            values = annotations["versions"].get(f"{prefix}:{d['revision']}", {})
+            key = d.get("catalogueId", f"{prefix}:{d['revision']}")
+            values = annotations["versions"].get(key, {})
             # A merged film stage may start on a different save. Never move
             # the representative's bonuses back to that earlier date.
             if values.get("effects", {}).get("frame") != d["first"]:

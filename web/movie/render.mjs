@@ -1,11 +1,12 @@
 // Offline recording. A temporary loopback server serves only published frame data
 // and pipes frames in order to one FFmpeg process at a time.
 import { build } from 'vite'
+import { gallery } from './gallery.mjs'
 import { chromium } from '@playwright/test'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { createWriteStream } from 'node:fs'
+import { createWriteStream, existsSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { createServer } from 'node:http'
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises'
@@ -30,7 +31,6 @@ const preference = (name) =>
     if (e.code !== 'ENOENT') throw e
   })
 c.camps = plan.camps ?? (await preference('camps.json')) ?? ''
-if (c.camps) c.campColors = await preference('camp-colors.json')
 if (plan.shots && (plan.scene || !Array.isArray(plan.shots) || plan.shots.length !== 1))
   throw Error('Expected one European scene')
 const scene = (plan.scene ??= plan.shots?.[0] ?? (images ? {} : undefined))
@@ -128,12 +128,24 @@ function videoOptions() {
 }
 scene.from ??= 1
 scene.to ??= c.count
+if (images && !c.camps) {
+  const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
+  const { stdout } = await promisify(execFile)(
+    process.env.PYTHON || 'python3',
+    ['-B', '-m', 'replay.image_report', db, resolve(repo), String(scene.from), String(scene.to)],
+    { cwd: fileURLToPath(new URL('../../', import.meta.url)) },
+  )
+  c.camps = stdout.trim()
+  if (!c.camps) throw Error('В выбранной ветке нет войн для сравнения лагерей')
+}
+if (c.camps) c.campColors = await preference('camp-colors.json')
 const onlyFinale = images || mode === 'finale' || mode === 'proof'
 const parts = [scene, ...(mode === 'audit' ? [] : (plan.finale ?? []))]
 if (onlyFinale && parts.length === 1) throw Error('Missing finale')
 if (parts.length > 1 && (!c.camps || !plan.scene || plan.shots))
   throw Error('The finale requires a two-camp scene')
 for (const part of parts.slice(1)) {
+  if (images && plan.quick && plan.language === 'en' && part.titleEn) part.title = part.titleEn
   if (!part.title || (part.side != null && !['F:A', 'F:B'].includes(part.side)))
     throw Error('Invalid finale chapter')
 }
@@ -315,13 +327,39 @@ const server = createServer(async (req, res) => {
     res.end(String(e))
   }
 })
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM || undefined,
-  args:
-    process.env.CHRONOS_GPU === 'vulkan'
+const launch = (vulkan) =>
+  chromium.launch({
+    executablePath:
+      process.env.CHROMIUM ||
+      (images && !existsSync(chromium.executablePath()) && existsSync('/usr/bin/chromium')
+        ? '/usr/bin/chromium'
+        : undefined),
+    args: vulkan
       ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=vulkan']
       : ['--enable-unsafe-swiftshader'],
-})
+  })
+async function openBrowser() {
+  // Software rendering is expensive on large historical front maps. Only
+  // automatically opt into Vulkan when we find a GPU and WebGL actually works.
+  if (images && plan.quick && !process.env.CHRONOS_GPU && process.platform === 'linux') {
+    let accelerated
+    try {
+      const { stdout } = await promisify(execFile)('vulkaninfo', ['--summary'], { timeout: 3000 })
+      if (/PHYSICAL_DEVICE_TYPE_(DISCRETE|INTEGRATED)_GPU/.test(stdout)) {
+        accelerated = await launch(true)
+        const probe = await accelerated.newPage()
+        const ok = await probe.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+        await probe.close()
+        if (ok) return accelerated
+      }
+    } catch {
+      /* No Vulkan support on this host. */
+    }
+    await accelerated?.close()
+  }
+  return launch(process.env.CHRONOS_GPU === 'vulkan')
+}
+const browser = await openBrowser()
 try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -354,6 +392,7 @@ try {
       mark = Date.now()
     if (images) {
       const sheets = await page.evaluate(() => studio.sheets())
+      if (!sheets.length && plan.quick && ['frontHistory', 'designs'].includes(part.compare)) continue
       if (!sheets.length) throw Error('No static pages for ' + title)
       for (const [i, sheet] of sheets.entries()) {
         const name = `${num}-${sheet.key}.png`
@@ -361,7 +400,7 @@ try {
           throw Error('Invalid sheet ' + name)
         png = resolve(out, `.${token}.png`)
         try {
-          await page.evaluate((i) => studio.saveSheet(i), i)
+          sheet.title = await page.evaluate((i) => studio.saveSheet(i), i)
           await rename(png, resolve(out, name))
         } finally {
           await rm(png, { force: true })
@@ -431,7 +470,14 @@ try {
     )
   }
   if (images) {
-    const metadata = { campaign: c.id, from: scene.from, to: scene.to, language }
+    const metadata = {
+      campaign: c.id,
+      from: scene.from,
+      to: scene.to,
+      language,
+      camps: c.camps,
+      quick: !!plan.quick,
+    }
     const name = resolve(out, 'images.json')
     const earlier = subset
       ? await json(name).catch((err) => {
@@ -446,6 +492,11 @@ try {
     const temp = resolve(out, `.${token}.json`)
     await writeFile(temp, JSON.stringify(index, null, 2) + '\n')
     await rename(temp, name)
+    if (plan.quick) {
+      const page = resolve(out, `.${token}.html`)
+      await writeFile(page, gallery(c.title, index))
+      await rename(page, resolve(out, 'index.html'))
+    }
     console.log(`${files.length} PNG · ${out}`)
   }
 } finally {

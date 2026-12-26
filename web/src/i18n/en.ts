@@ -659,7 +659,7 @@ export const en: typeof ru = {
   twoCamps: 'Two camps',
   campWarColors: 'Camp colours only for countries at war',
   campsHint:
-    'The player traces wars and alliances. Statistics include future members from the start or when their country emerges. Only countries at war receive a colour on the map, regardless of their opponent. A side switch takes effect at the first save that confirms it.',
+    'The default is the largest military producer in the war with the most casualties. The player traces wars and alliances. Statistics include future members from the start or when their country emerges. Only countries at war receive a colour on the map, regardless of their opponent. A side switch takes effect at the first save that confirms it.',
   factionsHint:
     'Membership changes as countries join and leave in-game factions. Two camps lets you compare future allies and opponents from the start of the campaign.',
   anchorCountry: 'Anchor country',
@@ -1587,6 +1587,12 @@ export const en: typeof ru = {
   noDirectoryReplacementsViaReplacePath: 'No directory replacements via replace_path',
   profileNotes: 'Profile notes · ',
   importCampaign: 'Import campaign',
+  quickExport: 'Quick export',
+  quickExportHint:
+    'Save a PNG report without video. It covers statistics for both camps, PvP fronts lasting at least seven in-game days and the evolution of division templates, tanks and aircraft used in combat.',
+  exportInProgress: 'Export in progress',
+  copyFolderPath: 'Copy report folder path',
+  folderPathCopied: 'Folder path copied',
   archiveReplay: 'Archive campaign',
   archived: 'Archived',
   restoreReplay: 'Restore',
@@ -2366,6 +2372,16 @@ export const en: typeof ru = {
   // Published server diagnostics and saved profile warnings
   server: {
     savingProfile: 'Saving game profile',
+    preparingReport: 'Preparing report',
+    savingPng: 'Saving PNG files',
+    reportCampaign: 'Choose an available campaign',
+    reportLanguage: 'Unknown report language',
+    reportNode: 'PNG export requires Node.js',
+    reportChromium: 'Install Chromium for Playwright in the web directory',
+    reportWars: 'There are no wars in this recording to compare',
+    reportSaves: 'The report requires two saves from different dates on the same branch',
+    reportLog: 'Could not save the PNG report. See the player log',
+    reportFailed: 'Could not save the PNG report. {}',
     checkingProfile: 'Verifying saved profile',
     unpackingProfile: 'Unpacking game profile',
     badProfileArchive: 'Game profile archive is damaged',

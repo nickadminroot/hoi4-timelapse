@@ -45,6 +45,8 @@ export type Campaign = Profile & {
 }
 export type Job = {
   id: string
+  action?: 'import' | 'archive' | 'restore' | 'images'
+  output?: string
   title: string
   status: string
   stage: string
@@ -375,7 +377,7 @@ export async function request<T>(path: string, signal?: AbortSignal, body?: unkn
 }
 export const getLibrary = (signal?: AbortSignal) => request<Library>('/api/library', signal)
 export function playable(c: Campaign, job?: Job | null) {
-  return !c.archived && !(job?.status === 'running' && job.id === c.id)
+  return !c.archived && !(job?.status === 'running' && job.id === c.id && job.action !== 'images')
 }
 export function api(c: Campaign, route: string) {
   const extra =

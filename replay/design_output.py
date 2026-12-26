@@ -216,7 +216,7 @@ def batches(items, classes, totals, days, journal=None, archetypes=None):
             yield lines, targets, delta
 
 
-def record(db, first, last, hours, gear, root, see, *, timeline=False):
+def record(db, first, last, hours, gear, root, see, *, timeline=False, present=None):
     roles = _roles(root)
     totals = _reports(db, first, last, roles)
     ticks, history, archetypes = observations(db, root, totals, first, last)
@@ -245,6 +245,8 @@ def record(db, first, last, hours, gear, root, see, *, timeline=False):
         (last, first, last),
     )
     for (i, tag), group in groupby(rows, key=lambda r: (r[0], r[1])):
+        if present is not None and not present(i, tag):
+            continue
         daily = {}
         days = (hours[i + 1] - hours[i]) / 24 if i < last else 0
         items = []

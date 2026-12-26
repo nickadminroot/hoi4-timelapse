@@ -226,7 +226,8 @@ export class Finale extends PageArt {
           this.plan.scene,
           part.fronts,
           this.stats.frontStock,
-          this.plan.playerFronts,
+          this.stats.playerFronts ?? this.plan.playerFronts,
+          this.stats.playerFronts != null,
         )
         if (!this.histories.length && this.map) throw Error('No major fronts in the selected scene')
         return
@@ -998,11 +999,12 @@ export class Finale extends PageArt {
       if (this.stats.naval) cells.push(full(() => shipyards(this, side, Infinity)))
       for (let page = 0; page * 22 < this.members.length; page++)
         cells.push(full(() => this.roll(page * 7 + 5)))
-      return [panels(this, side === 'F:A' ? 'camp-a' : 'camp-b', title, cells, 2)]
+      return [panels(this, side === 'F:A' ? 'camp-a' : 'camp-b', this.names[side] || title, cells, 2)]
     }
     const { compare } = part
     if (compare === 'designs') return designSheets(this, part.series, title)
-    if (this.histories.length) return this.histories.map(front)
+    if (this.histories.length || (compare === 'frontHistory' && this.stats.playerFronts))
+      return this.histories.map(front)
     if (compare === 'frontHistory')
       return [
         panels(this, 'fronts', title, [

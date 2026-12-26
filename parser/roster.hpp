@@ -10,9 +10,6 @@ struct Seat {
   string tag, user;
   int leader = -1;
 };
-struct Orders {
-  int groups = 0, orders = 0, templates = 0, targets = 0;
-};
 struct Roster {
   bool present = false;
   vector<Seat> seats;
@@ -35,33 +32,38 @@ template <class Add> void read_seats(Reader &r, Add add) {
   });
 }
 
-inline Roster roster(View bytes) {
+inline void read_theatres(Reader &r, Orders &a) {
   enum : unsigned short {
-    ai = 11079,
-    force_concentration_target = 11171,
-    theatres = 12217,
     theatre = 12058,
     orders_group = 12462,
     order_instance = 13815,
     target_template = 13959,
   };
+  auto group = [&](Token k, Token v) {
+    if (k.code != orders_group || !v.object())
+      return;
+    ++a.groups;
+    r.each([&](Token t, Token value) {
+      if (t.code == order_instance && value.object())
+        ++a.orders;
+      if (t.code == target_template && value.object())
+        ++a.templates;
+    });
+  };
+  r.each([&](Token key, Token item) {
+    if (key.code == theatre && item.object())
+      r.each(group);
+  });
+}
+
+inline Roster roster(View bytes) {
+  enum : unsigned short { ai = 11079, force_concentration_target = 11171 };
   Reader r(bytes);
   Roster out;
   auto country = [&](Token tag, Token block) {
     if (!tag.text() || !block.object())
       return;
     Orders a;
-    auto group = [&](Token k, Token v) {
-      if (k.code != orders_group || !v.object())
-        return;
-      ++a.groups;
-      r.each([&](Token t, Token value) {
-        if (t.code == order_instance && value.object())
-          ++a.orders;
-        if (t.code == target_template && value.object())
-          ++a.templates;
-      });
-    };
     r.each([&](Token k, Token v) {
       if (!v.object())
         return;
@@ -70,11 +72,8 @@ inline Roster roster(View bytes) {
           if (key.code == force_concentration_target && item.object())
             ++a.targets;
         });
-      if (k.code == theatres)
-        r.each([&](Token key, Token item) {
-          if (key.code == theatre && item.object())
-            r.each(group);
-        });
+      if (k.code == key::theatres)
+        read_theatres(r, a);
     });
     out.armies[tag.raw()] = a;
   };

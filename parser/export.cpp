@@ -512,6 +512,8 @@ struct Writer {
     for (auto &[tag, c] : f.countries) {
       db.row("countries", n, tag, c.original, c.cosmetic, c.capital,
              ref(c.faction), c.side(tag), c.fighting, colors.at(tag));
+      if (c.army.groups || seats.contains(tag))
+        db.row("army_orders", n, tag, c.army.groups, c.army.orders);
     }
     for (const auto &[tag, equipment] : f.deploying)
       for (const auto &[model, amount] : equipment)

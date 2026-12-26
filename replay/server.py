@@ -167,7 +167,7 @@ class Player(BaseHTTPRequestHandler):
             if path == "/api/storage":
                 with self.server.slots:
                     return self.send_json(library.storage_info(str(data.get("id"))))
-            if path in ("/api/archive", "/api/restore"):
+            if path in ("/api/archive", "/api/restore", "/api/images"):
                 ident = library.manage(path.split("/")[-1], data)
                 return self.send_json({"id": ident}, status=202)
             if path == "/api/import":
@@ -247,7 +247,15 @@ class Player(BaseHTTPRequestHandler):
             return self.send_data(c.naval, compressed=True, cache=CACHE)
         if len(parts) == 2 and what == "camps":
             with self.server.slots:
-                return self.send_json(camps(c.database, param("anchor")))
+                anchor = param("anchor")
+                if not anchor:
+                    from .evolution import bounds
+                    from .image_war import choose_anchor
+
+                    with snapshot(c.database) as db:
+                        branch = bounds(db, param("frame", True) or c.item["featured"])
+                        anchor = choose_anchor(db, c.folder, *branch)
+                return self.send_json(camps(c.database, anchor))
         if len(parts) == 2 and what == "clashes":
             with self.server.slots:
                 data = clashes(c.database)

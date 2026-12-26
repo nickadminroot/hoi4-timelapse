@@ -61,6 +61,8 @@ export type DesignStage = {
   line: DesignUnit[]
   support: DesignUnit[]
   modules: DesignModule[]
+  // Unique battles involving this division template revision.
+  battles?: number
   // Distinct divisions/ships observed in combat or peak equipment with fighting units.
   combat: number | null
   // Distinct divisions seen in combat in both this and the preceding stage.
@@ -82,9 +84,17 @@ export type DesignSeries = {
   tag: string
   side: 'F:A' | 'F:B' | null
   title: string
+  // Family totals. A battle can include more than one revision.
+  battles?: number
+  produced?: number | null
   stages: DesignStage[]
 }
-export type DesignData = { series: DesignSeries[]; picks: string[]; art?: Record<string, string> }
+export type DesignData = {
+  series: DesignSeries[]
+  picks: string[]
+  art?: Record<string, string>
+  quick?: boolean
+}
 
 export function layout(group: FormationGroup) {
   const w = Math.max(group.width ?? 0, ...group.cells.map((c) => 1 + c.x)),

@@ -720,6 +720,10 @@ struct Decoder {
       case key::diplomacy:
         diplomacy(n);
         break;
+      case key::theatres:
+        if (b.object())
+          read_theatres(r, c.army);
+        break;
       case key::units:
         r.each([&](Token k, Token) {
           if (k.code == key::division) {

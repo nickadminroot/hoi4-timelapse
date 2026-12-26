@@ -1,16 +1,60 @@
 {
   "language": "ru",
+  "quick": true,
   "finale": [
-    { "side": "F:A", "title": "Производство и потери первого лагеря" },
-    { "side": "F:B", "title": "Производство и потери второго лагеря" },
-    { "title": "Производство и потери по годам" },
-    { "compare": "naval", "title": "Флот" },
-    { "compare": "industry", "title": "Промышленность" },
-    { "compare": "construction", "title": "Строительство" },
-    { "compare": "resources", "title": "Ресурсы" },
-    { "compare": "fuel", "title": "Топливо" },
-    { "compare": "frontHistory", "title": "История фронтов" },
-    { "compare": "designs", "title": "Дивизии и техника" },
-    { "compare": "honours", "title": "Зал славы" }
+    {
+      "side": "F:A",
+      "title": "Производство и потери первого лагеря",
+      "titleEn": "Production and losses of the first camp"
+    },
+    {
+      "side": "F:B",
+      "title": "Производство и потери второго лагеря",
+      "titleEn": "Production and losses of the second camp"
+    },
+    {
+      "title": "Производство и потери по годам",
+      "titleEn": "Annual production and losses"
+    },
+    {
+      "compare": "naval",
+      "title": "Флот",
+      "titleEn": "Navy"
+    },
+    {
+      "compare": "industry",
+      "title": "Промышленность",
+      "titleEn": "Industry"
+    },
+    {
+      "compare": "construction",
+      "title": "Строительство",
+      "titleEn": "Construction"
+    },
+    {
+      "compare": "resources",
+      "title": "Ресурсы",
+      "titleEn": "Resources"
+    },
+    {
+      "compare": "fuel",
+      "title": "Топливо",
+      "titleEn": "Fuel"
+    },
+    {
+      "compare": "frontHistory",
+      "title": "История фронтов",
+      "titleEn": "Front history"
+    },
+    {
+      "compare": "designs",
+      "title": "Дивизии и техника",
+      "titleEn": "Divisions and equipment"
+    },
+    {
+      "compare": "honours",
+      "title": "Зал славы",
+      "titleEn": "Hall of fame"
+    }
   ]
 }

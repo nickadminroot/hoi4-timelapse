@@ -22,7 +22,7 @@ export function CampSettings({ p }: { p: Player }) {
     const abort = new AbortController()
     fail('')
     request<CampPlan>(
-      api(repo.c, `camps${anchor ? '?anchor=' + encodeURIComponent(anchor) : ''}`),
+      api(repo.c, `camps?${anchor ? 'anchor=' + encodeURIComponent(anchor) : 'frame=' + frame}`),
       abort.signal,
     )
       .then((data) => {

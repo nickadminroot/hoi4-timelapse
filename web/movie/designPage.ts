@@ -23,26 +23,60 @@ const green = '#0b7063',
 const left = 108,
   width = 1016,
   right = 1184,
-  edge = 1812
+  edge = 1812,
+  stride = width + 60,
+  rowHeight = 1080,
+  singleWidth = edge + left
 
-export function selectedSeries(data: DesignData, ids = data.picks) {
+export function selectedSeries(data: DesignData, ids = data.picks, quick = data.quick === true) {
   if (new Set(ids).size !== ids.length) throw Error('Duplicate design series')
   return ids.map((id) => {
     const row = data.series.find((item) => item.id === id)
-    if (!row?.stages.length || row.stages.length > 3) throw Error('Check design series ' + id)
+    if (!row?.stages.length || (!quick && row.stages.length > 3)) throw Error('Check design series ' + id)
     return row
   })
 }
 function duration(s: DesignSeries) {
   return 6 + 3 * s.stages.length
 }
-function title(a: PageArt, s: DesignSeries) {
+function countryName(a: PageArt, s: DesignSeries) {
+  return repoName(a.repo, s.tag, a.stats.sides[s.side ?? 'F:A'].flags[s.tag]?.[1])
+}
+function title(a: PageArt, s: DesignSeries, print?: { first: number; last: number; color: string }) {
   const flag = a.flag(s.tag, s.side ?? 'F:A'),
-    country = repoName(a.repo, s.tag, a.stats.sides[s.side ?? 'F:A'].flags[s.tag]?.[1])
+    country = countryName(a, s)
   if (flag) a.flagMark(flag, left, 99, 99)
-  const x = flag ? 236 : left
-  a.headingText(country + ' · ' + s.title, x, 98, 1450 - x)
-  a.small(labels[s.kind], edge, 100, 'right', muted, 346)
+  const x = flag ? 236 : left,
+    name = country + ' · ' + s.title
+  if (!print) {
+    a.headingText(name, x, 98, 1450 - x)
+    a.small(labels[s.kind], edge, 100, 'right', muted, 346)
+    return
+  }
+  const { first, last, color } = print,
+    end = edge + (last - first) * stride,
+    total = s.stages.length,
+    count = s.kind === 'division' ? s.battles : s.produced,
+    metricWidth = 372,
+    gap = 32,
+    room = end - x - 380 - (count != null ? metricWidth + gap : 0)
+  a.headingText(name, x, 98, room)
+  if (count != null) {
+    const metric =
+      s.kind === 'division'
+        ? msg.battles + ' · ' + fmt(count)
+        : tr('Выпуск', 'Output') + ' · ' + fmt(count) + ' ' + tr('шт.', count === 1 ? 'unit' : 'units')
+    const at = x + Math.min(room, a.c.measureText(name).width) + gap
+    a.label(metric, at, 100, 38, 740, 'left', color, metricWidth)
+    if (s.kind !== 'division' && s.stages.some((d) => d.estimatedProduction))
+      a.label(tr('Оценка по сейвам', 'Estimated from saves'), at, 134, 21, 550, 'left', muted, metricWidth)
+  }
+  a.small(labels[s.kind], end, total > 3 ? 77 : 100, 'right', muted, 346)
+  if (total > 3) {
+    const range = first === last ? String(last) : `${first}–${last}`
+    const part = first === 1 ? tr('Версии', 'Versions') : tr('Продолжение', 'Continued')
+    a.label(part + ' · ' + range + tr(' из ', ' of ') + total, end, 116, 28, 690, 'right', color, 360)
+  }
 }
 function interval(d: DesignStage) {
   return (
@@ -102,12 +136,13 @@ function battle(d: DesignStage) {
   if (stats.breakthrough_factor) lines.push(tr('Прорыв ', 'Breakthrough ') + sign(stats.breakthrough_factor))
   return lines
 }
-function impact(a: PageArt, s: DesignSeries, d: DesignStage, color: string) {
+function impact(a: PageArt, s: DesignSeries, d: DesignStage, color: string, battles?: number) {
   const rows = facts(s, d)
+  const factsWidth = battles != null && rows.length === 2 ? 510 : 400
   a.line(left, 928, left + width, 928, color + '72', 1.8)
   const bonuses = s.kind === 'division' ? battle(d) : []
   if (bonuses.length) {
-    const x = left + 422
+    const x = left + factsWidth + 22
     const pair = [bonuses[0], bonuses[1]]
     if (bonuses.length > 2) {
       if (bonuses.length > 3) pair[0] += '   /   ' + bonuses[3]
@@ -132,7 +167,8 @@ function impact(a: PageArt, s: DesignSeries, d: DesignStage, color: string) {
       muted,
       width,
     )
-  const step = bonuses.length ? 200 : Math.min(width / rows.length, 465)
+  if (battles != null) rows.push([msg.battles, fmt(battles)])
+  const step = bonuses.length ? factsWidth / Math.max(2, rows.length) : Math.min(width / rows.length, 465)
   for (const [i, [label, value]] of rows.entries()) {
     const x = left + i * step
     a.label(label, x, 960, 26, 595, 'left', muted, step - 15)
@@ -496,7 +532,7 @@ function equipment(
 export function designSection(a: PageArt, ids?: string[]): Section {
   const data = a.stats.designs
   if (!data) throw Error('Missing design catalogue')
-  const series = selectedSeries(data, ids)
+  const series = selectedSeries(data, ids, false)
   if (!series.length) throw Error('No qualifying designs for this chapter')
   let seconds = 0
   const pages = series.map((s) => {
@@ -527,44 +563,83 @@ export function designSection(a: PageArt, ids?: string[]): Section {
   }
 }
 
-// In print, read the stages from left to right against a single table.
-// Keep the same grid, module artwork, production facts and dated stats as film.
-export function designSheets(a: PageArt, ids: string[] | undefined, heading: string): Sheet[] {
-  const selected = selectedSeries(a.stats.designs!, ids)
-  const stride = width + 60,
-    row = 1080,
+// Each printed block has one designer per stage and a shared comparison table.
+// Keep the original series for change markers across row and page boundaries.
+type PrintBlock = { series: DesignSeries; first: number; width: number }
+function printRows(series: DesignSeries[], quick: boolean) {
+  const rows: PrintBlock[][] = []
+  for (const s of series) {
+    for (let first = 0; first < s.stages.length; first += 3) {
+      const count = Math.min(3, s.stages.length - first)
+      const block = { series: s, first, width: singleWidth + (count - 1) * stride }
+      const prev = rows.at(-1)
+      if (quick && count === 1 && prev?.length === 1 && prev[0].width === singleWidth) prev.push(block)
+      else rows.push([block])
+    }
+  }
+  return rows
+}
+function printBlock(a: PageArt, { series: s, first }: PrintBlock, quick: boolean) {
+  const stages = s.stages.slice(first, first + 3),
+    color = s.side ? a.accent[s.side] : green
+  title(a, s, quick ? { first: first + 1, last: first + stages.length, color } : undefined)
+  for (const [k, d] of stages.entries()) {
+    a.layer(1, k * stride, 0, () => {
+      const before = s.stages[first + k - 1]
+      a.label(d.name, left, 178, 34, 730, 'left', color, 648, face)
+      a.label(interval(d), left + width, 178, 28, 630, 'right', muted, 345)
+      a.bar(left, 212, width, 4, color)
+      if (s.kind === 'division') divisions(a, d, before, color, 10)
+      else equipment(a, s, d, before, color, 10)
+      impact(a, s, d, color, quick && s.kind === 'division' ? d.battles : undefined)
+    })
+  }
+  const part = { ...s, stages }
+  a.layer(1, (stages.length - 1) * stride, 0, () => compare(a, part, statGroups(part), -1, 10, color))
+}
+function printSheets(a: PageArt, series: DesignSeries[], heading: string, quick: boolean) {
+  const rows = printRows(series, quick),
     result: Sheet[] = []
-  for (let i = 0; i < selected.length; i += 4) {
-    const group = selected.slice(i, i + 4)
-    const max = Math.max(...group.map((s) => s.stages.length))
-    const end = edge + (max - 1) * stride
+  for (let i = 0; i < rows.length; i += 4) {
+    const page = rows.slice(i, i + 4)
+    const widths = page.map((row) => row.reduce((sum, block) => sum + block.width, 0))
+    const span = Math.max(...widths)
     result.push({
-      key: 'designs-' + group[0].kind + (i ? '-' + (1 + i / 4) : ''),
-      title: heading,
-      width: end + left,
-      height: group.length * row,
+      key: 'designs-' + page[0][0].series.kind + (i ? '-' + (1 + i / 4) : ''),
+      title: quick
+        ? labels[page[0][0].series.kind] +
+          ' · ' +
+          [...new Set(page.flat().map(({ series }) => countryName(a, series)))].join(', ')
+        : heading,
+      width: span,
+      height: page.length * rowHeight,
       draw: () =>
-        group.forEach((s, j) => {
-          const color = s.side ? a.accent[s.side] : green
-          a.layer(1, ((max - s.stages.length) * stride) / 2, j * row, () => {
-            title(a, s)
-            for (const [k, d] of s.stages.entries()) {
-              a.layer(1, k * stride, 0, () => {
-                const before = s.stages[k - 1]
-                a.label(d.name, left, 178, 34, 730, 'left', color, 648, face)
-                a.label(interval(d), left + width, 178, 28, 630, 'right', muted, 345)
-                a.bar(left, 212, width, 4, color)
-                if (s.kind === 'division') divisions(a, d, before, color, 10)
-                else equipment(a, s, d, before, color, 10)
-                impact(a, s, d, color)
-              })
-            }
-            a.layer(1, (s.stages.length - 1) * stride, 0, () => compare(a, s, statGroups(s), -1, 10, color))
-          })
-          if (j) a.line(left, j * row, end, j * row)
+        page.forEach((row, j) => {
+          const y = j * rowHeight
+          let x = (span - widths[j]) / 2
+          for (const block of row) {
+            a.layer(1, x, y, () => printBlock(a, block, quick))
+            x += block.width
+          }
+          if (row.length === 2) a.line(span / 2, y + 60, span / 2, y + rowHeight - 60)
+          if (j) a.line(left, y, span - left, y)
         }),
     })
   }
+  return result
+}
+
+export function designSheets(a: PageArt, ids: string[] | undefined, heading: string): Sheet[] {
+  const data = a.stats.designs!,
+    selected = selectedSeries(data, ids)
+  if (data.quick === true) {
+    const kinds = new Set(selected.map((s) => s.kind))
+    return [...kinds].flatMap((kind) => {
+      const series = selected.filter((s) => s.kind === kind)
+      return printSheets(a, series, heading, true)
+    })
+  }
+  const result = printSheets(a, selected, heading, false)
   if (!result.length)
     result.push({
       key: 'designs',

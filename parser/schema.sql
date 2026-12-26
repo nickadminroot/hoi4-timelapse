@@ -1,6 +1,8 @@
 PRAGMA user_version = 9;
 -- Occupied lobby seats per country. No names. A seat may outlast a connection.
 CREATE TABLE player_seats(frame INTEGER,tag TEXT,seats INTEGER,PRIMARY KEY(frame,tag)) WITHOUT ROWID;
+-- Preserve zero counts for occupied seats to detect the first orders after a handover.
+CREATE TABLE army_orders(frame INTEGER,tag TEXT,groups INTEGER,orders INTEGER,PRIMARY KEY(frame,tag)) WITHOUT ROWID;
 -- Anonymous numbers in first-seen order within this recording only.
 CREATE TABLE player_assignments(frame INTEGER, tag TEXT, alias INTEGER);
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;

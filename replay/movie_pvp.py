@@ -98,10 +98,20 @@ def contacts(db, n, frame, players):
         yield track, track in fighting, encounters[track]
 
 
-def player_fronts(db, players, first, last, read):
+def player_fronts(db, players, first, last, read, *, min_hours=0):
     frames = next((f for f, _ in _branches(db) if first in f), [])
     if first >= last or last not in frames:
         raise ValueError("Expected two saves on the same branch")
+    clock = (
+        dict(
+            db.execute(
+                "SELECT frame,hours FROM frames WHERE frame BETWEEN ? AND ?",
+                (first, last),
+            )
+        )
+        if min_hours
+        else None
+    )
     periods = defaultdict(list)
     for n in frames:
         if not first <= n <= last:
@@ -122,8 +132,14 @@ def player_fronts(db, players, first, last, read):
             start, end = span[0][0], span[-1][0]
             if any(battle and n < direct[0] for n, battle, _ in span):
                 start = direct[0]
-            if any(battle and n > direct[-1] for n, battle, _ in span):
-                end = direct[-1] + 1
+            tail = any(battle and n > direct[-1] for n, battle, _ in span)
+            # A final report may be carried one save past the PvP contact.
+            # Count neither that extra time nor gaps between separate stints.
+            stop = direct[-1] if tail else end
+            if clock and clock[stop] - clock[start] < min_hours:
+                continue
+            if tail:
+                end = stop + 1
             tags = sorted({tag for _, _, pair in span for tag in pair})
             result[track].append({"from": start, "to": end, "players": tags})
     return dict(result)

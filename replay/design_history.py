@@ -298,7 +298,7 @@ def _camp_plan(db, root, film):
     )
 
 
-def history(db, first, last, root, film, *, timeline=False):
+def history(db, first, last, root, film, *, timeline=False, periods=None):
     dates, hours, runs = {}, {}, set()
     for i, run, date, hour in db.execute(
         "SELECT frame,run,date,hours FROM frames WHERE frame BETWEEN ? AND ?",
@@ -313,7 +313,14 @@ def history(db, first, last, root, film, *, timeline=False):
     ).fetchone()[0]
     plan = _camp_plan(db, root, film)
     groups, gear = observations(
-        db, first, last, hours, _periods(plan, start), root, timeline=timeline
+        db,
+        first,
+        last,
+        hours,
+        _periods(plan, start),
+        root,
+        timeline=timeline,
+        periods=periods,
     )
     name = _labels(db, root, film.get("language", "ru"))
     return dates, hours, groups, gear, name

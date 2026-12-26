@@ -32,6 +32,13 @@
   border-color: #51edc74a;
   background: linear-gradient(120deg, #122832, #0f1d28);
 }
+.lib-entry-head,
+.lib-actions {
+  flex-wrap: wrap;
+}
+.lib-entry-head > div:first-child {
+  flex: 1 1 200px;
+}
 .lib-entry h3 {
   font-size: 17px;
   overflow-wrap: anywhere;
@@ -78,6 +85,13 @@
 }
 .lib-status span {
   margin-left: auto;
+  white-space: nowrap;
+}
+.lib-output code {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  user-select: all;
 }
 .lib-status progress {
   height: 7px;

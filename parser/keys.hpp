@@ -40,6 +40,7 @@ enum : unsigned short {
   first_casualties = 14354,
   second_casualties = 14355,
   first_was_instigator = 15095,
+  theatres = 12217,
   units = 12202,
   division = 471,
   fleet = 15156,

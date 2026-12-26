@@ -76,6 +76,11 @@ string obj(uint16_t key, const string &value) {
 string entry(const string &id, const string &value) {
   return field(str(id), block(value));
 }
+string theatres() {
+  auto order = obj(13815, "");
+  auto orders = obj(12462, order + order + order + obj(13959, ""));
+  return obj(key::theatres, obj(12058, orders) + obj(12058, obj(12462, "")));
+}
 string save(int day, bool complete, bool divisions = false) {
   namespace k = key;
   auto eq = [](int64_t amount) {
@@ -103,6 +108,8 @@ string save(int day, bool complete, bool divisions = false) {
   country += obj(k::deployment, obj(k::military_deployment_conveyor,
                                     field(k::amount, num(10)) + queued(225000) +
                                         queued(400000) + queued(0)));
+  if (day != 2)
+    country += theatres();
   if (divisions) {
     auto division = [&](int type) {
       auto id = obj(k::id, field(k::id, num(42)) + field(k::type, num(type)));
@@ -269,9 +276,7 @@ void multiplayer() {
                entry("AAA", field(key::user, str("Two")) +
                                 field(key::country_leader, num(0))) +
                entry("---", "");
-  auto orders = obj(12462, obj(13815, "") + obj(13815, "") + obj(13959, ""));
-  auto army = obj(12217, obj(12058, orders) + obj(12058, obj(12462, ""))) +
-              obj(11079, obj(11171, ""));
+  auto army = theatres() + obj(11079, obj(11171, ""));
   auto r = roster("HOI4bin" + obj(key::player_countries, seats) +
                   obj(key::countries, entry("AAA", army) + entry("BBB", "")));
   check(r.present && r.seats.size() == 3 && r.seats[0].leader == 1 &&
@@ -279,7 +284,7 @@ void multiplayer() {
             r.seats[1].user == "Two" && r.seats[2].tag == "---",
         "co-op and unassigned lobby entries");
   auto a = r.armies.at("AAA");
-  check(a.groups == 2 && a.orders == 2 && a.templates == 1 && a.targets == 1 &&
+  check(a.groups == 2 && a.orders == 3 && a.templates == 1 && a.targets == 1 &&
             !r.armies.at("BBB").groups,
         "army signals survive a stale lobby");
   check(!roster("HOI4bin").present &&
@@ -440,6 +445,12 @@ void national_data() {
   expect("SELECT count(*) FROM industry_variables WHERE name='unrelated'", 0);
   expect("SELECT count(*) FROM player_seats WHERE tag='A' AND seats=2", 3);
   expect("SELECT count(*) FROM player_seats WHERE tag!='A'", 0);
+  expect("SELECT count(*) FROM army_orders WHERE tag='A' AND groups=2 AND "
+         "orders=3",
+         2);
+  expect("SELECT count(*) FROM army_orders WHERE frame=2 AND tag='A' AND "
+         "groups=0 AND orders=0",
+         1);
   expect("SELECT count(*) FROM player_assignments WHERE tag='A'", 6);
   expect("SELECT count(DISTINCT alias) FROM player_assignments", 2);
   expect("SELECT count(*) FROM production WHERE tag='A' AND kind='M' AND "

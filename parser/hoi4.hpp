@@ -34,11 +34,15 @@ struct State {
   std::optional<int> available_manpower;
   string control() const { return controller.empty() ? owner : controller; }
 };
+struct Orders {
+  int groups = 0, orders = 0, templates = 0, targets = 0;
+};
 struct Country {
   string original, cosmetic;
   int capital = 0, faction = 0;
   bool fighting = false;
   Industry industry;
+  Orders army;
   string side(const string &tag) const;
 };
 struct Faction {

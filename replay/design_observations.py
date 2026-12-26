@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from functools import cache
 
 from .design_output import Output, record
 from .naval_events import EN_ROUTE
@@ -171,12 +172,16 @@ _LAND = """
 """
 
 
-def observations(db, first, last, hours, period, root, *, timeline=False):
+def observations(db, first, last, hours, period, root, *, timeline=False, periods=None):
     templates, gear = _designs(db)
     tables = {
         t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
     groups = defaultdict(dict)
+
+    @cache
+    def present(i, tag):
+        return any(a <= i <= b for a, b in periods.get(tag, ()))
 
     def see(i, tag, design, *, deployed=False):
         group = groups[tag, period(tag, i), design.kind]
@@ -197,6 +202,8 @@ def observations(db, first, last, hours, period, root, *, timeline=False):
                ORDER BY u.frame""",
             (first, last),
         ):
+            if periods is not None and not present(i, tag):
+                continue
             if rev in templates:
                 row = see(i, tag, templates[rev], deployed=True)
                 row.fielded[i] += 1
@@ -216,6 +223,8 @@ def observations(db, first, last, hours, period, root, *, timeline=False):
             LEFT JOIN models m ON m.frame=f.frame AND m.model=s.model""",
             (first, last),
         ):
+            if periods is not None and not present(i, tag):
+                continue
             if rev in templates:
                 row = see(i, tag, templates[rev])
                 fighters = row.fighters
@@ -240,6 +249,8 @@ def observations(db, first, last, hours, period, root, *, timeline=False):
             AND s.amount_raw>0""",
             (first, last),
         ):
+            if periods is not None and not present(i, tag):
+                continue
             if rev in gear and gear[rev].kind == "air":
                 row = see(i, tag, gear[rev])
                 row.equipment[i] += n
@@ -256,6 +267,8 @@ def observations(db, first, last, hours, period, root, *, timeline=False):
             WHERE n.frame BETWEEN ? AND ? AND n.state!=?""",
             (first, last, EN_ROUTE),
         ):
+            if periods is not None and not present(i, tag):
+                continue
             if rev in gear and gear[rev].kind == "ship":
                 row = see(i, tag, gear[rev])
                 row.fighters.setdefault(ship, i)
@@ -272,11 +285,23 @@ def observations(db, first, last, hours, period, root, *, timeline=False):
             WHERE c.frame>? AND c.frame<=? AND c.old_model IS NULL""",
             (first, last),
         ):
+            if periods is not None and not present(i, tag):
+                continue
             if rev in gear and gear[rev].kind == "ship":
                 row = see(i, tag, gear[rev])
                 if ship not in row.hulls:
                     row.hulls.add(ship)
                     row.launched[i] += 1
 
-    record(db, first, last, hours, gear, root, see, timeline=timeline)
+    record(
+        db,
+        first,
+        last,
+        hours,
+        gear,
+        root,
+        see,
+        timeline=timeline,
+        present=present if periods is not None else None,
+    )
     return groups, gear

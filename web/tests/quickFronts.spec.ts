@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test'
+import { finish, frontHistories, historyAt } from '../movie/frontHistory'
+import { keyPositions, positions } from '../movie/staticFrontData'
+import type { Counts, Replay, Track } from '../src/data'
+
+const scene = { from: 1, to: 4 }
+const period = (from: number, to = from) => ({
+  from,
+  to,
+  players: ['AAA', 'BBB'],
+})
+const track = (men: number): Track => ({
+  a: 'X',
+  b: 'Y',
+  points: [1, 2, 3, 4].map((n) => [n, 1, { X: { soldiers: men } as Counts, Y: { soldiers: men } as Counts }]),
+})
+const repo = {
+  clock: [0, 24, 48, 72],
+  meta: { frames: Array.from({ length: 4 }, () => ({ run: 1 })) },
+  series: {
+    fronts: Object.fromEntries([500, 400, 300, 200, 100, 80, 1, 0, 10000].map((n, i) => [i + 1, track(n)])),
+  },
+  frontLines: { 8: [[1, [[1, 2, 3]]]] },
+} as Replay
+
+test('static sheets keep every PvP track, even below both film cutoffs and with zero weight', () => {
+  const periods = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, [period(2)]]))
+  const rows = frontHistories(
+    repo,
+    scene,
+    [
+      [7, 'Small'],
+      [9, 'No encounter'],
+    ],
+    undefined,
+    periods,
+    true,
+  )
+  expect(rows.map((r) => r.track)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  expect(rows[6].title).toBe('Small')
+  expect(rows[7].samples.map((s) => s.n)).toEqual([2])
+  expect(historyAt([rows[7]], finish)).toMatchObject({ hour: 24, progress: 1 })
+  expect(keyPositions(rows[7], positions(rows[7], repo)).map((p) => p.n)).toEqual([2])
+  expect(frontHistories(repo, scene, undefined, undefined, periods).map((r) => r.track)).toEqual([
+    1, 2, 3, 4, 5,
+  ])
+  expect(frontHistories(repo, scene, [[7, 'Small']], undefined, periods)).toHaveLength(1)
+})
+
+test('static sheets require encounters within the scene and cut dates between periods', () => {
+  for (const periods of [undefined, {}, { 1: [] }, { 1: [period(5)] }])
+    expect(frontHistories(repo, scene, [[1, 'Title']], undefined, periods, true)).toEqual([])
+  const rows = frontHistories(repo, scene, [], undefined, { 1: [period(1), period(3, 4)] }, true)
+  expect(rows.map((r) => r.samples.map((s) => s.n))).toEqual([[1, 3, 4]])
+})

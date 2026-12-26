@@ -30,7 +30,9 @@ def cache_path(path, root, first, last, film):
         path,
         source,
         source / "saves.tar.zst",
-        PARSER.with_name(PARSER.name.replace("parse", "inspect")),
+        PARSER,
+        PARSER.with_name("hoi4-inspect" + PARSER.suffix),
+        PARSER.with_name("hoi4-roster" + PARSER.suffix),
         *(
             root / f
             for f in (
@@ -66,6 +68,15 @@ def export(path, root, first, last, film, selected):
             with gzip.open(key) as src:
                 data = json.load(src)
         else:
+            quick = bool(film.get("quick"))
+            compare = {p.get("compare") for p in film["finale"]}
+            if quick:
+                from . import image_players
+
+                periods = image_players.players(db, root, first, last, film)
+                film = dict(
+                    film, playerCountries=sorted(periods), playerPeriods=periods
+                )
             data = movie_stats.report(
                 db,
                 path,
@@ -75,7 +86,12 @@ def export(path, root, first, last, film, selected):
                 root,
                 film,
                 defer_designs=True,
+                quick=quick,
             )
+            if quick and "frontHistory" in compare:
+                data["playerFronts"] = image_players.fronts(
+                    db, root, first, last, periods
+                )
             save_cache(key, gzip.compress(packed(data), compresslevel=2))
         if not any(p.get("compare") == "designs" for p in film["finale"]):
             data.pop("designs", None)

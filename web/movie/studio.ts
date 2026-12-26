@@ -740,7 +740,7 @@ async function baseMap(hour: number, view: View, width: number, height: number) 
 }
 function frontSheet(row: FrontHistory): Sheet {
   const [width, height] = staticFrontSize(row, repo)
-  return {
+  const sheet: Sheet = {
     key: 'front-' + row.track,
     title: row.title ?? String(row.track),
     width,
@@ -749,9 +749,11 @@ function frontSheet(row: FrontHistory): Sheet {
       lens ??= new FrontMap(document.createElement('canvas'), mapWidth, mapHeight)
       const page = historyAt([row], finish)
       const frame = await lens.frame(page, true)
+      sheet.title = frame.title
       await drawStaticFront(finale!.c, repo, frame, baseMap)
     },
   }
+  return sheet
 }
 let pages: Sheet[] = []
 export function sheets() {
@@ -779,6 +781,7 @@ export async function saveSheet(i: number) {
   )
   await send(png)
   output.width = 1
+  return sheet.title
 }
 async function paint(t: number) {
   if (!finale) return draw(t)
