@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from .design_battles import battle_ids
 from .design_history import KINDS, _stage, _title, history, lineage
+from .design_observations import configurations
 from .design_players import attendance
 
 
@@ -66,6 +67,8 @@ def _eligible(row, battles):
 
 
 def _series(tag, kind, rows, periods, dates, name, battles):
+    if kind != "division":
+        rows = configurations(rows)
     seen = set()
     stages = []
     previous = None
@@ -73,6 +76,7 @@ def _series(tag, kind, rows, periods, dates, name, battles):
         rev = row.design.revision
         _, since = periods[rev]
         stage = _stage(row, previous, dates, name)
+        stage["revisions"] = row.revisions
         stage["catalogueId"] = f"{kind}:{tag}:{since}:{rev}"
         if kind == "division":
             stage["battles"] = len(battles[rev])

@@ -135,6 +135,54 @@ class Designs(unittest.TestCase):
         self.assertEqual([s["produced"] for s in rows], [46, 32, 31] * 2)
         self.assertEqual([s["revision"] for s in rows[0]["stages"]], [4, 6, 7])
 
+    def test_identical_gear_combines_totals_and_simultaneous_peaks(self):
+        a = self.add(1, 1, 1, "air", layout="guns", units=100)
+        a.output.converted = 2
+        a.frames.update([2, 3])
+        a.equipment.update({2: 700000, 3: 300000})
+        a.factories.update({1: 20, 2: 10, 3: 1})
+        self.add(2, 2, 2, "air", parent=1, layout="cannon", units=12)
+        # This is the original configuration again, after a real change.
+        b = self.add(3, 3, 3, "air", parent=2, layout="guns", units=200)
+        b.frames.add(4)
+        b.output.converted = 4
+        b.output.estimated = True
+        b.equipment[4] = 600000
+        b.factories.update({3: 25, 4: 20})
+        self.add(4, 4, 4, "air", layout="guns", units=900, active=False)
+        self.add(5, 5, 4, "air", layout="guns", units=0).output.converted = 999
+        self.add(6, 6, 4, "air", layout="guns", units=11, tag="B")
+        series, other = self.collect()
+        self.assertEqual((series["produced"], other["produced"]), (312, 11))
+        merged, changed = series["stages"]
+        self.assertEqual(merged["revisions"], [1, 3])
+        self.assertEqual(merged["catalogueId"], "air:A:1:1")
+        self.assertEqual((merged["from"], merged["to"]), (self.dates[1], self.dates[4]))
+        self.assertEqual(merged["ic"], 3000)
+        self.assertEqual(merged["produced"], 300)
+        self.assertEqual(merged["converted"], 6)
+        self.assertTrue(merged["estimatedProduction"])
+        self.assertEqual(merged["combat"], 8)
+        self.assertEqual(merged["factories"], 26)
+        self.assertEqual(changed["revisions"], [2])
+        self.assertEqual(changed["produced"], 12)
+        self.assertEqual(self.collect(), [series, other])
+
+    def test_identical_ship_layouts_count_each_hull_and_combatant_once(self):
+        for i in (1, 2):
+            r = self.add(i, i, i, "ship", layout="torpedo", active=False)
+            r.hulls_known = True
+            r.hulls = {i, i + 1}
+            r.fighters = {i: i, 3: i}
+            r.ic = 60
+        (series,) = self.collect()
+        (stage,) = series["stages"]
+        self.assertEqual(stage["revisions"], [1, 2])
+        self.assertEqual(stage["combat"], 3)
+        self.assertEqual(stage["ic"], 120)
+        self.assertEqual(stage["hulls"], 3)
+        self.assertEqual(series["produced"], 3)
+
     def test_slot_follows_solo_player_coop_does_not_duplicate(self):
         seats = _seats(
             {"A": [[1, 5]], "B": [[6, 9]], "C": [[1, 9]]},

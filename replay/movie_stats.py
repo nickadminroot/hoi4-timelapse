@@ -279,9 +279,7 @@ def join_trends(camp, first):
     camp["deliveries"] = paths
 
 
-def report(
-    db, path, plan, first, last, root, film, *, defer_designs=False, quick=False
-):
+def report(db, path, plan, first, last, root, film, *, images=False, quick=False):
     """The same camp totals and denominators for both renderers."""
     camps_shown = bool(film and any(p.get("side") for p in film.get("finale", ())))
     data = breakdown(db, plan, first, last, trends=camps_shown)
@@ -333,7 +331,7 @@ def report(
         elif "designs" in compare:
             from . import movie_designs
 
-            movie_designs.prepare(db, data, first, last, root, film)
+            movie_designs.prepare(db, data, first, last, root, film, images=images)
             designs = data["designs"]
             selected = {
                 key
@@ -342,7 +340,7 @@ def report(
                 for key in p.get("series", designs["picks"])
             }
             designs["series"] = [s for s in designs["series"] if s["id"] in selected]
-        if "designs" in compare and not defer_designs:
+        if "designs" in compare and not images:
             annotate(db, data["designs"], root, film, first, last)
         if camps_shown or compare & {None, "navalProduction", "navalLoss", "naval"}:
             from . import movie_naval

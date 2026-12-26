@@ -1,7 +1,7 @@
 // Offline recording. A temporary loopback server serves only published frame data
 // and pipes frames in order to one FFmpeg process at a time.
 import { build } from 'vite'
-import { gallery } from './gallery.mjs'
+import { imageFiles } from './imageFiles.mjs'
 import { chromium } from '@playwright/test'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -9,7 +9,7 @@ import { once } from 'node:events'
 import { createWriteStream, existsSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { createServer } from 'node:http'
-import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile, rename, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -182,7 +182,7 @@ const jobs = cuts
     if (!Number.isInteger(chapter) || !part) throw Error('Unknown chapter ' + chapter)
     if (images) {
       if (!index) throw Error('Chapter 1 is the timelapse')
-      return { index, part, start: 0, num: String(chapter).padStart(3, '0') }
+      return { index, part, start: 0 }
     }
     const count = Math.round(part.seconds * fps)
     const start = Math.round(from * fps),
@@ -366,6 +366,7 @@ async function openBrowser() {
   return launch(process.env.CHRONOS_GPU === 'vulkan')
 }
 const browser = await openBrowser()
+let stage
 try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -380,7 +381,14 @@ try {
     ([c, plan, scale]) => studio.open(c, plan, scale),
     [c, plan, images ? scale : 0],
   )
-  const files = []
+  const report =
+    images &&
+    (await imageFiles(
+      out,
+      { campaign: c.id, from: scene.from, to: scene.to, language, camps: c.camps, quick: !!plan.quick },
+      subset ? jobs.map(({ index }) => index + 1) : null,
+    ))
+  if (images) stage = await mkdtemp(resolve(out, '.sheets-'))
   let loaded = false
   for (const { index, part, start, end, count, num, at } of jobs) {
     if (index && !loaded) {
@@ -401,18 +409,11 @@ try {
       if (!sheets.length && plan.quick && ['frontHistory', 'designs'].includes(part.compare)) continue
       if (!sheets.length) throw Error('No static pages for ' + title)
       for (const [i, sheet] of sheets.entries()) {
-        const name = `${num}-${sheet.key}.png`
-        if (!/^[a-z0-9-]+\.png$/.test(name) || files.some((f) => f.file === name))
-          throw Error('Invalid sheet ' + name)
-        png = resolve(out, `.${token}.png`)
-        try {
-          sheet.title = await page.evaluate((i) => studio.saveSheet(i), i)
-          await rename(png, resolve(out, name))
-        } finally {
-          await rm(png, { force: true })
-          png = undefined
-        }
-        files.push({ chapter: index + 1, chapterTitle: title, file: name, ...sheet })
+        png = resolve(stage, 'current.png')
+        sheet.title = await page.evaluate((i) => studio.saveSheet(i), i)
+        const name = report.add(index + 1, title, sheet)
+        await rename(png, resolve(stage, name))
+        png = undefined
         console.log(name, sheet.width + '×' + sheet.height, sheet.title)
       }
       continue
@@ -475,38 +476,10 @@ try {
         : '',
     )
   }
-  if (images) {
-    const metadata = {
-      campaign: c.id,
-      from: scene.from,
-      to: scene.to,
-      language,
-      camps: c.camps,
-      quick: !!plan.quick,
-    }
-    const name = resolve(out, 'images.json')
-    const earlier = subset
-      ? await json(name).catch((err) => {
-          if (err.code !== 'ENOENT') throw err
-        })
-      : null
-    const keep =
-      earlier && Object.entries(metadata).every(([k, v]) => earlier[k] === v)
-        ? earlier.files.filter((f) => !selected.includes(f.chapter - 2))
-        : []
-    const index = { ...metadata, files: [...keep, ...files].sort((a, b) => a.chapter - b.chapter) }
-    const temp = resolve(out, `.${token}.json`)
-    await writeFile(temp, JSON.stringify(index, null, 2) + '\n')
-    await rename(temp, name)
-    if (plan.quick) {
-      const page = resolve(out, `.${token}.html`)
-      await writeFile(page, gallery(c.title, index))
-      await rename(page, resolve(out, 'index.html'))
-    }
-    console.log(`${files.length} PNG · ${out}`)
-  }
+  if (images) console.log(`${await report.publish(stage, c.title)} PNG · ${out}`)
 } finally {
   sink?.destroy()
   await browser.close()
   server.close()
+  if (stage) await rm(stage, { recursive: true, force: true })
 }

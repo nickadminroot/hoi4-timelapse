@@ -52,10 +52,12 @@ class Designs(unittest.TestCase):
             gzip.compress(json.dumps({"equipment": entries}).encode())
         )
 
-    def collect(self, first=1, last=10, **kwargs):
+    def collect(self, first=1, last=10, *, images=False, **kwargs):
         data = {}
         with patch("replay.design_history._camp_plan", return_value=self.plan):
-            prepare(self.db, data, first, last, self.root, self.film | kwargs)
+            prepare(
+                self.db, data, first, last, self.root, self.film | kwargs, images=images
+            )
         return data["designs"]
 
     def template(
@@ -227,6 +229,17 @@ class Designs(unittest.TestCase):
         cut = self.collect(4, 6)["series"][0]
         self.assertEqual((cut["side"], cut["stages"][0]["ic"]), ("F:B", 20))
         self.assertIn(cut["id"], [s["id"] for s in series])
+
+    def test_printed_revert_keeps_script_id_and_movie_keeps_timing(self):
+        for i, part in enumerate(["gun", "sensor", "gun"], start=1):
+            self.model(i, parts=(part,), parent=i - 1 or None)
+            self.line(i, [2 * i - 1, 2 * i], speed=10 * i)
+        (video,) = self.collect()["series"]
+        (page,) = self.collect(images=True)["series"]
+        self.assertEqual(page["id"], video["id"])
+        self.assertEqual([v["ic"] for v in video["stages"]], [20, 40, 60])
+        self.assertEqual([v["ic"] for v in page["stages"]], [80, 40])
+        self.assertEqual(page["stages"][0]["revisions"], [1, 3])
 
     def test_mixed_wing_and_tanks_present_during_combat(self):
         self.template(15, 2, [1, 2], [1])

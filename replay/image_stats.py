@@ -87,7 +87,7 @@ def export(path, root, first, last, film, selected):
                 last,
                 root,
                 film,
-                defer_designs=True,
+                images=True,
                 quick=quick,
             )
             if "frontHistory" in compare:

@@ -160,6 +160,19 @@ class Evidence:
         )
 
 
+def configurations(rows):
+    # A new model ID or a change of designer can leave every slot intact.
+    # Keep the first save for the designer, even when a later fork reuses its
+    # layout. Add simultaneous observations before _stage computes the peaks.
+    layouts = {}
+    for row in rows:
+        key = row.design.layout
+        if key not in layouts:
+            layouts[key] = Evidence(row.design)
+        layouts[key].absorb(row)
+    return list(layouts.values())
+
+
 # Start with actual participants. Scanning the units index first is orders of
 # magnitude slower on long recordings. A division can appear in two combats.
 _LAND = """

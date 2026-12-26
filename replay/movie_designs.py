@@ -4,7 +4,7 @@ from itertools import combinations, pairwise
 from math import log1p
 
 from .design_history import KINDS, _shared, _stage, _title, history, lineage
-from .design_observations import Evidence
+from .design_observations import Evidence, configurations
 from .design_players import attendance
 
 
@@ -145,7 +145,9 @@ def _select(series, seconds):
     return [s["id"] for s in sorted(selected, key=lambda s: KINDS.index(s["kind"]))]
 
 
-def shortlist(groups, links, dates, hours, name, periods, seconds=DEFAULT_SECONDS):
+def shortlist(
+    groups, links, dates, hours, name, periods, seconds=DEFAULT_SECONDS, *, images=False
+):
     candidates = {}
     for key, group in groups.items():
         tag, (side, since), kind = key
@@ -153,10 +155,15 @@ def shortlist(groups, links, dates, hours, name, periods, seconds=DEFAULT_SECOND
             selected = _stages(path, hours)
             if not selected:
                 continue
+            # Keep the scripted ID and the full video sequence when a path
+            # returns to a previous configuration after a different one.
+            shown = (
+                configurations(selected) if images and kind != "division" else selected
+            )
             stages = [
-                _stage(row, selected[j - 1] if j else None, dates, name)
+                _stage(row, shown[j - 1] if j else None, dates, name)
                 | {"revisions": row.revisions}
-                for j, row in enumerate(selected)
+                for j, row in enumerate(shown)
             ]
             ident = f"{kind}:{tag}:{since}:" + "-".join(
                 str(row.design.revision) for row in selected
@@ -191,7 +198,7 @@ def budget(film):
     )
 
 
-def prepare(db, data, first, last, root, film):
+def prepare(db, data, first, last, root, film, *, images=False):
     if not any(part.get("compare") == "designs" for part in film.get("finale", ())):
         return
     dates, hours, groups, gear, name = history(db, first, last, root, film)
@@ -203,5 +210,5 @@ def prepare(db, data, first, last, root, film):
             periods = attendance(db, root, first, last, film)["periods"] or None
     links = {k: lineage(db, g, gear, hours) for k, g in groups.items()}
     data["designs"] = shortlist(
-        groups, links, dates, hours, name, periods, budget(film)
+        groups, links, dates, hours, name, periods, budget(film), images=images
     )
