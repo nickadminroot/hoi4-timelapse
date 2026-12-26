@@ -2,7 +2,18 @@ import { nv12Reader } from './nv12'
 import { language, msg } from '../src/i18n'
 import { loadFonts } from '../src/fonts'
 import { Finale, type Totals } from './finale'
-import { mapWidth, mapHeight, theatre, participants, type FrontPage } from './frontHistory'
+import { paperSize, type Sheet } from './sheets'
+import { drawStaticFront, staticFrontSize } from './staticFront'
+import {
+  historyAt,
+  finish,
+  type History as FrontHistory,
+  mapWidth,
+  mapHeight,
+  theatre,
+  participants,
+  type FrontPage,
+} from './frontHistory'
 import type { FrontFrame } from './frontPage'
 import { chartScale, type ChartScale } from '../src/chartWindow'
 import {
@@ -107,11 +118,24 @@ class MapLayer extends Overlay {
   }
 }
 
-export async function open(c: Campaign, p: Plan) {
+async function loadFlags() {
+  flags.clear()
+  await Promise.all(
+    [...new Set(Object.values(repo.flags.flags ?? {}))].map(async (src) => {
+      const im = new Image()
+      im.src = src
+      await im.decode().catch(() => {})
+      if (im.naturalWidth) flags.set(src, im)
+    }),
+  )
+}
+let imageMode = false
+export async function open(c: Campaign, p: Plan, scale = 0) {
+  imageMode = scale > 0
   if (language !== (p.language ?? 'ru')) throw Error('Unsupported language: ' + p.language)
   document.documentElement.lang = language
   plan = p
-  density = p.resolution === '2160p' ? 2 : 1
+  density = scale || (p.resolution === '2160p' ? 2 : 1)
   output = video
   readFrame = undefined
   finale = undefined
@@ -125,11 +149,12 @@ export async function open(c: Campaign, p: Plan) {
   scene.view ??= europe
   const validView = (v: View) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) && v[2] > 0
   if (
-    !validView(scene.view) ||
-    (scene.plotView && !validView(scene.plotView)) ||
-    scene.insets?.some((s) => !validView(s.view)) ||
-    'camera' in scene ||
-    'end' in scene
+    !imageMode &&
+    (!validView(scene.view) ||
+      (scene.plotView && !validView(scene.plotView)) ||
+      scene.insets?.some((s) => !validView(s.view)) ||
+      'camera' in scene ||
+      'end' in scene)
   )
     throw Error('Use one fixed view for Europe and insets for other theatres')
   const swatches: Record<string, number> = {}
@@ -140,7 +165,7 @@ export async function open(c: Campaign, p: Plan) {
   ink = (k, snap) => swatches[k] ?? pigment(repo, k, snap)
   repo = await Replay.load(c, new AbortController().signal)
   if (p.pocketEvents?.length) repo.meta.events = withPockets(repo.meta.events, p.pocketEvents)
-  timeline = schedule(repo, scene)
+  if (!imageMode) timeline = schedule(repo, scene)
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
   if (!scene.legend) {
@@ -157,6 +182,10 @@ export async function open(c: Campaign, p: Plan) {
       scene.legend = Object.fromEntries(leaders.map((k) => [k, repo.name(k)]))
     }
   }
+  if (imageMode) {
+    await Promise.all([loadFlags(), repo.fetch(scene.to - 1)])
+    return scene.title
+  }
   const codes = Object.keys(scene.legend)
   if (!codes.length || codes.length > 3 || (scene.plot?.length ?? 0) > 3)
     throw Error('Choose one to three sides in legend')
@@ -166,17 +195,8 @@ export async function open(c: Campaign, p: Plan) {
     if (!scene.legend[k]) throw Error('Missing legend: ' + k)
   }
   for (const [id] of cities()) if (!repo.prov[id]) throw Error(`No province ${id}`)
-  flags.clear()
-  if (repo.plan || timeline.events.length || timeline.insets.some((c) => c.cues.length) || cities().length) {
-    await Promise.all(
-      [...new Set(Object.values(repo.flags.flags ?? {}))].map(async (src) => {
-        const im = new Image()
-        im.src = src
-        await im.decode().catch(() => {})
-        if (im.naturalWidth) flags.set(src, im)
-      }),
-    )
-  }
+  if (repo.plan || timeline.events.length || timeline.insets.some((c) => c.cues.length) || cities().length)
+    await loadFlags()
   await Promise.all(
     [sans, face].flatMap((family) =>
       [500, 590, 620, 700, 760, 800].map((w) => document.fonts.load(`${w} 30px ${family}`, 'ЯA12')),
@@ -619,14 +639,14 @@ export async function audit(count: number) {
 }
 export async function prepareFinale(stats: Totals) {
   await loadFonts()
-  await draw(1)
-  const last = await createImageBitmap(video)
+  if (!imageMode) await draw(1)
+  const last = imageMode ? undefined : await createImageBitmap(video)
   const snap = repo.at(repo.clock[scene.to - 1])!.left
   // Encoding reads every frame. Rasterise the rings directly on the CPU to
   // avoid GPU tile seams at translucent edges and repeated readbacks.
   output = document.createElement('canvas')
   const print = output.getContext('2d', { alpha: false, willReadFrequently: true })!
-  sizeCanvas(print, W, H)
+  if (!imageMode) sizeCanvas(print, W, H)
   const images = new Map(flags)
   await Promise.all(
     Object.entries(stats.designs?.art ?? {}).map(async ([name, src]) => {
@@ -649,7 +669,7 @@ class FrontMap extends MapLayer {
     ReturnType<typeof theatre> & { countries: ReturnType<typeof participants> }
   >()
   private last?: FrontFrame
-  async frame(page: FrontPage): Promise<FrontFrame> {
+  async frame(page: FrontPage, overview = false): Promise<FrontFrame> {
     const { row, hour, codes } = page
     if (this.last?.page.row === row && this.last.page.hour === hour) return { ...this.last, page }
     let place = this.views.get(row)
@@ -682,6 +702,8 @@ class FrontMap extends MapLayer {
         }),
       }
     })
+    if (overview)
+      return { page, title: place.title || sides.map((s) => s.name).join(' · '), map: this.canvas, sides }
     this.begin(m, place.view, true, row.track)
     for (const id of repo.cities) {
       const { x, y } = this.project(id)
@@ -706,6 +728,58 @@ class FrontMap extends MapLayer {
   }
 }
 let lens: FrontMap | undefined
+async function baseMap(hour: number, view: View, width: number, height: number) {
+  const layer = new MapLayer(document.createElement('canvas'), width, height, lens!.ground)
+  const i = locate(repo.clock, hour)
+  await Promise.all([repo.fetch(i), repo.fetchWindow(i)])
+  const m = repo.at(hour)!
+  palette(m.left)
+  layer.begin(m, view, true)
+  layer.compose()
+  return layer.canvas
+}
+function frontSheet(row: FrontHistory): Sheet {
+  const [width, height] = staticFrontSize(row, repo)
+  return {
+    key: 'front-' + row.track,
+    title: row.title ?? String(row.track),
+    width,
+    height,
+    draw: async () => {
+      lens ??= new FrontMap(document.createElement('canvas'), mapWidth, mapHeight)
+      const page = historyAt([row], finish)
+      const frame = await lens.frame(page, true)
+      await drawStaticFront(finale!.c, repo, frame, baseMap)
+    },
+  }
+}
+let pages: Sheet[] = []
+export function sheets() {
+  pages = finale!.sheets(frontSheet)
+  return pages.map(({ key, title, ...sheet }) => {
+    const { width, height } = paperSize(sheet, density)
+    return { key, title, width, height }
+  })
+}
+export async function saveSheet(i: number) {
+  const sheet = pages[i],
+    { scale, width, height } = paperSize(sheet, density)
+  output.width = width
+  output.height = height
+  const c = finale!.c
+  c.fillStyle = '#f5f5ed'
+  c.fillRect(0, 0, width, height)
+  c.scale(scale, scale)
+  await sheet.draw()
+  const png = await new Promise<Blob>((resolve, reject) =>
+    output.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(Error('PNG encoding failed for ' + sheet.key))),
+      'image/png',
+    ),
+  )
+  await send(png)
+  output.width = 1
+}
 async function paint(t: number) {
   if (!finale) return draw(t)
   const front = finale.frontAt(t)

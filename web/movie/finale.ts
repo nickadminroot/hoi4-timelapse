@@ -1,33 +1,38 @@
 // All motion is a function of chapter time. Seeking a proof frame and encoding
 // the same frame in sequence must produce the same page, including the grain.
 import { PageArt, type Section, ink, muted, hair, mix, enter, ease, repoName, tr } from './pageArt'
-import { designSection } from './designPage'
+import { contributions, type ContributionItem as Item, type Spread, type Trends } from './contributions'
+import { drawContribution } from './contributionPage'
+import { countryCount, quantityText, rowQuantities, subtypeQuantities } from './quantities'
+import { contrast } from './sectorLabel'
+import { annualBalance, annualGeometry, balanceText, reading, signed, type Annual } from './annualBalance'
+import { callout, type Component, type LabelBox } from './bandLabels'
+import { panels, type Sheet } from './sheets'
+import { designSheets, designSection } from './designPage'
 import { economySection } from './economyPage'
 import { navalSection, shipyards } from './navalPage'
 import { camps } from '../src/camps'
-import { fmt, lerp, type Dict, type Replay } from '../src/data'
+import { fmt, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
-import { comparisons, H, W, type Plan } from './scene'
+import { comparisons, productionCharts, H, W, type Plan } from './scene'
 import { face, sans } from './sidebar'
 import { frontHistories, historyAt, secondsPerFront, type History } from './frontHistory'
 import { honoursPages, drawHonours, type HonourPage } from './honours'
 import { drawFrontPage, type FrontFrame } from './frontPage'
 import {
   equipmentName,
-  comparison,
   families,
+  isDetailed,
   type Column,
   type Comparison,
   fronts,
   groups,
   grouped,
   outputYears,
-  producerBands,
-  type Band,
   rank,
   register,
   subtypes,
-  total,
+  subtypeName,
   type Pair,
   type Side,
   type Slice,
@@ -37,18 +42,9 @@ export type { Totals } from './finaleData'
 
 const text = msg.finale,
   mono = '"IBM Plex Mono",monospace'
-const tau = 2 * Math.PI,
-  cx = 467,
-  cy = 603,
-  margin = 108,
-  right = W - margin,
-  list = 891
-const share = (value: number) => (value > 0 && value < 0.001 ? `<${fmt(0.1, 1)}%` : fmt(value * 100, 1) + '%')
-const fixed = (value: number) => fmt(value, value > 0 && value < 100 ? 2 : 0)
-const contrast = (color: string, threshold = 158) =>
-  [1, 3, 5].reduce((v, i, j) => v + parseInt(color.slice(i, i + 2), 16) * [0.26, 0.64, 0.1][j], 0) > threshold
-    ? ink
-    : '#fffef9'
+const margin = 108,
+  right = W - margin
+const pieces = tr('шт.', 'units')
 const pigments = [
   '#397671',
   '#b77547',
@@ -67,23 +63,18 @@ const pigments = [
   '#65754e',
   '#b69876',
 ]
-type Item = Slice & { color: string; name: string; image?: HTMLImageElement; producers?: Band[] }
-type Spread = {
-  title: string
-  rows: Item[]
-  kind: 'countries' | 'years' | 'groups' | 'detail' | 'inflicted' | 'lost'
-  unit: string
-  group?: Item
-}
 const subtypeColor = (base: string, i: number) =>
   i ? pigments[(i - 1 + (base === '#327e80' ? 1 : 0)) % pigments.length] : base
-type Page = { time: number; spread: Spread }
+type Page = { time: number; spread: Spread; trend?: Trends }
 const titles = {
   production: msg.movieProduction,
-  navalProduction: tr('Верфи · IC', 'Shipyards · IC'),
-  navalLoss: tr('Потери флота · IC', 'Ships lost · IC'),
+  aircraftProduction: tr('Выпуск самолётов', 'Aircraft built'),
+  tankProduction: tr('Выпуск танков', 'Tanks built'),
+  equipmentProduction: tr('Прочее снаряжение', 'Other equipment built'),
+  navalProduction: tr('Корабли и конвои', 'Ships and convoys'),
+  navalLoss: tr('Потери кораблей', 'Ships lost'),
   casualties: msg.dashboardCasualties,
-  equipment: msg.movieGroundLoss,
+  equipment: tr('Потери снаряжения', 'Equipment lost'),
   aircraft: msg.aircraftLost,
 }
 // Every family has a fixed tint, even when an earlier band has zero mass.
@@ -110,6 +101,7 @@ const tint: Dict<number> = {
   rest: 0.79,
 }
 const keyNames: Dict<string> = {
+  ...equipmentName,
   ...groups,
   capitalShip: tr('Крупные корабли', 'Capital ships'),
   cruiser: tr('Крейсеры', 'Cruisers'),
@@ -125,13 +117,9 @@ const keyNames: Dict<string> = {
   fighter: msg.lossesFighters,
   cas: msg.closeAirSupport,
   bomber: msg.bombers,
-  misc_air: msg.other,
+  misc_air: tr('Другие роли', 'Other roles'),
   rest: text.otherCountries,
 }
-const reading = (
-  { value, lower, estimated }: { value: number | null; lower: boolean; estimated?: boolean },
-  progress: number,
-) => (value == null ? '—' : (lower ? '≥ ' : estimated && value ? '≈ ' : '') + fmt(value * progress))
 function background(w: number, h: number) {
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -155,7 +143,7 @@ function background(w: number, h: number) {
 }
 export class Finale extends PageArt {
   private section?: Section
-  private readonly paper: HTMLCanvasElement
+  private readonly paper?: HTMLCanvasElement
   private pages: Page[] = []
   private members: ReturnType<typeof register> = []
   private histories: History[] = []
@@ -172,26 +160,23 @@ export class Finale extends PageArt {
   private index = 0
   private focus?: Side
   private readonly ticks: string[]
-  private readonly columns: number[][]
+  private readonly colors = new Map<string, string>()
   private frontRows: Pair[] = []
-  private annualCharts: Comparison[] = []
+  private annualCharts: Annual[] = []
   constructor(
     c: CanvasRenderingContext2D,
     repo: Replay,
     private plan: Plan,
     stats: Totals,
     images: Map<string, HTMLImageElement>,
-    private map: ImageBitmap,
+    private map: ImageBitmap | undefined,
     paint: (code: string) => string,
   ) {
     super(c, repo, stats, images, plan.scene, paint)
     const { scene } = plan
-    this.paper = background(c.canvas.width, c.canvas.height)
+    if (map) this.paper = background(c.canvas.width, c.canvas.height)
     const { frames } = repo.meta
     this.ticks = outputYears(stats, frames[scene.from - 1].date, frames[scene.to - 1].date)
-    this.columns = stats.years.map((y) =>
-      camps.map((k) => Object.values(stats.sides[k].output).reduce((n, a) => n + (a[y] ?? 0), 0)),
-    )
   }
   chapter(index: number) {
     const part = this.plan.finale![index],
@@ -200,6 +185,7 @@ export class Finale extends PageArt {
     this.focus = side
     this.pages = []
     this.frontRows = []
+    this.annualCharts = []
     this.histories = []
     this.honours = []
     this.section = undefined
@@ -210,7 +196,7 @@ export class Finale extends PageArt {
         return
       }
       if (metric === 'designs') {
-        this.section = designSection(this, part.series)
+        if (this.map) this.section = designSection(this, part.series)
         return
       }
       if (metric === 'naval') {
@@ -220,13 +206,18 @@ export class Finale extends PageArt {
       if (metric === 'honours') {
         const h = this.stats.honours
         if (!h) throw Error('Missing combat statistics')
-        this.honours = honoursPages(h, this.stats.years, (tag) => {
-          const info = h.flags[tag] ?? ['', '', '']
-          return {
-            name: repoName(this.repo, tag, info[1]),
-            image: this.images.get(this.repo.nationalFlag(tag, ...info) ?? ''),
-          }
-        })
+        this.honours = honoursPages(
+          h,
+          this.stats.years,
+          (tag) => {
+            const info = h.flags[tag] ?? ['', '', '']
+            return {
+              name: repoName(this.repo, tag, info[1]),
+              image: this.images.get(this.repo.nationalFlag(tag, ...info) ?? ''),
+            }
+          },
+          this.map ? 10 : 14,
+        )
         return
       }
       if (metric === 'frontHistory') {
@@ -237,18 +228,38 @@ export class Finale extends PageArt {
           this.stats.frontStock,
           this.plan.playerFronts,
         )
-        if (!this.histories.length) throw Error('No major fronts in the selected scene')
+        if (!this.histories.length && this.map) throw Error('No major fronts in the selected scene')
         return
       }
       if (metric == null || metric === 'fronts')
         this.frontRows = fronts(this.repo, this.plan.scene, part.fronts ?? [], this.plan.playerFronts)
-      const requested = metric == null ? comparisons : comparisons.filter((k) => metric === k)
-      this.annualCharts = requested.map((key) => comparison(this.repo, this.plan.scene, this.stats, key))
+      if (
+        part.category != null &&
+        (metric !== 'production' || !Object.hasOwn(productionCharts, part.category))
+      )
+        throw Error('Expected production category all, air, tanks or general')
+      const requested: Annual['metric'][] =
+        metric === 'production'
+          ? part.category
+            ? [productionCharts[part.category]]
+            : Object.values(productionCharts)
+          : // Compatibility with individual sections in older director plans.
+            metric === 'equipment'
+            ? ['tankProduction', 'equipmentProduction']
+            : metric === 'aircraft'
+              ? ['aircraftProduction']
+              : metric === 'navalLoss'
+                ? ['navalProduction']
+                : metric == null
+                  ? [...comparisons]
+                  : comparisons.filter((k) => metric === k)
+      this.annualCharts = requested.map((key) => annualBalance(this.repo, this.plan.scene, this.stats, key))
       if (!this.duration) throw Error('Missing or invalid comparison: ' + metric)
       return
     }
     const data = this.stats.sides[side],
-      colors = new Map<string, string>()
+      colors = this.colors
+    colors.clear()
     this.members = register(data)
     const labels = this.members.map(({ id }) => repoName(this.repo, id, data.flags[id]?.[1]))
     this.members.forEach(({ id }, i) => {
@@ -264,26 +275,36 @@ export class Finale extends PageArt {
     }
     const add = (time: number, spread: Spread) => this.pages.push({ time, spread })
     const output = rank(grouped(data.output, data.visible), 14).map(country),
-      unit = 'IC'
+      unit = pieces,
+      units = data.units,
+      counts = rowQuantities(output, data.output, units, 'output')
+    output.forEach((row, i) => {
+      row.units = counts[i]
+    })
     add(0, { rows: output, unit, kind: 'countries', title: text.byCountry })
     add(7.6, { rows: output, unit, kind: 'years', title: text.byYear })
     const groupColor: Dict<string> = { general: this.accent[side], air: '#327e80', tanks: '#b26c43' }
-    const equipment = rank(data.equipment).map((row) => ({
-      ...row,
-      name: groups[row.key],
-      color: groupColor[row.key],
-    }))
+    const families = rank(data.equipment),
+      quantities = rowQuantities(families, data.equipment, units, 'equipment'),
+      equipment = families.map((row, i) => ({
+        ...row,
+        units: quantities[i],
+        name: groups[row.key],
+        color: groupColor[row.key],
+      }))
     add(15, { rows: equipment, unit, kind: 'groups', title: text.byType })
     let at = 20
     const weight = (item: Item) => 3.25 + 0.42 * subtypes(item).length
     const duration = equipment.reduce((s, item) => s + weight(item), 0)
     for (const group of equipment) {
-      const rows = subtypes(group, data.producers[group.key]).map((row, i) => ({
-        ...row,
-        producers: producerBands(row.parts, group.value, data.visible),
-        color: subtypeColor(group.color, i),
-        name: equipmentName[row.key] ?? msg.other,
-      }))
+      const split = subtypes(group, data.producers[group.key]),
+        counts = subtypeQuantities(split, group, units, subtypeName),
+        rows = split.map((row, i) => ({
+          ...row,
+          units: counts[i],
+          color: subtypeColor(group.color, i),
+          name: equipmentName[row.key] ?? msg.other,
+        }))
       add(at, { group, rows, unit, kind: 'detail', title: group.name })
       at += (17 * weight(group)) / duration
     }
@@ -299,10 +320,17 @@ export class Finale extends PageArt {
       kind: 'lost',
       title: text.lost,
     })
+    // Use the same colour for every appearance of a country in this chapter.
+    for (const key of new Set([
+      ...Object.keys(data.output),
+      ...Object.keys(data.inflicted),
+      ...Object.keys(data.lost),
+    ]))
+      if (!colors.has(key)) colors.set(key, pigments[(colors.size - 1 + pigments.length) % pigments.length])
   }
   private page(time: number, tone: string) {
     const c = this.c
-    c.drawImage(this.paper, 0, 0, W, H)
+    c.drawImage(this.paper!, 0, 0, W, H)
     const wash = c.createLinearGradient(-120, 160, 1740, 1060)
     wash.addColorStop(0, tone + '29')
     wash.addColorStop(0.45, tone + '04')
@@ -349,273 +377,38 @@ export class Finale extends PageArt {
   }
   private title(title: string, p: number) {
     this.layer(p, 0, 29 * (1 - p), () =>
-      this.label(title, margin, this.focus ? 170 : 144, 60, 800, 'left', ink, W - 2 * margin, face, -1.55),
-    )
-  }
-  private segment(from: number, to: number, inner: number, outer: number, color: string, gap = 2.5) {
-    if (to - from < 0.00001 || outer <= inner) return
-    const c = this.c,
-      pad = Math.min(gap / (2 * inner), 0.17 * (to - from)),
-      a = from + pad,
-      b = to - pad
-    c.fillStyle = color
-    c.beginPath()
-    c.arc(cx, cy, outer, a, b)
-    c.arc(cx, cy, inner, b, a, true)
-    c.closePath()
-    c.fill()
-  }
-  private dial(t: number, alpha: number) {
-    const p = ease(t / 1.62)
-    this.layer(alpha, 0, 0, () => {
-      for (let i = 0; i < 120; i++) {
-        const a = (tau * i) / 120 - Math.PI / 2,
-          c = Math.cos(a),
-          s = Math.sin(a)
-        const r = 336 + 16 * (1 - p),
-          r2 = r + (i % 10 === 0 ? 15 : i % 5 === 0 ? 10 : 5)
-        this.line(
-          cx + r * c,
-          cy + r * s,
-          cx + r2 * c,
-          cy + r2 * s,
-          i % 5 === 0 ? '#44545388' : '#44545344',
-          i % 10 === 0 ? 2 : 1,
-        )
-      }
-    })
-  }
-  private yearColor(i: number) {
-    return mix('#c4d2ce', '#203a4b', (i + 0.12) / this.stats.years.length)
-  }
-  private outer(page: Spread, row: Item, a: number, b: number, p: number, year: number, zoom = 0) {
-    const annual = page.kind === 'years',
-      parts = annual
-        ? this.stats.years.map((y, i) => ({ value: row.parts[y] ?? 0, color: this.yearColor(i) }))
-        : subtypes(row).map((r, i) => ({ value: r.value, color: subtypeColor(row.color, i) }))
-    let from = a
-    for (const [i, part] of parts.entries()) {
-      const to = from + ((b - a) * part.value) / row.value,
-        boost = annual ? Math.max(0, 1 - Math.abs(year - i)) : 0
-      this.segment(from, to, 282 + 35 * zoom, 282 + (40 + boost * 9) * p - 6 * zoom, part.color, 1.7)
-      from = to
-    }
-  }
-  private producers(row: Item, bands: Band[], start: number, end: number, open: number) {
-    const inner = 322 - 63 * open,
-      r = (inner + 322) / 2
-    let a = start
-    for (const [i, { key, amount }] of bands.entries()) {
-      const b = a + ((end - start) * amount) / row.value,
-        angle = (a + b) / 2,
-        color = mix(row.color, '#fcfcf4', key === 'rest' ? 0.73 : i % 2 ? 0.44 : 0.19)
-      this.segment(a, b, inner, 322, color, 1.6)
-      if (key !== 'rest') {
-        // Account for the projection of an upright flag on the arc. Near
-        // the sides there is more space along the tangent than at the top.
-        const projection = Math.abs(Math.sin(angle)) + 0.634 * Math.abs(Math.cos(angle)),
-          size = Math.min(48, ((b - a) * r - 3) / projection),
-          x = cx + r * Math.cos(angle),
-          y = cy + r * Math.sin(angle),
-          flag = this.flag(key, this.focus!)
-        this.layer(enter(open, 0.78, 0.22), 0, 0, () => {
-          if (flag) this.flagMark(flag, x - size / 2, y, size)
-          else this.label(key, x, y, 21, 750, 'center', contrast(color), size)
-        })
-      }
-      a = b
-    }
-  }
-  private marker(row: Item, equipment: boolean, ratio: number, radius: number, angle: number, alpha: number) {
-    if (ratio < (equipment ? 0.026 : 0.032) || !alpha) return
-    const x = cx + radius * Math.cos(angle),
-      y = cy + radius * Math.sin(angle),
-      color = contrast(row.color),
-      shareVisible = ratio >= (row.image || equipment ? 0.08 : 0.06),
-      markY = y - (shareVisible ? 17 : 0),
-      width = Math.min(equipment ? 58 : 50, ratio * radius * 4.3)
-    this.layer(alpha, 0, 0, () => {
-      if (row.image) this.flagMark(row.image, x - width / 2, markY, width)
-      else if (equipment) this.glyph(row.key, x, markY, width, color)
-      if (shareVisible)
-        this.label(share(ratio), x, y + (row.image || equipment ? 19 : 0), 27, 760, 'center', color, 80)
-    })
-  }
-  private wheel(page: Spread, t: number, detail: number, year: number, zoom: number, exit: number) {
-    const { rows, group, kind } = page,
-      sum = total(rows),
-      annual = kind === 'years',
-      expand = annual || kind === 'groups',
-      p = annual ? 1 : enter(t, 0, 1.52),
-      settle = annual ? 1 : ease(t / 1.48)
-    const open = group ? detail : 0,
-      outer = group ? 277 + 39 * zoom - 62 * open : 316 - 39 * detail,
-      inner = 182 - 24 * open
-    this.segment(0, tau, inner - 11, inner - 9.7, hair, 0)
-    this.segment(-Math.PI / 2, Math.PI * 1.5, inner, outer, '#344c5d0b', 0)
-    let start = -Math.PI / 2
-    const parent = this.pages.find((x) => x.spread.kind === 'groups')!.spread.rows
-    const grand = total(parent)
-    // As the lens opens, the siblings must give up exactly as much angle
-    // as the selected group gains. Closing it restores the same overview.
-    const extent = group ? lerp(group.value / grand, 1, zoom) : p
-    if (group && zoom < 1) {
-      let a = start
-      for (const item of parent) {
-        const b = a + tau * (group === item ? extent : ((1 - zoom) * item.value) / grand)
-        if (group !== item) {
-          this.segment(a, b, inner, 277, item.color)
-          this.outer(page, item, a, b, 1, -1)
-        } else start = a
-        a = b
-      }
-      this.outer(page, group, start, start + tau * extent, 1, -1, zoom)
-    }
-    for (const row of rows) {
-      const ratio = row.value / sum,
-        end = start + tau * ratio * extent,
-        angle = (start + end) / 2
-      const color = group ? mix(group.color, row.color, zoom) : row.color
-      this.segment(start, end, inner, outer, color, group ? zoom * 2.5 : 2.5)
-      if (open > 0 && row.producers) this.producers(row, row.producers, start, end, open)
-      if (expand && detail > 0) this.outer(page, row, start, end, detail, year)
-      if ((kind === 'inflicted' || kind === 'lost') && detail > 0 && row.key !== 'rest') {
-        const angle = ((end - start) * Math.max(...Object.values(row.parts))) / row.value
-        this.segment(start, end, outer + 5, outer + 5 + 37 * detail, color + '28')
-        this.segment(start, start + angle * detail, outer + 5, outer + 5 + 37 * detail, color)
-      }
-      start = end
-      const visible = group ? enter(zoom, 0.62, 0.38) : enter(extent, 0.64, 0.36)
-      this.marker(
-        row,
-        kind === 'groups' || kind === 'detail',
-        ratio,
-        (inner + outer) / 2,
-        angle,
-        visible * exit,
-      )
-    }
-    const final = group ? ease(t / 1.35) : settle
-    this.layer(enter(t, 0, 0.65) * exit, 0, 7 * (1 - final), () => {
       this.label(
-        sum ? fixed(sum * final) : '—',
-        cx,
-        cy - 16,
+        title,
+        margin,
+        this.focus ? 170 : 144,
         60,
         800,
-        'center',
+        'left',
         ink,
-        302 - 40 * open,
+        this.focus ? 1380 : W - 2 * margin,
         face,
-        -1.1,
-      )
-      this.label(page.unit, cx, cy + 41, 28, 700, 'center', muted, 230, face, 1)
-    })
+        -1.55,
+      ),
+    )
   }
   private yearTick(i: number, x: number, y: number, space: number) {
     const tick = this.ticks[i],
       partial = this.stats.partial.includes(this.stats.years[i])
     this.label(tick, x, y, partial ? 26 : 29, 500, 'center', muted, space - 8, partial ? sans : mono)
   }
-  private annual(page: Spread, t: number) {
-    const { years } = this.stats,
-      side = camps.indexOf(this.focus!),
-      series = this.columns.map((y) => y[side])
-    const n = years.length,
-      space = (right - list) / n,
-      max = Math.max(...series, 1),
-      base = 858,
-      width = 0.68 * space
-    for (let j = 0; j <= 4; j++)
-      this.line(list, base - 128 * j, right, base - 128 * j, hair, j === 0 ? 1.7 : 1)
-    for (const [i, y] of years.entries()) {
-      const x = list + (i + 0.5) * space,
-        amount = series[i],
-        q = enter(t, 0.12 + (i / n) * 3.3, 0.98)
-      let top = base
-      for (const row of page.rows) {
-        const v = row.parts[y] ?? 0,
-          h = (v / max) * 512 * q
-        top -= h
-        this.bar(x - width / 2, top, width, Math.max(h - 1, 0), row.color)
-        if (row.image && width > 39)
-          this.layer(enter(h, 35, 13), 0, 0, () => this.flagMark(row.image!, x - 19, top + h / 2, 38))
-      }
-      this.layer(enter(q, 0.2, 0.7), 0, 0, () =>
-        this.label(fmt(amount * q), x, top - 26, 28, 720, 'center', ink, space - 9),
+  private contribution(page: Page, progress: number) {
+    const side = this.focus!,
+      data = this.stats.sides[side]
+    if (!page.trend) {
+      const { from, to } = this.plan.scene
+      if (!data.deliveries || !data.battles) throw Error('Missing dated statistics for ' + side)
+      page.trend = contributions(
+        { deliveries: data.deliveries, battles: data.battles },
+        this.repo.meta.frames.slice(from - 1, to).map((f) => f.hours),
+        page.spread,
       )
-      this.bar(x - width / 2, base + 16, width, 9, this.yearColor(i))
-      this.yearTick(i, x, base + 56, space)
     }
-  }
-  private ranking(page: Spread, t: number, opponents: number) {
-    const { rows, kind } = page,
-      n = rows.length,
-      sum = total(rows),
-      countries = kind === 'countries' || kind === 'inflicted' || kind === 'lost'
-    const max = Math.max(...rows.map((r) => r.value), 1),
-      xVal = 1643,
-      rowH = Math.min(161, 646 / n),
-      y0 = cy - (n - 1) * 0.5 * rowH
-    const barStart = countries ? 1227 : kind === 'detail' ? 1320 : 1302,
-      width = 1459 - barStart
-    if (!n) {
-      this.label(text.noData, list, cy, 33)
-      return
-    }
-    this.layer(opponents, 0, 0, () => {
-      this.small(text.mainOpponent, barStart, y0 - 59, 'left', muted, width + 8)
-      this.small(text.total, xVal, y0 - 59, 'right')
-    })
-    for (const [i, row] of rows.entries()) {
-      const elapsed = t - 0.072 * i,
-        y = y0 + i * rowH,
-        p = enter(elapsed, 0, 0.55),
-        growth = ease(elapsed / 1.56),
-        isMain = kind === 'groups',
-        size = n > 6 ? 31 : n > 3 ? 35 : 40
-      this.layer(p, (1 - p) * 26, 0, () => {
-        this.bar(list, y - 17, 7, 34, row.color)
-        if (row.image) this.flagMark(row.image, list + 25, y, 52)
-        if (isMain || kind === 'detail') this.glyph(row.key, list + 58, y, isMain ? 71 : 57, row.color)
-        const nameStart = list + (isMain ? 110 : row.image || kind === 'detail' ? 94 : 22)
-        this.label(
-          row.name,
-          nameStart,
-          y,
-          kind === 'detail' ? Math.min(size, 32) : isMain ? 35 : size,
-          640,
-          'left',
-          ink,
-          barStart - nameStart - 24,
-        )
-        const chosen =
-          opponents > 0 && row.key !== 'rest'
-            ? Object.entries(row.parts).sort((a, b) => b[1] - a[1])[0]
-            : undefined
-        const q = opponents
-        this.layer(1 - q, 0, -13 * q, () => {
-          const h = isMain ? 28 : 17
-          this.bar(barStart, y - h / 2, width, h, '#1a314313')
-          this.bar(barStart, y - h / 2, ((width * row.value) / max) * growth, h, row.color)
-        })
-        if (q && !chosen)
-          this.layer(q, 0, 0, () => this.label('—', barStart + width / 2, y, 25, 580, 'center', muted))
-        if (chosen) {
-          const [key, value] = chosen,
-            flag = this.flag(key, this.focus === 'F:A' ? 'F:B' : 'F:A')
-          this.layer(q, 0, 11 * (1 - q), () => {
-            if (flag) this.flagMark(flag, barStart, y - 5, 42)
-            else this.label(key, barStart, y - 5, 21)
-            this.label(fmt(value), barStart + width, y - 5, 28, 640, 'right', muted, 155)
-            this.bar(barStart, y + 18, width, 4, '#1a31431f')
-            this.bar(barStart, y + 18, ((width * value) / row.value) * q, 4, row.color)
-          })
-        }
-        this.label(fixed(row.value * growth), xVal, y, size, 720, 'right', ink, 165)
-        this.label(share(row.value / sum), right, y, size - 2, 570, 'right', muted, 130)
-      })
-    }
+    drawContribution(this, side, page.spread, page.trend, progress, this.colors)
   }
   private report(t: number) {
     if (t >= 56) {
@@ -626,46 +419,16 @@ export class Finale extends PageArt {
       } else this.roll(elapsed - (this.stats.naval ? 10 : 0))
       return
     }
-    this.dial(t, enter(t, 0, 1.1) * enter(56 - t, 0, 0.55))
-    for (const [i, { time, spread }] of this.pages.entries()) {
-      const next = this.pages[i + 1],
-        elapsed = t - time,
-        remaining = (next?.time ?? 56) - t
-      if (elapsed < 0 || remaining <= 0) continue
-      const years = spread.kind === 'years',
-        exit = enter(remaining, 0.01, 0.55),
-        entry = enter(elapsed, 0, 0.52),
-        show = entry * exit
-      const pairs = spread.kind === 'inflicted' || spread.kind === 'lost',
-        phase = pairs ? enter(elapsed, 4.45, 0.86) : 0
-      this.title(spread.title, show)
-      // Keep the chart on screen across connected pages. Country sectors
-      // stay locked when their outer band opens to reveal the annual mix.
-      const drill = next?.spread.kind === 'detail'
-      // Wait until the subtype occupies the wheel before opening the national
-      // band. Collapse in reverse order only when returning to the overview.
-      const zoom = enter(elapsed, 0, 1) * (drill ? enter(remaining, 0, 0.75) : 1)
-      let split = phase
-      if (years) split = enter(elapsed, 0, 0.93)
-      if (spread.kind === 'groups') split = enter(elapsed, 1.1, 0.9)
-      if (spread.group) split = enter(elapsed, 1, 0.66) * (drill ? enter(remaining, 0.75, 0.58) : 1)
-      const selected = ((elapsed - 0.45) / 3.3) * this.stats.years.length
-      const keep = spread.kind === 'countries' || drill
-      const opening = years || spread.group ? 1 : entry
-      this.layer((keep ? 1 : exit) * opening, 0, 0, () => {
-        this.wheel(
-          spread,
-          years ? elapsed + time : elapsed,
-          split,
-          selected,
-          zoom,
-          drill ? enter(remaining, 0.08, 0.55) : 1,
-        )
-      })
-      this.layer(show, -19 * (1 - exit), 0, () => {
-        if (years) this.annual(spread, elapsed)
-        else this.ranking(spread, elapsed, phase)
-      })
+    for (const [i, page] of this.pages.entries()) {
+      const end = this.pages[i + 1]?.time ?? 56,
+        elapsed = t - page.time
+      if (elapsed < 0 || t >= end) continue
+      const show = enter(elapsed, 0, 0.35) * enter(end - t, 0, 0.38)
+      // Constant speed in game hours; leave the full distribution on screen
+      // long enough to read. No animation state is carried across seeks.
+      const progress = Math.max(0, Math.min(1, (elapsed - 0.2) / (end - page.time - 1.36)))
+      this.title(page.spread.title, show)
+      this.layer(show, 0, 0, () => this.contribution(page, progress))
     }
   }
   // All players have a row, even when the chart has no room for a flag.
@@ -684,7 +447,7 @@ export class Finale extends PageArt {
       if (rows.length > 1) this.line(W / 2, 255, W / 2, 962)
       for (let j = 0; j < Math.min(rows.length, 2); j++) {
         const x = margin + j * 886
-        this.small('IC', x + 466, 269, 'right')
+        this.small(tr('Выпуск, шт.', 'Units built'), x + 466, 269, 'right', muted, 148)
         this.small(text.columns, x + 649, 269, 'right', muted, 155)
         this.small(text.own, x + 818, 269, 'right', muted, 146)
         this.line(x, 302, x + 818, 302)
@@ -703,9 +466,14 @@ export class Finale extends PageArt {
             const v = (row.years[year] ?? 0) / max
             this.bar(x + 256 + h * w, y + 15, w * 0.76, -32 * v * show, color)
           }
-          for (const [j, n] of [row.output, row.inflicted, row.lost].entries())
+          const units = this.stats.sides[this.focus!].units,
+            output = countryCount(row.years, units, row.id)
+          for (const [j, value] of [
+            quantityText(output),
+            ...[row.inflicted, row.lost].map((n) => (n ? fmt(n) : '—')),
+          ].entries())
             this.label(
-              n ? fmt(n) : '—',
+              value,
               x + [466, 649, 818][j],
               y,
               29,
@@ -721,35 +489,56 @@ export class Finale extends PageArt {
   private shade(side: Side, amount: number) {
     return mix(this.accent[side], '#f3f5ef', amount)
   }
-  private colorKey(chart: Comparison, t: number) {
-    const keys = families(chart.metric).filter((k) =>
-      chart.columns.some((pair) => pair.some((row) => row.bands.some((b) => b.key === k))),
+  private keyTone(chart: Annual, key: string) {
+    if (!isDetailed(chart.metric)) return tint[key]
+    const keys = this.legendKeys(chart)
+    return (0.8 * keys.indexOf(key)) / Math.max(1, keys.length - 1)
+  }
+  private legendKeys(chart: Annual) {
+    return families(chart.metric).filter((k) =>
+      [...chart.columns, ...(chart.losses?.columns ?? [])].some((pair) =>
+        pair.some((row) => row.bands.some((b) => b.key === k)),
+      ),
     )
-    const c = this.c,
+  }
+  private colorKey(chart: Annual, t: number) {
+    const keys = this.legendKeys(chart),
+      c = this.c,
       size = keys.length > 4 ? 25 : 28,
       chip = chart.metric === 'casualties' ? 30 : keys.length > 4 ? 48 : 61
     c.font = `610 ${size}px ${sans}`
     c.letterSpacing = '0px'
-    const widths = keys.map((key) => c.measureText(keyNames[key]).width + chip + 35)
-    const span = widths.reduce((a, b) => a + b, 0) - 24
-    const scale = Math.min(1, 1050 / Math.max(1, span))
-    this.layer(enter(t, 3.23, 0.65), right - span * scale, 144, () => {
-      c.scale(scale, 1)
-      let x = 0
-      for (const [i, key] of keys.entries()) {
-        const h = key === 'rest' ? 24 : chip * 0.69
-        for (const [j, side] of camps.entries()) {
-          this.bar(x + (j * chip) / 2, -h / 2, chip / 2, h, this.shade(side, tint[key]))
+    const name = (key: string) =>
+      isDetailed(chart.metric) ? (equipmentName[key] ?? keyNames[key]) : keyNames[key]
+    const widths = keys.map((key) => c.measureText(name(key)).width + chip + 35)
+    const space = isDetailed(chart.metric) ? 985 : 1030
+    const rowCount = widths.reduce((a, b) => a + b, 0) > space * 1.1 ? 2 : 1
+    const rowLength = Math.ceil(keys.length / rowCount)
+    for (let row = 0; row < rowCount; row++) {
+      const start = row * rowLength
+      const span = widths.slice(start, start + rowLength).reduce((a, b) => a + b, 0) - 24
+      if (span <= 0) continue
+      const scale = Math.min(1, space / span)
+      this.layer(enter(t, 3.23, 0.65), right - span * scale, 114 + (row - (rowCount - 1) / 2) * 52, () => {
+        c.scale(scale, 1)
+        let x = 0
+        for (const [i, key] of keys.slice(start, start + rowLength).entries()) {
+          const h = key === 'rest' ? 24 : chip * 0.69
+          const tone = this.keyTone(chart, key)
+          for (const [j, side] of camps.entries())
+            this.bar(x + (j * chip) / 2, -h / 2, chip / 2, h, this.shade(side, tone))
+          if (key !== 'rest') {
+            const middle = mix(this.shade('F:A', tone), this.shade('F:B', tone), 0.5)
+            this.glyph(key, x + chip / 2, 0, chip * 0.87, contrast(middle, 135))
+          }
+          this.label(name(key), x + chip + 11, 0, size, 610)
+          x += widths[start + i]
         }
-        if (key !== 'rest') {
-          const middle = mix(this.shade('F:A', tint[key]), this.shade('F:B', tint[key]), 0.5)
-          this.glyph(key, x + chip / 2, 0, chip * 0.87, contrast(middle, 135))
-        }
-        this.label(keyNames[key], x + chip + 11, 0, size, 610)
-        x += widths[i]
-      }
-    })
+      })
+    }
   }
+  // Direction is geometric, not a negative scale on the context: flags,
+  // glyphs and text in the lower half must stay right side up.
   private stack(
     row: Column,
     side: Side,
@@ -757,123 +546,377 @@ export class Finale extends PageArt {
     w: number,
     base: number,
     height: number,
-    absolute: number,
     split: number,
-    labels: number,
-    countries: boolean,
+    chart: Annual,
+    down: boolean,
+    labels: Component[],
+    balance = false,
   ) {
-    // Use one rectangle until the stack opens, avoiding seams on the way up.
+    const dir = down ? 1 : -1
     if (!split || !row.bands.length) {
-      this.bar(x - w / 2, base - height, w, height, this.accent[side])
+      this.bar(x - w / 2, base, w, dir * height, this.accent[side])
       return
     }
     const sum = row.bands.reduce((n, b) => n + b.amount, 0)
     let y = base
-    for (const [i, band] of row.bands.entries()) {
-      const key = band.key,
-        country = countries && key !== 'rest',
-        fraction = band.amount / sum,
+    for (const [i, { key, amount, units }] of row.bands.entries()) {
+      const country = chart.metric === 'casualties' && key !== 'rest'
+      const fraction = amount / sum,
         h = height * fraction,
-        gap = i ? Math.min(1.8 * split, h * 0.12) : 0,
-        center = y - (h + gap) / 2,
-        tone = country ? 0.155 * i : tint[key],
-        color = this.shade(side, tone * split)
-      this.bar(x - w / 2, y - h, w, h - gap, color)
-      y -= h
-      // A small band can gain room during expansion. Fade in only once,
-      // and keep its true height even if it cannot hold a symbol.
-      if (h < 19) continue
-      const visible = fraction * absolute >= 23 ? enter(split, 0.22, 0.78) : labels
-      this.layer(visible, 0, 0, () => {
-        const hasMark = key !== 'rest',
-          both = hasMark && w >= 86 && h >= 21,
-          fx = x - (both ? 0.207 * w * labels : 0),
-          size = Math.min(65, w * (both ? 0.55 - 0.15 * labels : 0.72), (h - gap) * 1.34),
-          foreground = contrast(this.shade(side, tone), 135)
-        if (country) {
-          const image = this.flag(key, side),
-            width = Math.min(45, size)
-          if (image) this.flagMark(image, fx - width / 2, center, width)
-          else this.label(key, fx, center, 20, 730, 'center', foreground, width)
-        } else if (hasMark) this.glyph(key, fx, center, size, foreground)
-        if (labels && (!hasMark || both) && h >= 21) {
-          const pct = fraction < 1 && fraction >= 0.995 ? '>99%' : Math.round(fraction * 100) + '%'
-          this.layer(labels, 0, 0, () =>
-            this.label(
-              pct,
-              x + (both ? w * 0.205 : 0),
-              center,
-              Math.min(25, (h - gap) * 0.87),
-              720,
-              'center',
-              foreground,
-              w * (both ? 0.47 : 0.9),
-            ),
-          )
+        gap = i ? Math.min(1.6 * split, h * 0.1) : 0
+      const center = y + (dir * (h + gap)) / 2
+      const tone = country ? i * 0.155 : this.keyTone(chart, key)
+      const color = this.shade(side, tone * split)
+      this.bar(x - w / 2, y + dir * gap, w, dir * (h - gap), color)
+      y += dir * h
+      const available = h - gap
+      if (available < 4) continue
+      const amountText =
+        chart.metric === 'casualties'
+          ? fmt(amount)
+          : balance
+            ? signed(units?.value ?? null)
+            : units
+              ? quantityText(units)
+              : '—'
+      const size = available >= 32 ? 23 : 20
+      this.c.font = `710 ${size}px ${sans}`
+      this.c.letterSpacing = '0px'
+      const width = this.c.measureText(amountText).width
+      const icon = key === 'rest' ? 0 : Math.min(41, w * 0.65, available * 1.26)
+      const gapX = icon ? 7 : 0
+      const inside = amountText !== '—' && available >= size + 3 && width + icon + gapX <= w - 6
+      const stacked = !inside && amountText !== '—' && available >= size + 36 && width <= w - 8
+      const marker = inside ? x - (width + gapX) / 2 : x
+      const markerY = stacked ? center - size * 0.55 : center
+      this.layer(enter(split, 0.22, 0.78), 0, 0, () => {
+        const foreground = contrast(color, 135)
+        if (icon && available >= 16) {
+          if (country) {
+            const image = this.flag(key, side)
+            if (image) this.flagMark(image, marker - icon / 2, markerY, icon)
+            else this.label(key, marker, markerY, 17, 730, 'center', foreground, icon)
+          } else this.glyph(key, marker, markerY, icon, foreground)
         }
+        if (inside || stacked)
+          this.label(
+            amountText,
+            inside ? x + (icon + gapX) / 2 : x,
+            stacked ? center + 16 : center,
+            size,
+            710,
+            'center',
+            foreground,
+            w - 6,
+          )
+        else if (amountText !== '—' && split === 1)
+          labels.push({
+            edge: x + (side === 'F:A' ? -w : w) / 2,
+            center,
+            side,
+            text: amountText,
+            size: available,
+            icon: available < 16 && !country && icon ? key : undefined,
+          })
       })
     }
   }
-  private compareYears(t: number, chart: Comparison) {
-    const { columns, totals, metric } = chart,
-      n = columns.length,
-      space = (right - margin) / n,
-      barW = Math.min(172, 0.417 * space),
-      max = Math.max(1, ...columns.flat().map((row) => row.value ?? 0)),
-      base = 818,
-      plotHeight = 444,
-      relative = enter(t, 7, 1.45),
-      labels = enter(t, 8, 0.72)
-    this.colorKey(chart, t)
-    for (const [j, k] of camps.entries()) {
-      this.comparisonTitle(
-        k,
-        j ? right : margin,
-        255,
-        j ? 'right' : 'left',
-        reading(totals[j], ease(t / 1.6)),
+  private components(t: number, labels: Component[], blocked: LabelBox[]) {
+    this.layer(enter(t, 7.05, 0.42), 0, 0, () => {
+      const c = this.c
+      c.font = `670 20px ${sans}`
+      c.letterSpacing = '0px'
+      for (const label of labels.sort((a, b) => b.size - a.size)) {
+        const width = c.measureText(label.text).width
+        const at = callout(label, width + (label.icon ? 36 : 0), blocked, 32, W - 32)
+        if (!at) continue
+        const color = mix(this.accent[label.side], ink, 0.25)
+        this.line(label.edge, label.center, at.line, label.center, color, 1.65)
+        if (label.icon) this.glyph(label.icon, at.x - width / 2 - 3, label.center, 29, color)
+        this.label(label.text, at.x + (label.icon ? 18 : 0), label.center, 20, 670, 'center', color)
+      }
+    })
+  }
+  private balances(
+    t: number,
+    chart: Annual,
+    space: number,
+    barW: number,
+    layout: ReturnType<typeof annualGeometry>,
+    step: number,
+  ) {
+    const { columns, losses, metric } = chart
+    if (!losses) return
+    const { changes, scale, balanceBase: base, divider } = layout
+    this.layer(enter(t, 6.33, 0.52), 0, 0, () => {
+      for (const sign of [-1, 1])
+        for (let y = base + sign * step; y > divider + 183 && y < layout.bottom + 2; y += sign * step)
+          this.line(margin, y, right, y, hair, 1)
+      this.line(margin, base, right, base, '#263d47c9', 2.1)
+      this.label('0', margin - 14, base, 22, 670, 'right', muted)
+      this.label(
+        tr('Баланс · выпуск − потери', 'Balance · output − losses'),
+        margin,
+        divider + 125,
+        30,
+        730,
+        'left',
+        ink,
+        665,
       )
-    }
-    for (let j = 0; j <= 4; j++) {
-      const y = base - (plotHeight * j) / 4
-      this.line(margin, y, right, y, hair, j ? 1 : 1.7)
-      this.layer(labels, 0, 0, () => this.label(j * 25 + '%', margin - 12, y, 22, 600, 'right', muted, 80))
-    }
+      this.label(
+        metric === 'production'
+          ? tr('Итоги в IC · внутри столбцов — шт.', 'Totals in IC · components in units')
+          : tr('В штуках · высота по стоимости', 'Units · height by cost'),
+        right,
+        divider + 125,
+        22,
+        560,
+        'right',
+        muted,
+        590,
+      )
+    })
+    const labels: Component[] = [],
+      blocked: LabelBox[] = [
+        { left: 0, right: W, top: base - 2, bottom: base + 2 },
+        { left: 0, right: margin - 9, top: base - 15, bottom: base + 15 },
+      ]
     for (const [i, pair] of columns.entries()) {
-      const x = margin + space * (i + 0.5),
-        start = i / n
-      for (const [j, k] of camps.entries()) {
-        const row = pair[j],
-          value = row.value ?? 0,
-          q = enter(t, 0.26 + 2.38 * start + j * 0.069, 1.15),
-          split = enter(t, 3.4 + start * 1.06, 0.98),
-          absolute = (plotHeight * value) / max,
-          height = q * lerp(absolute, value ? plotHeight : 0, relative),
-          center = x + (j - 0.5) * (barW + 6)
-        this.stack(row, k, center, barW, base, height, absolute, split, labels, metric === 'casualties')
-        this.layer(enter(q, 0.12, 0.79), 0, 0, () => {
+      for (const [j, side] of camps.entries()) {
+        const x = margin + space * (i + 0.5) + (j - 0.5) * (barW + 6),
+          { net, gain, deficit } = changes[i][j]
+        const elapsed = t - 6.6 - (i / columns.length) * 2 - 0.07 * j
+        const progress = enter(elapsed, 0, 1.1),
+          split = enter(elapsed, 0.45, 0.84)
+        const up = gain.value! * scale,
+          down = deficit.value! * scale
+        const label = balanceText(reading(pair[j], metric), reading(losses.columns[i][j], metric))
+        const negative = (net ?? 0) < 0
+        // The net occupies one end. The other can carry a small, isolated
+        // countervailing component that would be invisible inside the bar.
+        const other = negative ? gain : deficit,
+          h = negative ? up : down
+        const tip =
+          h > 0 && h < 23 && barW > 83 && other.bands.length === 1 && other.bands[0].units?.value != null
+            ? other.bands[0]
+            : undefined
+        blocked.push({
+          left: x - barW / 2,
+          right: x + barW / 2,
+          top: base - up - (negative && !tip ? 0 : 40),
+          bottom: base + down + (!negative && !tip ? 0 : 40),
+        })
+        this.stack(
+          gain,
+          side,
+          x,
+          barW,
+          base,
+          up * progress,
+          split,
+          chart,
+          false,
+          tip && negative ? [] : labels,
+          true,
+        )
+        this.stack(
+          deficit,
+          side,
+          x,
+          barW,
+          base,
+          down * progress,
+          split,
+          chart,
+          true,
+          tip && !negative ? [] : labels,
+          true,
+        )
+        if (tip)
+          this.layer(enter(split, 0.5, 0.5), 0, 0, () => {
+            const y = base + (negative ? -1 : 1) * (h + 20),
+              color = mix(this.accent[side], ink, 0.23)
+            const text = signed(tip.units!.value)
+            this.c.font = `670 20px ${sans}`
+            const offset = Math.min(barW - 40, this.c.measureText(text).width) / 2
+            this.glyph(tip.key, x - offset - 3, y, 31, color)
+            this.label(text, x + 18, y, 20, 670, 'center', color, barW - 39)
+          })
+        this.layer(enter(progress, 0.18, 0.64), 0, 0, () => {
           this.label(
-            reading(row, q),
-            center,
-            base - height - 26,
-            28,
-            740,
+            label,
+            x,
+            base + (negative ? down * progress + 21 : -up * progress - 21),
+            25,
+            760,
             'center',
-            mix(this.accent[k], ink, 0.13),
+            mix(this.accent[side], ink, 0.14),
             barW - 1,
           )
+          // A small tick marks the combined IC result on mixed columns.
+          if (Math.min(up, down) > 10) {
+            const y = base - net! * scale * progress,
+              edge = x + ((j ? 1 : -1) * barW) / 2,
+              end = edge + (j ? 13 : -13)
+            this.line(edge, y, end, y, '#fffef9', 6)
+            this.line(edge, y, end, y, ink, 3)
+            blocked.push({
+              left: Math.min(edge, end) - 1,
+              right: Math.max(edge, end) + 1,
+              top: y - 4,
+              bottom: y + 4,
+            })
+          }
         })
       }
-      this.yearTick(i, x, 866, space)
-      const [left, rightBar] = pair
-      if (left.value == null || rightBar.value == null || left.lower || rightBar.lower) continue
-      const diff = Math.round(left.value) - Math.round(rightBar.value)
-      if (!diff) continue
-      const lead = this.accent[diff > 0 ? 'F:A' : 'F:B'],
-        reveal = enter(t, 3.4 + 1.06 * start, 0.64) * (1 - enter(t, 6.7, 0.65))
-      this.layer(reveal, 0, 9 * (1 - reveal), () => {
-        this.bar(x - 26 * reveal, 901, 52 * reveal, 4, lead)
-        this.label(`+${fmt(Math.abs(diff))}`, x, 937, 26, 750, 'center', lead, space - 5)
+    }
+    this.components(t - 2.72, labels, blocked)
+  }
+  private compareYears(t: number, chart: Annual, extra = 0) {
+    const { columns, totals, metric, losses } = chart
+    const space = (right - margin) / columns.length,
+      barW = Math.min(175, space * 0.423)
+    const top = 311
+    const layout = annualGeometry(chart, top, losses ? 881 + extra : 859, 185)
+    const { divider: bottom, scale, base } = layout
+    const blocked: LabelBox[] = [],
+      labels: Component[] = []
+    const perUnit = metric !== 'production' && metric !== 'casualties'
+    const val = (row: Omit<Column, 'bands'>) => reading(row, metric)
+    const net = (made: Omit<Column, 'bands'>, lost: Omit<Column, 'bands'>) =>
+      balanceText(val(made), val(lost))
+    this.colorKey(chart, t)
+    for (const [j, k] of camps.entries()) {
+      const align = j ? 'right' : 'left',
+        edge = j ? right : margin
+      this.comparisonTitle(k, edge, 229, align, quantityText(val(totals[j]), ease(t / 1.6)))
+      if (!losses) continue
+      const loss = losses.totals[j]
+      this.layer(enter(t, 9.45, 0.8), 0, 0, () => {
+        this.label(
+          tr('Потери', 'Losses') + '  ' + quantityText(val(loss)),
+          edge,
+          985 + extra,
+          28,
+          625,
+          align,
+          muted,
+          336,
+        )
+        const x = edge + (j ? -361 : 361)
+        this.label('Δ  ' + net(totals[j], loss), x, 985 + extra, 34, 800, align, this.accent[k], 385)
+      })
+    }
+    if (losses) {
+      this.label(
+        tr('↑ Выпуск     ↓ Потери', '↑ Output     ↓ Losses'),
+        W / 2,
+        215,
+        29,
+        730,
+        'center',
+        ink,
+        478,
+      )
+      this.label(
+        perUnit
+          ? tr('В штуках · высота по стоимости', 'Units · height by cost')
+          : tr('Итоги в IC · внутри столбцов — шт.', 'Totals in IC · components in units'),
+        W / 2,
+        249,
+        23,
+        560,
+        'center',
+        muted,
+        480,
+      )
+    }
+    for (let i = 0; i < columns.length; i++) {
+      const x = margin + i * space
+      if (i % 2 === 0)
+        this.bar(x, top - 45, space, (losses ? 924 + extra : bottom + 45) - top + 45, '#22354008')
+      this.yearTick(i, x + space / 2, bottom + 63, space)
+    }
+    const step = Math.max(48, (bottom - top) / 5)
+    for (const sign of [-1, 1])
+      for (let y = base + sign * step; y >= top && y <= bottom; y += sign * step)
+        this.line(margin, y, right, y, hair, 1)
+    for (const [i, pair] of columns.entries()) {
+      const x = margin + space * (i + 0.5),
+        start = i / columns.length
+      for (const [j, side] of camps.entries()) {
+        const center = x + (j - 0.5) * (barW + 6),
+          color = mix(this.accent[side], ink, 0.12)
+        const draw = (row: Column, down: boolean) => {
+          const progress = enter(t, (down ? 3.4 : 0.26) + 2.1 * start + j * 0.069, 1.15)
+          const h = (row.value ?? 0) * scale * progress
+          const split = enter(t, (down ? 5.1 : 2.25) + start, 0.92)
+          this.stack(row, side, center, barW, base, h, split, chart, down, labels)
+          const extent = (row.value ?? 0) * scale + 41
+          blocked.push({
+            left: center - barW / 2,
+            right: center + barW / 2,
+            top: down ? base : base - extent,
+            bottom: down ? base + extent : base,
+          })
+          this.layer(enter(progress, 0.13, 0.74), 0, 0, () => {
+            this.label(
+              quantityText(val(row), progress),
+              center,
+              base + (down ? 1 : -1) * (h + 24),
+              27,
+              730,
+              'center',
+              color,
+              barW - 1,
+            )
+          })
+        }
+        draw(pair[j], false)
+        if (losses) draw(losses.columns[i][j], true)
+      }
+    }
+    this.line(margin, base, right, base, '#263d47c9', 2.3)
+    this.label('0', margin - 14, base, 22, 670, 'right', muted)
+    blocked.push(
+      { left: 0, right: W, top: base - 2, bottom: base + 2 },
+      { left: 0, right: margin - 9, top: base - 15, bottom: base + 15 },
+    )
+    this.components(t, labels, blocked)
+    if (losses) {
+      this.balances(t, chart, space, barW, layout, step)
+      this.layer(enter(t, 9.45, 0.8), 0, 0, () => {
+        this.line(margin, 943 + extra, right, 943 + extra)
+        this.small(tr('За весь период', 'Full period'), W / 2, 985 + extra, 'center', muted, 268)
+        const partial = (r: Omit<Column, 'bands'>) => r.lower || r.units?.lower
+        const note = totals.some(partial)
+          ? tr(
+              'Данные о выпуске или ценах неполны. Баланс оценочный.',
+              'Some output or price records are missing. The balance is an estimate.',
+            )
+          : losses.totals.some(partial)
+            ? tr(
+                'Потери учтены не полностью. Баланс может быть завышен.',
+                'Incomplete loss records may overstate the balance.',
+              )
+            : ''
+        const estimate =
+          metric === 'production'
+            ? tr('Стоимость рассчитана по сейвам.', 'Cost estimated from saves.')
+            : totals.some((r) => r.units?.estimated)
+              ? tr('Часть выпуска восстановлена по сейвам.', 'Some deliveries estimated from saves.')
+              : ''
+        this.label(
+          [estimate, note].filter(Boolean).join(' '),
+          W / 2,
+          1040 + extra,
+          21,
+          535,
+          'center',
+          muted,
+          right - margin,
+        )
       })
     }
   }
@@ -881,6 +924,19 @@ export class Finale extends PageArt {
     this.comparisonTitle('F:A', margin, 284, 'left')
     this.comparisonTitle('F:B', right, 284, 'right')
     this.line(margin, 326, right, 326)
+    if (rows.some((r) => r.estimated?.some(Boolean)))
+      this.label(
+        tr(
+          'Часть потерь восстановлена по наблюдениям за боями.',
+          'Some losses estimated from combat observations.',
+        ),
+        W / 2,
+        1031,
+        21,
+        535,
+        'center',
+        muted,
+      )
     const max = Math.max(1, ...rows.flatMap((r) => r.values.map((v) => v ?? 0))),
       step = Math.min(129, 594 / rows.length)
     for (const [i, row] of rows.entries()) {
@@ -896,7 +952,7 @@ export class Finale extends PageArt {
           this.bar(x, y - 13, sign * 463, 26, '#20314111')
           this.bar(x, y - 13, (sign * 463 * grow * (v ?? 0)) / max, 26, this.accent[k])
           this.label(
-            (row.estimated?.[j] ? '≈ ' : '') + fmt(v == null ? null : v * grow),
+            fmt(v == null ? null : v * grow),
             j === 0 ? margin : right,
             y,
             37,
@@ -915,11 +971,93 @@ export class Finale extends PageArt {
       elapsed = t - index * 14
     const last = (index + 1) * 14 >= this.duration
     const q = enter(elapsed, 0, 0.72) * (last ? 1 : enter(14 - elapsed, 0, 0.57))
-    this.title(chart ? titles[chart.metric] : this.plan.playerFronts ? text.byPlayerFront : text.byFront, q)
+    if (chart) this.layer(q, 0, 29 * (1 - q), () => this.annualTitle(chart))
+    else this.title(this.plan.playerFronts ? text.byPlayerFront : text.byFront, q)
     this.layer(q, 0, 17 * (1 - q), () => {
       if (chart) this.compareYears(elapsed, chart)
       else this.compareRows(elapsed, this.frontRows)
     })
+  }
+  // Use settled panels. The chapter clock would discard intermediate views,
+  // fade out the last page and keep the moving wheel's selected year.
+  sheets(front: (row: History) => Sheet): Sheet[] {
+    const part = this.plan.finale![this.index],
+      { title } = part
+    if (part.side) {
+      const side = part.side
+      const full = (draw: () => void) => () => {
+        this.heading(Infinity, side)
+        draw()
+      }
+      const cells = this.pages.map((page) =>
+        full(() => {
+          this.title(page.spread.title, 1)
+          this.contribution(page, 1)
+        }),
+      )
+      if (this.stats.naval) cells.push(full(() => shipyards(this, side, Infinity)))
+      for (let page = 0; page * 22 < this.members.length; page++)
+        cells.push(full(() => this.roll(page * 7 + 5)))
+      return [panels(this, side === 'F:A' ? 'camp-a' : 'camp-b', title, cells, 2)]
+    }
+    const { compare } = part
+    if (compare === 'designs') return designSheets(this, part.series, title)
+    if (this.histories.length) return this.histories.map(front)
+    if (compare === 'frontHistory')
+      return [
+        panels(this, 'fronts', title, [
+          () => {
+            this.title(title, 1)
+            this.label(text.noData, W / 2, H / 2, 42, 650, 'center')
+          },
+        ]),
+      ]
+    if (this.honours.length) {
+      const pages = this.honours.flatMap((page) => {
+        const count = page.mode === 'impact' ? Math.max(1, Math.ceil(page.rows.length / 17)) : 1
+        return Array.from({ length: count }, (_, i) => () => drawHonours(this.c, page, 10, i))
+      })
+      return [panels(this, 'honours', title, pages, pages.length >= 4 ? 2 : 1)]
+    }
+    if (this.section?.panels && compare) return [panels(this, compare, title, this.section.panels)]
+    const sheets = this.annualCharts.map((chart) => this.annualSheet(chart))
+    if (this.frontRows.length || compare === 'fronts')
+      sheets.push(
+        panels(this, 'fronts', title, [
+          () => {
+            this.title(this.plan.playerFronts ? text.byPlayerFront : text.byFront, 1)
+            this.compareRows(Infinity, this.frontRows)
+          },
+        ]),
+      )
+    return sheets
+  }
+  private annualTitle(chart: Comparison) {
+    this.label(
+      titles[chart.metric],
+      margin,
+      114,
+      60,
+      800,
+      'left',
+      ink,
+      isDetailed(chart.metric) ? 690 : 650,
+      face,
+      -1.55,
+    )
+  }
+  private annualSheet(chart: Annual): Sheet {
+    const extra = chart.losses ? 560 : 0
+    return {
+      key: chart.metric.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()),
+      title: titles[chart.metric],
+      width: W,
+      height: H + extra,
+      draw: () => {
+        this.annualTitle(chart)
+        this.compareYears(Infinity, chart, extra)
+      },
+    }
   }
   frontAt(fraction: number) {
     if (this.histories.length) return historyAt(this.histories, fraction * this.duration)
@@ -945,7 +1083,8 @@ export class Finale extends PageArt {
         this.report(first ? Math.max(0, t - 0.78 * (1 - enter(t, 4, 3.5))) : t)
       } else this.compare(t)
     })
-    if (first && t < 1.1) this.layer(1 - enter(t, 0, 1.1), 0, 0, () => this.c.drawImage(this.map, 0, 0, W, H))
+    if (first && t < 1.1)
+      this.layer(1 - enter(t, 0, 1.1), 0, 0, () => this.c.drawImage(this.map!, 0, 0, W, H))
     if (last) this.layer(enter(t, this.duration - 1.05, 1), 0, 0, () => this.bar(0, 0, W, H, ink))
   }
 }

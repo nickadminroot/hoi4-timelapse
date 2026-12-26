@@ -6,10 +6,16 @@ namespace hoi4 {
 namespace {
 namespace ak {
 enum : unsigned short {
+  id = 11,
+  receiver = 198,
   type = 225,
   data = 240,
   offset = 314,
+  time = 424,
+  value = 776,
   history = 10293,
+  tag = 10754,
+  friendly = 10864,
   active = 11390,
   mission = 11450,
   strategic_region = 12014,
@@ -21,6 +27,7 @@ enum : unsigned short {
   effectiveness = 14144,
   effective_planes_count = 14145,
   effective_air_superiority = 14149,
+  combat_history = 14325,
 };
 } // namespace ak
 constexpr std::int64_t unit = 100000;
@@ -123,6 +130,40 @@ void read_region(Reader &r, AirRegion &out) {
   out.valid = true;
 }
 
+// Keep only the country's own friend records. The same flight may be
+// reported by allies and enemies. Sender hits and receiver type 3 (disrupted
+// planes) are not losses. Ignore unfamiliar layouts of this optional log.
+void read_sortie(Reader &r, const std::string &tag, int region,
+                 AirHistory &out) {
+  int wing = 0, hour = 0;
+  bool own = false;
+  std::vector<std::pair<int, std::int64_t>> losses;
+  r.each([&](Token k, Token v) {
+    if (k.code == ak::id && (v.code == 12 || v.code == 20))
+      wing = v.num();
+    else if (k.code == ak::time && (v.code == 12 || v.code == 20))
+      hour = v.num();
+    else if (k.code == ak::tag && v.text())
+      own = v.str() == tag;
+    else if (k.code == ak::receiver && v.object()) {
+      int reason = 0;
+      std::int64_t amount = 0;
+      r.each([&](Token field, Token value) {
+        if (field.code == ak::type && (value.code == 12 || value.code == 20))
+          reason = value.num();
+        if (field.code == ak::value && value.code == 13)
+          amount = value.num();
+      });
+      if ((reason == 4 || reason == 5 || reason == 10) && amount > 0 &&
+          amount % unit == 0)
+        losses.emplace_back(reason, amount / unit);
+    }
+  });
+  if (own && hour > 0 && wing > 0)
+    for (auto [reason, n] : losses)
+      out.receipts.push_back({tag, region, hour, wing, reason, n});
+}
+
 // AIRVIEW_DETAILS_CHANNEL_4 through _7, plus the unplotted scout group.
 // Naval bombers are grouped with bombers. The enemy half starts at 41.
 // Missile and disrupted-bomber fields are not aircraft losses. The last
@@ -180,6 +221,17 @@ void append(AirChanges &out, const AirKey &key, const AirCounters &delta) {
 
 bool read_air_history(Reader &r, Token key, Token value, const std::string &tag,
                       AirHistory &out) {
+  if (key.code == ak::combat_history && value.object()) {
+    r.each([&](Token region, Token data) {
+      if (!data.object() || (region.code != 12 && region.code != 20))
+        return;
+      r.each([&](Token side, Token item) {
+        if (side.code == ak::friendly && item.object())
+          read_sortie(r, tag, region.num(), out);
+      });
+    });
+    return true;
+  }
   if (key.code != ak::history || !value.object())
     return false;
   out.present = true;

@@ -1,13 +1,14 @@
 import { msg, language } from '../src/i18n'
 import { abbreviated, clamp, type Moment, type Replay, type Snapshot } from '../src/data'
 import { chartAxis, chartLines, chartScale, chartWindow, type ChartScale } from '../src/chartWindow'
-import { mainCurves, curveTitles, navalCoverage } from '../src/losses'
+import { mainCurves, curveTitles } from '../src/losses'
 import { hex, rgb } from '../src/style'
 import { advantage, chartLabel, frontNumber, rowLabel } from '../src/frontDisplay'
 import { filmDisplay, type FilmSide, type frontSummary } from './fronts'
 import { column, smooth, wrap, type Scene, type Schedule } from './scene'
+import { sidebarLabels, sidebarUnits, type Column, type SidebarUnits } from './sidebarUnits'
 
-export type Plot = { scale: ChartScale; rows: { values: (number | null)[] }[] }
+export type Plot = { scale: ChartScale; rows: Column[]; overview?: SidebarUnits }
 export type Trend = Plot & { key: string }
 export type Summary = NonNullable<ReturnType<typeof frontSummary>>
 export const sans = '"Roboto Condensed Variable",sans-serif'
@@ -18,13 +19,13 @@ const { x: left, top, width, step } = column,
 export const movieTitles: Record<(typeof mainCurves)[number], string> = {
   est_mil_ic: msg.movieProduction,
   soldiers: msg.manpower,
-  owned_ground_ic: msg.equipmentIc,
+  owned_ground_ic: `${msg.groundEquipment} · ${msg.lossesUnits}`,
   owned_aircraft: msg.aircraft,
-  owned_naval_ic: language === 'ru' ? 'Флот · морской IC' : 'Fleet · naval IC',
+  owned_naval_ic: msg.warships,
   observed_casualties: msg.dashboardCasualties,
-  loss_ground_ic: msg.movieGroundLoss,
+  loss_ground_ic: language === 'ru' ? 'Потери техники · шт.' : 'Equipment lost · units',
   loss_aircraft: msg.aircraftLost,
-  loss_naval_ic: language === 'ru' ? 'Потери флота · морской IC' : 'Ships lost · naval IC',
+  loss_naval_ic: msg.shipsLost,
 }
 
 // Keep the in-game hue while giving the thin lines and numbers enough contrast on water.
@@ -62,11 +63,10 @@ export function chartLabels(points: (number | null)[], top: number, bottom: numb
 }
 
 export function alliancePlots(repo: Replay, codes: string[], scale: ChartScale): Trend[] {
-  return mainCurves.map((key) => ({
-    key,
-    scale,
-    rows: codes.map((code) => ({ values: repo.clock.map((_, i) => repo.atIndex(code, key, i)) })),
-  }))
+  return mainCurves.map((key) => {
+    const rows = codes.map((code) => ({ values: repo.clock.map((_, i) => repo.atIndex(code, key, i)) }))
+    return { key, scale, rows, overview: sidebarUnits(repo, codes, key, rows) }
+  })
 }
 
 export class Sidebar {
@@ -168,7 +168,8 @@ export class Sidebar {
     current?: (number | null)[],
   ) {
     const c = this.ctx,
-      { rows, scale } = plot
+      { overview, scale } = plot,
+      rows = overview?.costs ?? plot.rows
     const range = chartWindow(this.repo.clock, rows, scale, m.clock)
     const { lines, lo, hi } = chartLines(this.repo, rows, scale, range, current)
     const compact = space < 130
@@ -198,13 +199,18 @@ export class Sidebar {
         c.fill()
       }
     }
+    const captions =
+      overview &&
+      sidebarLabels(
+        overview,
+        m,
+        lines.map((line) => line.end),
+      )
     const labels = chartLabels(points, y - 6, y + h + 5)
     for (const [rank, label] of labels.entries()) {
       const { point, index } = label
       const value = lines[index].end
-      const field = 'key' in plot ? navalCoverage(String(plot.key)) : undefined
-      const partial = field && (this.repo.atIndex(this.codes[index], field, m.left.i) ?? 0) > 0
-      const text = value == null ? '—' : (partial ? '≥' : field && value ? '≈' : '') + abbreviated(value)
+      const text = captions?.[index] ?? (value == null ? '—' : abbreviated(value))
       const color = colors[index]
       if (compact) {
         // Four small loss plots only have room below. Keep the same vertical order.
@@ -240,8 +246,7 @@ export class Sidebar {
       colors,
       267,
     )
-    const amount = (s: FilmSide, k: string) =>
-      frontNumber(k, s.values[k], (s.values.estimated_losses ?? 0) > 0)
+    const amount = (s: FilmSide, k: string) => frontNumber(k, s.values[k]).replace(/^[≈≥≤]\s*/, '')
     const [a, b] = sides
     let y = 313
     for (const [i, key] of [primary, ...rows].entries()) {
@@ -324,6 +329,14 @@ export class Sidebar {
         if (i === 0 && regional) area(y)
         else this.row(movieTitles[plot.key], plot, m, colors, y)
       }
+      if (this.plots.some((p) => p.overview?.counts.some((row) => row[m.left.i]?.lower)))
+        this.label(
+          language === 'ru' ? 'Учтена часть техники и потерь' : 'Partial equipment and loss records',
+          left,
+          1068,
+          16,
+          550,
+        )
     }
     c.restore()
   }

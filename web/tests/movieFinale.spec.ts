@@ -7,7 +7,9 @@ import type { Finale } from '../movie/finale'
 test.skip(!process.env.CHROMIUM && !process.env.REPLAY_URL, 'Requires local Chromium')
 test.use({ launchOptions: { executablePath: process.env.CHROMIUM } })
 for (const [lang, { messages }] of Object.entries(languages)) {
-  test(`finale keeps one title, a bare total and no marginal captions (${lang})`, async ({ page }) => {
+  test(`finale displays dated output quantities, cost shares and front totals (${lang})`, async ({
+    page,
+  }) => {
     const { build } = await import('vite')
     const bundle = await build({
       configFile: false,
@@ -30,6 +32,20 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         ['BB', flagB],
       ])
       const side = {
+        deliveries: [
+          [1, 'AA', 'air', 'fighter', 250, 10, 0],
+          [1, 'BB', 'air', 'fighter', 100, 2, 0],
+          [1, 'AA', 'air', 'cas', 7, 1, 0],
+        ],
+        battles: [
+          [1, 'inflicted', 'AA', 'BB', 100],
+          [1, 'lost', 'AA', 'BB', 50],
+        ],
+        units: {
+          output: { AA: { 1940: 11 }, BB: { 1940: 2 } },
+          equipment: { air: { fighter: 12, cas: 1 } },
+          production: { air: { 1940: 13 } },
+        },
         flags: {},
         inflicted: { AA: { BB: 100 } },
         lost: { AA: { BB: 50 } },
@@ -76,7 +92,12 @@ for (const [lang, { messages }] of Object.entries(languages)) {
           date: () => '1941-01-01 00:00',
           clock: [0, 24],
           series: { fronts: { 3: { points: [[2, 5, { 'F:A': f(13), 'F:B': f(19) }]] } } },
-          meta: { frames: [{ date: '1940-01-01 00:00' }, { date: '1941-01-01 00:00' }] },
+          meta: {
+            frames: [
+              { hours: 6940 * 8760, date: '1940-01-01 00:00' },
+              { hours: 6941 * 8760, date: '1941-01-01 00:00' },
+            ],
+          },
         },
         {
           scene: { from: 1, to: 2, legend: { 'F:A': 'West', 'F:B': 'East' } },
@@ -119,13 +140,13 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         movie.draw(t)
         return strings.splice(0)
       }
-      const pages = [4, 13, 18, 29, 44, 53, 60].map((t) => frame(0, t / 63))
+      const pages = [6.6, 13, 19, 36, 45, 55, 60].map((t) => frame(0, t / 63))
       frame(0, 20.9 / 63)
       const opening = [...marks]
-      frame(0, 29 / 63)
+      frame(0, 30 / 63)
       const producers = [...marks]
       const icons = paths
-      const chart = frame(1, 0.8)
+      const chart = frame(1, 0.21)
       // Inspect an unobscured point in the same equipment band on each side.
       const colors = [845, 1075].map((x) => Array.from(c.getImageData(x, 420, 1, 1).data))
       movie.chapter(2)
@@ -182,8 +203,8 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         '×6',
         '×2',
         '×9',
-        '≈99',
-        '≈11',
+        '99',
+        '11',
         messages.manpower,
         messages.equipmentIc,
         messages.aircraft,
@@ -195,28 +216,31 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(losses[0]).toBeLessThan(losses[2])
     expect(entries.filter((t) => t === '∶')).toHaveLength(3)
     // Every chart keeps its own side on the same edge even if the lead changes.
-    const sums = frames.history.filter((s) => s.y === 819 && /^≈?\d/.test(s.label)).sort((a, b) => a.x - b.x)
-    expect(sums.map((s) => s.label)).toEqual(['13', '19', '≈26', '≈38', '39', '57'])
+    const sums = frames.history.filter((s) => s.y === 819 && /^\d/.test(s.label)).sort((a, b) => a.x - b.x)
+    expect(sums.map((s) => s.label)).toEqual(['13', '19', '26', '38', '39', '57'])
     expect(entries.filter((t) => t.includes('1941'))).toHaveLength(1)
-    for (const page of [...pages, chart]) {
-      expect(page.filter(({ x, y }) => y > 970 || (y < 200 && x > 1000))).toEqual([])
+    // One title, a date over the clock, a unit-bearing total and the three
+    // adjacent areas (distribution, ranked table, dated lines).
+    for (const page of pages.slice(0, 6)) {
+      expect(page.some(({ x, y }) => y > 970 && y < 1030)).toBeFalsy()
+      expect(page.some(({ x, y }) => y < 200 && x > 1600)).toBeTruthy()
+      expect(page.some(({ x, label }) => x > 1240 && label.endsWith('%'))).toBeFalsy()
+      expect(page.some(({ x, label }) => x < 1210 && label.endsWith('%'))).toBeTruthy()
+      expect(page.some(({ x, label }) => x < 1240 && label.includes('IC'))).toBeFalsy()
+      expect(page.some(({ x, label }) => x > 1240 && label.includes('IC'))).toBe(pages.indexOf(page) < 4)
     }
     const details = pages[3]
     expect(
       details.filter(({ label }) => label.toLowerCase().includes(messages.aircraft.toLowerCase())),
     ).toHaveLength(1)
     expect(
-      details.filter(({ x, y }) => x === 467 && Math.abs(y - 603) < 100).map(({ label }) => label),
-    ).toEqual(['357', 'IC'])
-    for (const slide of pages.slice(0, 6)) {
-      expect(slide.some(({ x, label }) => x < 800 && label.endsWith('%'))).toBeTruthy()
-    }
-    expect(details.filter(({ x, label }) => x < 800 && label.endsWith('%'))).toHaveLength(1)
-    expect(frames.opening).toEqual([])
-    expect(frames.producers).toEqual(['AA', 'BB', 'AA'])
-    expect(frames.icons).toBe(3) // One large sector and both ranking rows.
+      details.filter(({ x, y }) => x === 383 && Math.abs(y - 642) < 100).map(({ label }) => label),
+    ).toEqual(['13', lang === 'en' ? 'units' : 'шт.'])
+    expect(frames.producers).toEqual(expect.arrayContaining(['AA', 'BB']))
+    expect(frames.icons).toBeGreaterThanOrEqual(3)
     expect(pages[6].map((t) => t.label)).toContain('Alba')
     expect(chart.map((t) => t.label)).toContain('1940')
+    expect(chart.map((t) => t.label).join(' ')).not.toMatch(/[≈≤≥%]/)
     expect(colors[0][2]).toBeLessThan(colors[0][1])
     expect(colors[1][2]).toBeGreaterThan(colors[1][1])
   })

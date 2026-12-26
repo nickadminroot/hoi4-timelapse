@@ -30,10 +30,18 @@ struct AirRegion {
   AirCounters current{};
   std::vector<AirCounters> years;
 };
+// The short combat_history log can overlap saves or cover only the last
+// sorties. It refines regional losses, but cannot replace their totals.
+struct AirReceipt {
+  std::string tag;
+  int region, hours, unit, reason;
+  std::int64_t amount;
+};
 struct AirHistory {
   bool present = false;
   std::map<AirKey, AirRegion> regions;
   std::vector<AirWing> wings;
+  std::vector<AirReceipt> receipts;
 };
 
 // Called for fields inside strategic_air/<tag> and air_wings, respectively.
@@ -80,6 +88,9 @@ public:
       db.row("air_losses", frame, x.tag, x.region, x.side, x.aircraft, x.total,
              x.air_combat, x.aa, x.accident, x.bombed, x.armored_train,
              x.kamikaze);
+    for (const auto &x : history.receipts)
+      db.row("air_receipts", frame, x.tag, x.region, x.hours, x.unit, x.reason,
+             x.amount);
     for (const auto &x : delta.damage)
       db.row("air_damage", frame, x.tag, x.region, x.side, x.buildings,
              x.divisions, x.ships, x.trains, x.trucks, x.railway_guns);

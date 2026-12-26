@@ -1,3 +1,4 @@
+import { annualCount, combine, type OutputUnits, type Quantity } from './quantities'
 import { camps } from '../src/camps'
 import { dateLabel, parts, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
@@ -8,9 +9,21 @@ export type Side = (typeof camps)[number]
 export type Matrix = Dict<Dict<number>>
 export type National = 'output' | 'inflicted' | 'lost'
 type Report = Record<National | 'equipment', Matrix> & {
+  units?: OutputUnits
+  deliveries?: import('./contributions').ContributionLog['deliveries']
+  battles?: import('./contributions').ContributionLog['battles']
   visible?: string[]
   flags: Dict<[string, string, string]>
 }
+type GroundLosses = Record<
+  'general' | 'tanks',
+  Dict<{
+    value: number | null
+    units: number | null
+    lower: boolean
+    unitsLower: boolean
+  }>
+>
 export type Totals = {
   naval?: import('./navalData').NavalData
   designs?: import('../src/designData').DesignData
@@ -25,9 +38,17 @@ export type Totals = {
     Report & {
       producers: Dict<Matrix>
       production: Matrix
+      productionTypes?: Dict<Matrix>
       casualties: Matrix
       aircraft: Matrix | null
       airGaps: number[]
+      aircraftIC?: Matrix | null
+      aircraftICGaps?: number[]
+      airLossTypes?: Dict<GroundLosses['general']>
+      groundLosses?: GroundLosses
+      groundLossTypes?: { [K in keyof GroundLosses]: Dict<GroundLosses[K]> }
+      equipmentUnits?: Dict<number | null>
+      equipmentGaps?: number[]
     }
   >
 }
@@ -120,16 +141,15 @@ export function register(data: Report) {
     lost: sum(data.lost[id]),
   })).sort((a, b) => b.output - a.output || b.inflicted - a.inflicted || b.lost - a.lost)
 }
+export function subtypeName(group: string, key: string) {
+  if (group === 'air' && key === 'medium') return 'medium_air'
+  if (group === 'tanks' && key === 'artillery') return 'spg'
+  return key
+}
 export function subtypes(group: Slice, producers?: Matrix) {
   const types: Matrix = {}
   for (const [key, n] of Object.entries(group.parts)) {
-    const name =
-      group.key === 'air' && key === 'medium'
-        ? 'medium_air'
-        : group.key === 'tanks' && key === 'artillery'
-          ? 'spg'
-          : key
-    types[name] = producers?.[key] ?? { value: n }
+    types[subtypeName(group.key, key)] = producers?.[key] ?? { value: n }
   }
   return rank(types)
 }
@@ -190,12 +210,18 @@ export function fronts(
 
 // A stack is a partition of one camp's annual value. Separate the cost
 // ledger's equipment families from its overlapping causes and recoveries.
-export type Band = { key: string; amount: number }
-export type Column = { value: number | null; bands: Band[]; lower: boolean; estimated?: boolean }
+export type Band = { key: string; amount: number; units?: Quantity }
+export type Column = {
+  value: number | null
+  bands: Band[]
+  lower: boolean
+  estimated?: boolean
+  units?: Quantity
+}
 export type Comparison = {
   metric: AnnualMetric
   columns: Column[][]
-  totals: { value: number | null; lower: boolean; estimated?: boolean }[]
+  totals: Omit<Column, 'bands'>[]
 }
 const ground = ['infantry', 'guns', 'support', 'armor', 'transport', 'other']
 const ships = ['capitalShip', 'cruiser', 'escort', 'submarine', 'convoy', 'other']
@@ -214,8 +240,57 @@ const ordered = {
   navalProduction: ships,
   navalLoss: ships,
   production: ['general', 'air', 'tanks'],
+  aircraftProduction: [
+    'fighter',
+    'heavy_fighter',
+    'cas',
+    'tac_bomber',
+    'nav_bomber',
+    'strat_bomber',
+    'transport_plane',
+    'small',
+    'medium_air',
+    'large',
+    'other',
+    'bomber',
+    'misc_air',
+  ],
+  tankProduction: [
+    'light',
+    'medium',
+    'heavy',
+    'super_heavy',
+    'modern',
+    'flame',
+    'destroyer',
+    'spg',
+    'aa',
+    'amphibious',
+    'other',
+  ],
+  equipmentProduction: [
+    'infantry',
+    'support',
+    'artillery',
+    'anti_air',
+    'anti_tank',
+    'motorized',
+    'mechanized',
+    'armored',
+    'train',
+    'helicopter',
+    'other',
+  ],
   aircraft: ['fighter', 'cas', 'bomber', 'misc_air'],
   equipment: ground,
+}
+const detailed = {
+  aircraftProduction: 'air',
+  tankProduction: 'tanks',
+  equipmentProduction: 'general',
+} as const
+export function isDetailed(metric: AnnualMetric): metric is keyof typeof detailed {
+  return Object.hasOwn(detailed, metric)
 }
 export const families = (metric: AnnualMetric) => (metric === 'casualties' ? ['rest'] : ordered[metric])
 const missing: Column = { value: null, bands: [], lower: false }
@@ -258,20 +333,82 @@ export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: An
     const end = stats.ends[i]
     const pair = camps.map((side): Column => {
       if (metric === 'navalProduction' || metric === 'navalLoss') {
-        const entry = stats.naval?.[side][metric === 'navalLoss' ? 'lost' : 'output'].annual[year]
-        if (entry?.value == null) return missing
-        const values: Dict<number> = {}
-        for (const [key, n] of Object.entries(entry.classes)) {
-          const group = navalFamily[key] ?? 'other'
-          values[group] = (values[group] ?? 0) + n
+        const navy = stats.naval?.[side]
+        if (!navy) return missing
+        // New construction covers ships and convoys. Their losses are
+        // recorded in separate journals and have to be combined here only.
+        const entries =
+          metric === 'navalLoss'
+            ? [navy.lost.annual[year], navy.convoyLost?.annual[year]]
+            : [navy.output.annual[year]]
+        const amounts: Dict<number> = {}
+        const counts: Dict<Quantity[]> = {}
+        const quantity = (r?: import('./navalData').NavalCount): Quantity => ({
+          value: r?.units ?? null,
+          lower: r?.unitsLower,
+          estimated: r?.unitsEstimated,
+        })
+        for (const entry of entries) {
+          if (!entry) continue
+          for (const [key, n] of Object.entries(entry.classes)) {
+            const group = navalFamily[key] ?? 'other'
+            amounts[group] = (amounts[group] ?? 0) + n
+          }
+          for (const [key, qty] of Object.entries(entry.classUnits ?? {})) {
+            const group = navalFamily[key] ?? 'other'
+            ;(counts[group] ??= []).push(quantity(qty))
+          }
         }
-        const bands = ships.map((key) => ({ key, amount: values[key] })).filter((row) => row.amount > 0)
-        return { value: entry.value, bands, lower: entry.lower, estimated: entry.estimated }
+        const bands = ships
+          .filter((key) => amounts[key] > 0)
+          .map((key) => ({
+            key,
+            amount: amounts[key],
+            ...(counts[key] ? { units: combine(counts[key]) } : {}),
+          }))
+        const amount = combine(entries.map((row) => row ?? { value: null }))
+        const units = combine(entries.map(quantity))
+        return { value: amount.value, lower: !!amount.lower, estimated: !!amount.estimated, bands, units }
       }
-      if (metric === 'equipment') return end == null ? missing : equipmentLost(repo, side, before, end)
-      const data = stats.sides[side],
-        matrix = data[metric]
-      if (!matrix || (metric !== 'production' && end == null)) return missing
+      const data = stats.sides[side]
+      if (isDetailed(metric)) {
+        const group = detailed[metric]
+        const costs = data.production[group] ?? {}
+        const amount = costs[year] ?? 0
+        const byType = data.productionTypes?.[group] ?? {}
+        const values: Dict<number> = {}
+        const counts: Dict<Quantity[]> = {}
+        // Use the same calendar splits as the total, even if the save
+        // interval straddles New Year. Unknown mod types retain their cost.
+        for (const [key, series] of Object.entries(byType)) {
+          const code = subtypeName(group, key)
+          const bucket = ordered[metric].includes(code) ? code : 'other'
+          if (series[year] == null) continue
+          values[bucket] = (values[bucket] ?? 0) + series[year]
+          const qty = data.units?.productionTypes?.[group]?.[key]?.[year]
+          ;(counts[bucket] ??= []).push({
+            value: qty ?? null,
+            ...data.units?.detail?.productionTypes?.[group]?.[key]?.[year],
+          })
+        }
+        const bands = ordered[metric]
+          .filter((key) => values[key] > 0)
+          .map((key) => ({ key, amount: values[key], units: combine(counts[key]) }))
+        const units = annualCount({ [group]: costs }, data.units, year)
+        return { value: amount, bands, lower: false, units }
+      }
+      if (metric === 'equipment') {
+        if (end == null) return missing
+        const row = equipmentLost(repo, side, before, end)
+        if (!data.equipmentUnits) return row
+        return {
+          ...row,
+          units: { value: data.equipmentUnits[year] ?? null, lower: data.equipmentGaps?.includes(year) },
+        }
+      }
+      if (metric !== 'production' && end == null) return missing
+      const matrix = metric === 'aircraft' ? data.aircraftIC : data[metric]
+      if (!matrix) return missing
       const bands =
         metric === 'casualties'
           ? countryBands(matrix, year, data.visible)
@@ -279,21 +416,47 @@ export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: An
               .map((key) => ({ key, amount: matrix[key]?.[year] ?? 0 }))
               .filter((row) => row.amount > 0)
       const value = bands.reduce((n, row) => n + row.amount, 0)
-      const lower = metric === 'aircraft' && data.airGaps.includes(year)
-      return lower && !value ? missing : { value, bands, lower }
+      if (metric === 'casualties') return { value, bands, lower: false }
+      if (metric === 'production')
+        return {
+          value,
+          bands: bands.map((b) => ({
+            ...b,
+            units: annualCount({ [b.key]: matrix[b.key] }, data.units, year),
+          })),
+          lower: false,
+          units: annualCount(matrix, data.units, year),
+        }
+      const losses =
+          data.aircraft && Object.values(data.aircraft).reduce((n, src) => n + (src[year] ?? 0), 0),
+        gap = data.airGaps.includes(year),
+        lower = !!(gap || data.aircraftICGaps?.includes(year))
+      return {
+        value: lower && !value ? null : value,
+        bands: bands.map((b) => ({
+          ...b,
+          units: { value: data.aircraft?.[b.key]?.[year] ?? null, lower: gap },
+        })),
+        lower,
+        units: { value: gap && !losses ? null : losses, lower: gap },
+      }
     })
     if (end != null) before = end
     return pair
   })
-  const totals = camps.map((_, j) => {
+  return { metric, columns, totals: columnTotals(columns) }
+}
+
+export function columnTotals(columns: Column[][]) {
+  return camps.map((_, j) => {
     const rows = columns.map((pair) => pair[j])
     const lower = rows.some((row) => row.lower || row.value == null)
     const value = rows.reduce((n, row) => n + (row.value ?? 0), 0)
     return {
       value: lower && !value ? null : value,
       lower,
+      ...(rows.some((r) => r.units) ? { units: combine(rows.map((r) => r.units ?? { value: null })) } : {}),
       ...(rows.some((r) => r.estimated) ? { estimated: true } : {}),
     }
   })
-  return { metric, columns, totals }
 }

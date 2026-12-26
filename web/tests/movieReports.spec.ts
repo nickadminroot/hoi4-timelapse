@@ -54,10 +54,19 @@ test('the fleet report separates dockyard work, convoy construction and confirme
     { key: 'convoy', amount: 10 },
     { key: 'other', amount: 8 },
   ])
-  expect(work.totals[0]).toEqual({ value: 45, estimated: true, lower: false })
+  expect(work.totals[0]).toEqual({
+    value: 45,
+    estimated: true,
+    lower: false,
+    units: { value: null, estimated: false, lower: true },
+  })
   const losses = report('navalLoss')
   expect(losses.columns[1][0].value).toBeNull()
-  expect(losses.totals[1]).toEqual({ value: 23, lower: true })
+  expect(losses.totals[1]).toEqual({
+    value: 23,
+    lower: true,
+    units: { value: null, estimated: false, lower: true },
+  })
   expect(losses.columns[0][0].bands).toEqual([{ key: 'capitalShip', amount: 23 }])
 })
 

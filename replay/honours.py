@@ -102,7 +102,7 @@ def land_score(row, total, *, adjusted):
     return round(sum(scores) / len(scores), 1) if scores else None
 
 
-def table(data, dates, years, *, air=False, gaps=(), include=()):
+def table(data, dates, years, *, air=False, gaps=(), include=(), timeline=False):
     weights = AIR if air else LAND
     rows = defaultdict(Counter)
     total = Counter()
@@ -116,10 +116,21 @@ def table(data, dates, years, *, air=False, gaps=(), include=()):
         return sum(row[k] * w for k, w in factors.items())
 
     annual = Counter()
+    increments = defaultdict(list)
+    # Keep the physical series independent from the multi-factor score. Use
+    # the same unadjusted columns as the exchange table for both services.
+    events = defaultdict(list)
+    field = "kills" if air else "men"
+    indexes = {i: j for j, i in enumerate(sorted(dates))}
     start = dates[min(dates)]
     for (i, tag), values in data.items():
         hour = max(start, dates[i] - 1)
-        annual[tag, hour // YEAR - 5000] += impact(values)
+        amount = impact(values)
+        annual[tag, hour // YEAR - 5000] += amount
+        if timeline and values[field]:
+            events[tag].append((indexes[i], values[field]))
+        if timeline and amount:
+            increments[tag].append((indexes[i], amount))
 
     entries = []
     for tag in sorted(rows.keys() | set(include)):
@@ -153,6 +164,14 @@ def table(data, dates, years, *, air=False, gaps=(), include=()):
                 "score": score,
                 "airDelta": delta,
                 "history": [annual[tag, y] for y in years],
+                **(
+                    {
+                        "increments": sorted(increments[tag]),
+                        "events": sorted(events[tag]),
+                    }
+                    if timeline
+                    else {}
+                ),
                 "values": dict(r),
                 "gap": tag in gaps or "" in gaps,
             }
@@ -223,10 +242,23 @@ def prepare(db, stats, first, last, folder, database, plan):
         )
     )
     land, air, gaps, available = cached(db, folder, database, dates)
+    timeline = any(p.get("compare") == "honours" for p in plan.get("finale", []))
+    if timeline:
+        from .movie_losses import add_force_days
+
+        add_force_days(db, folder, dates, land)
     include = players if thresholds["playerMinShare"] == 0 else ()
     result = {
-        "land": table(land, dates, stats["years"], include=include),
-        "air": table(air, dates, stats["years"], air=True, gaps=gaps, include=include)
+        "land": table(land, dates, stats["years"], include=include, timeline=timeline),
+        "air": table(
+            air,
+            dates,
+            stats["years"],
+            air=True,
+            gaps=gaps,
+            include=include,
+            timeline=timeline,
+        )
         if available
         else None,
     }
@@ -255,4 +287,5 @@ def prepare(db, stats, first, last, folder, database, plan):
         "flags": flags,
         "players": sorted(players),
         "thresholds": thresholds,
+        **({"hours": list(dates.values())} if timeline else {}),
     }

@@ -5,17 +5,23 @@ import { chromium } from '@playwright/test'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { createWriteStream } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
 import { createServer } from 'node:http'
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 const [repo, script, destination, mode = 'render', samples = '0.5', legacySamples] = process.argv.slice(2)
-if (!destination || !['render', 'preview', 'audit', 'finale', 'proof', 'clips', 'stills'].includes(mode))
+if (
+  !destination ||
+  !['render', 'preview', 'audit', 'finale', 'proof', 'clips', 'stills', 'images'].includes(mode)
+)
   throw Error(
-    'node render.mjs REPLAY PLAN.json OUTPUT [preview|render|audit|finale|proof|clips|stills] [fractions|cuts.json]',
+    'node render.mjs REPLAY PLAN.json OUTPUT [preview|render|audit|finale|proof|clips|stills] [fractions|cuts.json]\nnode render.mjs REPLAY PLAN.json OUTPUT images [all|2,5,7] [1|2]',
   )
+const images = mode === 'images'
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'))
 const c = await json(resolve(repo, 'campaign.json')),
   plan = await json(script)
@@ -27,16 +33,18 @@ c.camps = plan.camps ?? (await preference('camps.json')) ?? ''
 if (c.camps) c.campColors = await preference('camp-colors.json')
 if (plan.shots && (plan.scene || !Array.isArray(plan.shots) || plan.shots.length !== 1))
   throw Error('Expected one European scene')
-const scene = (plan.scene ??= plan.shots?.[0])
+const scene = (plan.scene ??= plan.shots?.[0] ?? (images ? {} : undefined))
 if (!scene) throw Error('Missing scene')
 const fps = (plan.fps ??= plan.shots ? 24 : 60)
+const scale = Number(legacySamples ?? 2)
+if (images && ![1, 2].includes(scale)) throw Error('Expected image scale 1 or 2')
 const excerpts = mode === 'clips' || mode === 'stills'
 if (excerpts || mode === 'audit') plan.resolution = '1080p'
-const resolution = plan.resolution ?? '1080p'
+const resolution = images ? '1080p' : (plan.resolution ?? '1080p')
 if (!['1080p', '2160p'].includes(resolution)) throw Error('Expected 1080p or 2160p')
 const uhd = resolution === '2160p'
 const encoder = process.env.CHRONOS_ENCODER ?? 'libx264'
-if (!['libx264', 'h264_nvenc'].includes(encoder)) throw Error('Expected libx264 or h264_nvenc')
+if (!images && !['libx264', 'h264_nvenc'].includes(encoder)) throw Error('Expected libx264 or h264_nvenc')
 const nvenc = encoder === 'h264_nvenc'
 const raw = uhd || nvenc
 function videoOptions() {
@@ -120,7 +128,7 @@ function videoOptions() {
 }
 scene.from ??= 1
 scene.to ??= c.count
-const onlyFinale = mode === 'finale' || mode === 'proof'
+const onlyFinale = images || mode === 'finale' || mode === 'proof'
 const parts = [scene, ...(mode === 'audit' ? [] : (plan.finale ?? []))]
 if (onlyFinale && parts.length === 1) throw Error('Missing finale')
 if (parts.length > 1 && (!c.camps || !plan.scene || plan.shots))
@@ -129,30 +137,41 @@ for (const part of parts.slice(1)) {
   if (!part.title || (part.side != null && !['F:A', 'F:B'].includes(part.side)))
     throw Error('Invalid finale chapter')
 }
-const fractions = excerpts
-  ? []
-  : (legacySamples ?? (plan.shots && samples === '1:' ? '0.5' : samples)).split(',').map(Number)
+const fractions =
+  excerpts || images
+    ? []
+    : (legacySamples ?? (plan.shots && samples === '1:' ? '0.5' : samples)).split(',').map(Number)
 if (
-  parts.some(
+  !images &&
+  (parts.some(
     ({ seconds }) =>
       !Number.isFinite(seconds) ||
       !Number.isSafeInteger(Math.round(seconds * fps)) ||
       Math.round(seconds * fps) < 2,
   ) ||
-  !Number.isInteger(fps) ||
-  fps < 1 ||
-  fractions.some((x) => !(x >= 0 && x <= 1))
+    !Number.isInteger(fps) ||
+    fps < 1 ||
+    fractions.some((x) => !(x >= 0 && x <= 1)))
 )
   throw Error('Invalid duration, preview position or fps')
 // A cut addresses the same frame grid as a full export. Do not trim the
 // replay, renumber chapters or reset the camera clock at the in-point.
-const cuts = excerpts ? await json(samples) : parts.map((_, i) => ({ chapter: i + 1 })).slice(+onlyFinale)
+const subset = images && process.argv[6] != null && samples !== 'all'
+const cuts = excerpts
+  ? await json(samples)
+  : subset
+    ? [...new Set(samples.split(',').map(Number))].map((chapter) => ({ chapter }))
+    : parts.map((_, i) => ({ chapter: i + 1 })).slice(+onlyFinale)
 if (!Array.isArray(cuts) || !cuts.length) throw Error('Empty cut list')
 const jobs = cuts
   .map(({ chapter, from = 0, to, at }, i) => {
     const index = chapter - 1,
       part = parts[index]
     if (!Number.isInteger(chapter) || !part) throw Error('Unknown chapter ' + chapter)
+    if (images) {
+      if (!index) throw Error('Chapter 1 is the timelapse')
+      return { index, part, start: 0, num: String(chapter).padStart(3, '0') }
+    }
     const count = Math.round(part.seconds * fps)
     const start = Math.round(from * fps),
       end = to === undefined ? count : Math.round(to * fps)
@@ -174,7 +193,7 @@ const jobs = cuts
   .sort((a, b) => a.index - b.index || a.start - b.start)
 const selected = [...new Set(jobs.filter((j) => j.index).map((j) => j.index - 1))]
 const useSupply =
-  scene.front ||
+  (!images && scene.front) ||
   selected.some((i) => {
     const part = plan.finale[i]
     return !part.side && part.compare === 'frontHistory'
@@ -198,7 +217,7 @@ const token = randomUUID(),
   entry = `/${token}?lang=${encodeURIComponent(language)}`,
   out = resolve(destination)
 await mkdir(out, { recursive: true })
-let sink, origin, problem
+let sink, origin, problem, png
 const server = createServer(async (req, res) => {
   try {
     const path = req.url.split('?')[0]
@@ -226,7 +245,7 @@ const server = createServer(async (req, res) => {
         [
           '-B',
           '-m',
-          'replay.movie_stats',
+          images ? 'replay.image_stats' : 'replay.movie_stats',
           db,
           c.camps,
           String(scene.from),
@@ -246,6 +265,7 @@ const server = createServer(async (req, res) => {
     const costs = path === `/api/${c.id}/replacement`
     const flags = path === `/api/${c.id}/flags`
     const lines = path === `/api/${c.id}/front-lines`
+    if (images && lines && !useSupply) return res.end('{}')
     if (camps || supply || naval || costs || flags || lines || path === `/api/${c.id}/clashes`) {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
       const args = supply
@@ -279,6 +299,10 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' })
       return res.end(bytes)
     }
+    if (png && path === '/output' && req.method === 'POST') {
+      await pipeline(req, createWriteStream(png, { flags: 'wx' }))
+      return res.end('ok')
+    }
     if (path !== '/output' || req.method !== 'POST' || !sink || problem)
       throw problem || Error('Invalid capture')
     for await (const chunk of req) {
@@ -286,6 +310,7 @@ const server = createServer(async (req, res) => {
     }
     res.end('ok')
   } catch (e) {
+    console.error(e)
     res.writeHead(400)
     res.end(String(e))
   }
@@ -307,7 +332,11 @@ try {
   await page.goto(`${origin}${entry}#id=${c.id}&frame=1`)
   await page.addStyleTag({ content: css })
   await page.addScriptTag({ content: code })
-  const mapTitle = await page.evaluate(([c, plan]) => studio.open(c, plan), [c, plan])
+  const mapTitle = await page.evaluate(
+    ([c, plan, scale]) => studio.open(c, plan, scale),
+    [c, plan, images ? scale : 0],
+  )
+  const files = []
   let loaded = false
   for (const { index, part, start, end, count, num, at } of jobs) {
     if (index && !loaded) {
@@ -323,9 +352,32 @@ try {
     if (index) await page.evaluate((i) => studio.chapter(i), index - 1)
     const title = index ? part.title : mapTitle,
       mark = Date.now()
+    if (images) {
+      const sheets = await page.evaluate(() => studio.sheets())
+      if (!sheets.length) throw Error('No static pages for ' + title)
+      for (const [i, sheet] of sheets.entries()) {
+        const name = `${num}-${sheet.key}.png`
+        if (!/^[a-z0-9-]+\.png$/.test(name) || files.some((f) => f.file === name))
+          throw Error('Invalid sheet ' + name)
+        png = resolve(out, `.${token}.png`)
+        try {
+          await page.evaluate((i) => studio.saveSheet(i), i)
+          await rename(png, resolve(out, name))
+        } finally {
+          await rm(png, { force: true })
+          png = undefined
+        }
+        files.push({ chapter: index + 1, chapterTitle: title, file: name, ...sheet })
+        console.log(name, sheet.width + '×' + sheet.height, sheet.title)
+      }
+      continue
+    }
     if (mode === 'audit') {
       const events = await page.evaluate((count) => studio.audit(count), count)
-      await writeFile(resolve(out, `${num}.json`), JSON.stringify({ fps, frames: count, events }, null, 2) + '\n')
+      await writeFile(
+        resolve(out, `${num}.json`),
+        JSON.stringify({ fps, frames: count, events }, null, 2) + '\n',
+      )
       for (const event of events)
         if ((event.resultFrames ?? event.frames) < fps * 2)
           console.warn(
@@ -377,6 +429,24 @@ try {
         ? `${Math.round(((end - start) * 1000) / (Date.now() - mark))} fps`
         : '',
     )
+  }
+  if (images) {
+    const metadata = { campaign: c.id, from: scene.from, to: scene.to, language }
+    const name = resolve(out, 'images.json')
+    const earlier = subset
+      ? await json(name).catch((err) => {
+          if (err.code !== 'ENOENT') throw err
+        })
+      : null
+    const keep =
+      earlier && Object.entries(metadata).every(([k, v]) => earlier[k] === v)
+        ? earlier.files.filter((f) => !selected.includes(f.chapter - 2))
+        : []
+    const index = { ...metadata, files: [...keep, ...files].sort((a, b) => a.chapter - b.chapter) }
+    const temp = resolve(out, `.${token}.json`)
+    await writeFile(temp, JSON.stringify(index, null, 2) + '\n')
+    await rename(temp, name)
+    console.log(`${files.length} PNG · ${out}`)
   }
 } finally {
   sink?.destroy()

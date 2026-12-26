@@ -8,6 +8,7 @@ import { blueprint } from './blueprints'
 import type { DesignData, DesignSeries, DesignStage, DesignUnit, FormationGroup } from '../src/designData'
 import { mark } from './designIcons'
 import { type PageArt, type Section, ink, muted, mix, enter, repoName, tr } from './pageArt'
+import type { Sheet } from './sheets'
 import { face } from './sidebar'
 
 const labels = {
@@ -118,11 +119,24 @@ function impact(a: PageArt, s: DesignSeries, d: DesignStage, color: string) {
         a.label(line, x, bonuses.length === 1 ? 980 : 960 + i * 38, 27, 625, 'left', ink, left + width - x)
     if (rows[1]) rows[1][0] = tr('Сменили состав', 'Changed template')
   }
+  if (rows.some(([, value]) => /^[≈≥≤]/.test(value)))
+    a.label(
+      d.estimatedProduction
+        ? tr('Стоимость и выпуск восстановлены по сейвам.', 'Cost and output estimated from saves.')
+        : tr('Стоимость восстановлена по сейвам.', 'Cost estimated from saves.'),
+      left,
+      1049,
+      20,
+      540,
+      'left',
+      muted,
+      width,
+    )
   const step = bonuses.length ? 200 : Math.min(width / rows.length, 465)
   for (const [i, [label, value]] of rows.entries()) {
     const x = left + i * step
     a.label(label, x, 960, 26, 595, 'left', muted, step - 15)
-    a.label(value, x, 1000, 37, 750, 'left', color, step - 15)
+    a.label(value.replace(/^[≈≥≤]\s*/, ''), x, 1000, 37, 750, 'left', color, step - 15)
   }
 }
 
@@ -362,17 +376,45 @@ function equipment(
   t: number,
 ) {
   if (!d.slots?.length) {
-    // Legacy fallback when the installation or designer rules are unavailable.
-    a.label(d.name, left, 282, 35, 715, 'left', ink, width)
-    blueprint(a.c, s.kind, d, left, 421, 474, color, t)
-    const step = Math.min(82, 570 / Math.max(1, d.modules.length))
+    // A legacy save can identify installed modules without describing the
+    // chassis slots. Show icons, but don't invent socket positions or capacity.
+    a.label(d.name, left, 272, 35, 715, 'left', ink, width)
+    if (!schematic(a, s, d)) blueprint(a.c, s.kind, d, left + 223, 384, 570, color, t)
+    const n = Math.max(1, d.modules.length),
+      cols = Math.max(6, Math.ceil(n / 2))
+    const w = width / cols,
+      h = 208 / Math.ceil(n / cols)
     for (const [i, m] of d.modules.entries()) {
-      const x = left + 508,
-        y = 345 + step * (i + 0.5)
-      mark(a, m.type, x, y, Math.min(64, step), color)
-      a.label(m.label, x + 50, y, Math.min(29, step * 0.7), 655, 'left', ink, width - 560)
+      const x = left + w * (i % cols),
+        y = 700 + Math.floor(i / cols) * h,
+        cx = x + w / 2
+      metal(a, x, y, w, h)
+      const key = 'module:' + (d.creator || s.tag).toLowerCase() + ':' + m.type
+      if (!sprite(a, key, cx, y + h * 0.31, w - 10, h * 0.55))
+        mark(a, m.type, cx, y + h * 0.31, h * 0.46, paper)
+      const labels = divideText(m.label, 2)
+      for (const [j, line] of labels.entries())
+        a.label(
+          line,
+          cx,
+          y + h * (0.77 + (j - (labels.length - 1) / 2) * 0.18),
+          Math.min(h * 0.17, 23),
+          650,
+          'center',
+          paper,
+          w - 8,
+        )
     }
-    if (!d.modules.length) a.label(msg.finale.noData, left + 549, 515, 30)
+    a.label(
+      tr('Слоты корпуса неизвестны', 'Chassis layout unavailable'),
+      left + width,
+      322,
+      23,
+      550,
+      'right',
+      muted,
+      width,
+    )
     return
   }
   const columns = Math.max(4, ...s.stages.flatMap((r) => r.slots?.map((m) => 1 + m.col) ?? []))
@@ -483,4 +525,56 @@ export function designSection(a: PageArt, ids?: string[]): Section {
       })
     },
   }
+}
+
+// In print, read the stages from left to right against a single table.
+// Keep the same grid, module artwork, production facts and dated stats as film.
+export function designSheets(a: PageArt, ids: string[] | undefined, heading: string): Sheet[] {
+  const selected = selectedSeries(a.stats.designs!, ids)
+  const stride = width + 60,
+    row = 1080,
+    result: Sheet[] = []
+  for (let i = 0; i < selected.length; i += 4) {
+    const group = selected.slice(i, i + 4)
+    const max = Math.max(...group.map((s) => s.stages.length))
+    const end = edge + (max - 1) * stride
+    result.push({
+      key: 'designs-' + group[0].kind + (i ? '-' + (1 + i / 4) : ''),
+      title: heading,
+      width: end + left,
+      height: group.length * row,
+      draw: () =>
+        group.forEach((s, j) => {
+          const color = s.side ? a.accent[s.side] : green
+          a.layer(1, ((max - s.stages.length) * stride) / 2, j * row, () => {
+            title(a, s)
+            for (const [k, d] of s.stages.entries()) {
+              a.layer(1, k * stride, 0, () => {
+                const before = s.stages[k - 1]
+                a.label(d.name, left, 178, 34, 730, 'left', color, 648, face)
+                a.label(interval(d), left + width, 178, 28, 630, 'right', muted, 345)
+                a.bar(left, 212, width, 4, color)
+                if (s.kind === 'division') divisions(a, d, before, color, 10)
+                else equipment(a, s, d, before, color, 10)
+                impact(a, s, d, color)
+              })
+            }
+            a.layer(1, (s.stages.length - 1) * stride, 0, () => compare(a, s, statGroups(s), -1, 10, color))
+          })
+          if (j) a.line(left, j * row, end, j * row)
+        }),
+    })
+  }
+  if (!result.length)
+    result.push({
+      key: 'designs',
+      title: heading,
+      width: 1920,
+      height: 1080,
+      draw: () => {
+        a.headingText(heading)
+        a.label(tr('Нет данных', 'No data'), 960, 540, 42, 650, 'center')
+      },
+    })
+  return result
 }

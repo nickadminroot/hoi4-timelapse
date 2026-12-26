@@ -115,7 +115,7 @@ def war_losses(db, first, last, dates):
             peaks[key] = max(old, total)
 
 
-def breakdown(db, plan, first, last):
+def breakdown(db, plan, first, last, *, trends=False):
     dates = dict(
         db.execute(
             "SELECT frame,hours FROM frames WHERE frame BETWEEN ? AND ? ORDER BY frame",
@@ -155,6 +155,7 @@ def breakdown(db, plan, first, last):
             "inflicted": defaultdict(Counter),
             "lost": defaultdict(Counter),
             "production": defaultdict(Counter),
+            "productionTypes": defaultdict(lambda: defaultdict(Counter)),
             "casualties": defaultdict(Counter),
             "aircraft": defaultdict(Counter) if air else None,
             "airGaps": [],
@@ -185,6 +186,12 @@ def breakdown(db, plan, first, last):
 
     # Same integral as Timeline::Acc. Lock in the producer's camp at the
     # beginning of the interval, even if it changes sides on New Year's Day.
+    # Buckets end at the observed save. Aggregate simultaneous lines of a
+    # single type, but retain every producer and every belligerent separately.
+    if trends:
+        for camp in result.values():
+            camp["rates"] = defaultdict(float)
+            camp["battles"] = []
     for i, tag, group, kind, rate in db.execute(
         """
         SELECT frame,tag,category,type,speed FROM output_rates
@@ -196,10 +203,13 @@ def breakdown(db, plan, first, last):
             main, sub = family(group, kind, roles.get(kind))
             for year, days in split_years(dates[i], dates[i + 1]):
                 value = days * rate
+                if trends:
+                    result[side]["rates"][i, tag, main, sub] += value
                 result[side]["output"][tag][year] += value
                 result[side]["equipment"][main][sub] += value
                 result[side]["producers"][main][sub][tag] += value
                 result[side]["production"][main][year] += value
+                result[side]["productionTypes"][main][sub][year] += value
 
     for i, victim, opponent, amount in war_losses(db, first, last, dates):
         for tag, other, metric in (
@@ -208,12 +218,16 @@ def breakdown(db, plan, first, last):
         ):
             side = side_at(plan, tag, i) or side_at(plan, tag, i - 1)
             if side:
+                if trends:
+                    result[side]["battles"].append(
+                        (i - first, metric, tag, other, amount)
+                    )
                 result[side][metric][tag][other] += amount
                 if metric == "lost":
                     result[side]["casualties"][tag][observed[i]] += amount
 
-    # The IC ledger values aircraft by role, but these bars count airframes,
-    # including those with no price. Only the owner's record is a debit.
+    # The physical count includes airframes with no known price. Use the
+    # separate cost ledger for the geometry. Only the owner records a debit.
     if air:
         for i, tag, role, lost in db.execute(
             """SELECT frame,tag,aircraft,total FROM air_losses
@@ -241,44 +255,119 @@ def breakdown(db, plan, first, last):
     }
 
 
+def join_trends(camp, first):
+    """Join the two ledgers at the same save without duplicating line costs."""
+    costs = camp.pop("rates")
+    units = camp["units"]
+    counts = Counter()
+    flags = Counter()
+    for i, tag, main, sub, count, estimate in units.pop("history"):
+        key = i, tag, main, sub
+        if count is not None:
+            counts[key] += count
+        flags[key] |= (1 if estimate else 0) | (2 if count is None else 0)
+        costs.setdefault(key, 0)
+    # Unavailable archives have no deliveries ledger. A zero, by contrast,
+    # is normal for work in progress on an observed production line.
+    paths = []
+    for key, cost in costs.items():
+        i, tag, main, sub = key
+        mask = flags[key]
+        if units["equipment"].get(main, {}).get(sub) is None:
+            mask |= 2
+        paths.append((i - first + 1, tag, main, sub, cost, counts[key], mask))
+    camp["deliveries"] = paths
+
+
+def report(db, path, plan, first, last, root, film, *, defer_designs=False):
+    """The same camp totals and denominators for both renderers."""
+    camps_shown = bool(film and any(p.get("side") for p in film.get("finale", ())))
+    data = breakdown(db, plan, first, last, trends=camps_shown)
+    history = root is not None and film is None
+    if film is not None:
+        from .honours import prepare
+
+        prepare(db, data, first, last, root, path, film)
+        parts = film.get("finale", [])
+        compare = {p.get("compare") for p in parts if not p.get("side")}
+        history = "frontHistory" in compare
+        if camps_shown or compare & {None, "production", "aircraft", "equipment"}:
+            from . import movie_output
+
+            movie_output.add_units(
+                db, data, first, last, root, plan, history=camps_shown
+            )
+            if camps_shown:
+                for camp in data["sides"].values():
+                    join_trends(camp, first)
+        if compare & {None, "production", "equipment", "aircraft", "honours"}:
+            from . import movie_losses
+
+            movie_losses.add_units(db, data, first, last, root, plan)
+        # Resolve owner changes in the air ledger for the mixed stack too.
+        # Selecting a single chapter must not change its coverage flags.
+        if any(
+            not p.get("side")
+            and (
+                p.get("compare") in (None, "aircraft")
+                or (
+                    p.get("compare") == "production"
+                    and p.get("category") in (None, "all", "air")
+                )
+            )
+            for p in parts
+        ):
+            from . import movie_air
+
+            movie_air.add_units(db, data, first, last, root, plan)
+        if compare & {"industry", "construction", "fuel", "resources"}:
+            from . import movie_economy
+
+            movie_economy.prepare(db, data, first, last, root, plan, film)
+        if "designs" in compare:
+            from . import movie_designs
+
+            movie_designs.prepare(db, data, first, last, root, film)
+            designs = data["designs"]
+            selected = {
+                key
+                for p in parts
+                if p.get("compare") == "designs"
+                for key in p.get("series", designs["picks"])
+            }
+            designs["series"] = [s for s in designs["series"] if s["id"] in selected]
+            if not defer_designs:
+                annotate(db, designs, root, film, first, last)
+        if camps_shown or compare & {None, "navalProduction", "navalLoss", "naval"}:
+            from . import movie_naval
+
+            movie_naval.prepare(db, data, first, last, root, plan)
+    if history:
+        from .movie_stock import front_stock
+
+        data["frontStock"] = front_stock(db, root)
+    return data
+
+
+def annotate(db, designs, root, film, first, last):
+    from . import design_equipment, design_grid, evolution
+
+    if evolution.restore_designs(db, root, first, last, film, designs):
+        return
+
+    divisions = design_grid.enrich(db, designs, root, film)
+    design_equipment.enrich(db, designs, root, film, divisions=divisions or {})
+
+
 if __name__ == "__main__":
     path = Path(sys.argv[1])
     first, last = int(sys.argv[3]), int(sys.argv[4])
     plan = camps(path, sys.argv[2])
+    root = Path(sys.argv[5]) if len(sys.argv) > 5 else None
+    film = None
+    if len(sys.argv) > 6:
+        film = json.loads(Path(sys.argv[6]).read_text(encoding="utf-8"))
+        if len(sys.argv) > 7:
+            film["finale"] = [film["finale"][i] for i in json.loads(sys.argv[7])]
     with snapshot(path) as db:
-        data = breakdown(db, plan, first, last)
-        history = len(sys.argv) == 6
-        if len(sys.argv) > 6:
-            from .honours import prepare
-
-            film = json.loads(Path(sys.argv[6]).read_text(encoding="utf-8"))
-            root = Path(sys.argv[5])
-            if len(sys.argv) > 7:
-                film["finale"] = [film["finale"][i] for i in json.loads(sys.argv[7])]
-            prepare(db, data, first, last, root, path, film)
-            parts = film.get("finale", [])
-            compare = {p.get("compare") for p in parts if not p.get("side")}
-            history = "frontHistory" in compare
-            if compare & {"industry", "construction", "fuel", "resources"}:
-                from . import movie_economy
-
-                movie_economy.prepare(db, data, first, last, root, plan, film)
-            if "designs" in compare:
-                from . import design_equipment, design_grid, movie_designs
-
-                movie_designs.prepare(db, data, first, last, root, film)
-                divisions = design_grid.enrich(db, data["designs"], root, film)
-                design_equipment.enrich(
-                    db, data["designs"], root, film, divisions=divisions or {}
-                )
-            if compare & {None, "navalProduction", "navalLoss", "naval"} or any(
-                p.get("side") for p in parts
-            ):
-                from . import movie_naval
-
-                movie_naval.prepare(db, data, first, last, root, plan)
-        if history:
-            from .movie_stock import front_stock
-
-            data["frontStock"] = front_stock(db, Path(sys.argv[5]))
-        sys.stdout.buffer.write(packed(data))
+        sys.stdout.buffer.write(packed(report(db, path, plan, first, last, root, film)))

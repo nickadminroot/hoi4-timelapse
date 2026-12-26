@@ -1,11 +1,19 @@
 import type { Dict } from '../src/data'
 
+// Quantity coverage is independent of the availability of an IC price.
+export type NavalCount = {
+  units?: number
+  unitsEstimated?: boolean
+  unitsLower?: boolean
+}
+
 // Sparse IC breakdown. Country keys are tags, class keys are shared by all charts.
-type NavalTotal = {
+type NavalTotal = NavalCount & {
   value: number | null
   estimated: boolean
   lower: boolean
-  units?: number // physical count, including vessels with no price
+  classUnits?: Dict<NavalCount>
+  countryUnits?: Dict<NavalCount>
   unpriced?: number
   classes: Dict<number>
   countries: Dict<number>

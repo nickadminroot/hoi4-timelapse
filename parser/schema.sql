@@ -284,6 +284,12 @@ CREATE TABLE air_losses(
  PRIMARY KEY(frame,tag,region,side,aircraft)) WITHOUT ROWID;
 CREATE INDEX air_losses_tag ON air_losses(tag,side,frame);
 CREATE INDEX air_losses_region ON air_losses(region,side,frame);
+-- Short per-wing combat_history at each save, including overlapping hours.
+-- Owner's receiver events (4 air combat, 5 AA, 10 armored train). Use only
+-- for assigning air_losses to wing roles, never as additional casualties.
+CREATE TABLE air_receipts(frame INTEGER, tag TEXT, region INTEGER, hours INTEGER,
+ unit INTEGER, reason INTEGER, amount INTEGER);
+CREATE INDEX air_receipts_frame ON air_receipts(frame);
 -- Game graph units (AIRVIEW_DETAILS_CHANNEL_*). Buildings, divisions and
 -- ships are bombing statistics, not counts of buildings/units destroyed.
 -- Logistics losses may overlap with the independent supply log.

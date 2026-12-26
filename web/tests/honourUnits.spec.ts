@@ -1,0 +1,199 @@
+import { expect, test } from '@playwright/test'
+import { drawHonours, honoursPages, type HonourPage, type Honours } from '../movie/honours'
+import { msg } from '../src/i18n'
+import { contributionAt } from '../movie/honourHistory'
+
+function country(tag: string, values: Record<string, number>, score = 100) {
+  return {
+    tag,
+    visible: true,
+    player: true,
+    gap: false,
+    impact: 0.5,
+    score,
+    airDelta: null,
+    history: [0.5],
+    values,
+  }
+}
+
+function page(rows: Honours['land']['rows'], air = false, size = 10) {
+  const empty = { rows: [], total: {} }
+  const table = { rows, total: {} }
+  const report = { land: air ? empty : table, air: air ? table : null, flags: {} }
+  return honoursPages(report, [1940], (name) => ({ name }), size).filter(
+    (p) => p.air === air && p.mode === 'score',
+  )
+}
+
+// Record real canvas labels, including the same branch used by the PNG sheets.
+function labels(page: HonourPage, legend?: number) {
+  const text: string[] = []
+  const context = new Proxy(
+    {},
+    {
+      get: (_, key) => (key === 'fillText' ? (label: string) => text.push(label) : () => {}),
+    },
+  ) as CanvasRenderingContext2D
+  drawHonours(context, page, 9, legend)
+  const index = text.indexOf(page.rows[0].name)
+  return { text, cells: text.slice(index + 1, index + (page.air ? 8 : 7)) }
+}
+
+test('IC ranking survives opposite quantities on both the film and the still', () => {
+  const first = country(
+    'A',
+    {
+      days: 2,
+      soldierDays: 50,
+      unitDays: 66,
+      icDays: 920,
+      men: 4,
+      units: 5,
+      ic: 610,
+      menLost: 7,
+      unitsLost: 8,
+      icLost: 750,
+    },
+    150,
+  )
+  const second = country('B', { units: 500, ic: 350 }, 110)
+  const pages = page([second, first], false, 1)
+  expect(pages.map((p) => p.rows[0].tag)).toEqual(['A', 'B'])
+  for (const legend of [undefined, 0]) {
+    const { text, cells } = labels(pages[0], legend)
+    expect(cells).toEqual(['25', '33', '4', '5', '7', '8'])
+    expect(text.filter((s) => s === msg.lossesUnits)).toHaveLength(3)
+    expect(text).not.toContain('IC')
+    expect(text).not.toContain('610')
+  }
+})
+
+test('old IC-only rows, missing values, lower bounds and explicit zeros stay distinct', () => {
+  const [legacy] = page([country('A', { days: 2, icDays: 4000, ic: 500, icLost: 99, men: 0 })])
+  expect(labels(legacy).cells).toEqual(['—', '—', '0', '—', '—', '—'])
+  const [partial] = page([country('A', { unitsLost: 12.99, unitsLostGap: 1, menLost: 17, units: 0.1 })])
+  expect(labels(partial).text.join(' ')).toContain('В журналах есть пропуски.')
+  expect(labels(partial).cells).toEqual(['—', '—', '—', '<1', '17', '12'])
+  const [incompleteArmy] = page([country('A', { unitDays: 33, days: 2, unitDaysGap: 1 })])
+  expect(labels(incompleteArmy).cells[1]).toBe('16')
+})
+
+test('aviation keeps damage in the original units and never fills missing history with zeros', () => {
+  const row = country('A', {
+    days: 2,
+    planeDays: 48,
+    kills: 10,
+    lost: 4,
+    divisions: 2,
+    buildings: 0,
+    ships: 1,
+    trucks: 3,
+    trains: 4,
+    railway_guns: 5,
+  })
+  expect(labels(page([row], true)[0]).cells).toEqual(['24', '10', '4', '2', '0', '1', '12'])
+  expect(labels(page([{ ...row, gap: true }], true)[0]).cells).toEqual(['24', '10', '4', '2', '—', '1', '12'])
+  expect(labels(page([country('B', {})], true)[0]).cells).toEqual(Array(7).fill('—'))
+})
+
+const hour = 6940 * 365 * 24
+const at = (fraction: number) => 0.45 + 7.6 * fraction
+function syntheticImpact() {
+  const source = (tag: string, player: boolean, visible: boolean, increments: [number, number][]) => {
+    const impact = increments.reduce((sum, [, amount]) => sum + amount, 0)
+    return { ...country(tag, {}), player, impact, history: [impact], visible, increments }
+  }
+  // B leads early, then A passes B. Two hidden countries remain in the
+  // denominator, grouped under the same residual sector at every instant.
+  const rows = [
+    source('A', true, true, [[4, 0.55]]),
+    source('B', false, true, [[1, 0.25]]),
+    source('C', true, false, [
+      [1, 0.05],
+      [2, 0.05],
+    ]),
+    source('D', false, false, [[4, 0.1]]),
+  ]
+  const h = {
+    land: { rows, total: {} },
+    air: null,
+    flags: {},
+    hours: [0, 24, 24, 48, 96].map((t) => hour + t),
+  }
+  return honoursPages(h, [1940], (name) => ({ name }))[0]
+}
+
+test('all curves, players, hidden flags and country ranks use a single game clock', () => {
+  const { trend } = syntheticImpact()
+  expect(trend!.dated).toBeTruthy()
+  const blank = contributionAt(trend!, 0)
+  expect(blank.shares).toEqual([null, null, null])
+  expect(blank.playerShare).toBeNull()
+  const early = contributionAt(trend!, at(0.25))
+  expect(early.i).toBe(2)
+  expect(early.values).toEqual([0, 0.25, 0.1])
+  expect(early.playerShare).toBe(0)
+  expect(early.shares[1]).toBeCloseTo(0.25 / 0.35)
+  expect(early.ranks).toEqual([1, 0, 2])
+  expect(contributionAt(trend!, at(0.45)).values).toEqual(early.values)
+  const later = contributionAt(trend!, at(0.75))
+  expect(later.values[0]).toBeCloseTo(0.275)
+  expect(later.total).toBeCloseTo(0.675)
+  expect(later.playerShare).toBeCloseTo(0.275 / 0.675)
+  expect(later.interpolated).toBeTruthy()
+  expect(later.ranks[0]).toBeGreaterThan(0)
+  expect(later.ranks[0]).toBeLessThan(1)
+  for (let j = 1; j <= 100; j++) {
+    const { total, shares, values, playerShare } = contributionAt(trend!, at(j / 100))
+    expect(shares.reduce<number>((sum, v) => sum + v!, 0)).toBeCloseTo(1)
+    expect(playerShare).toBeCloseTo(values[0] / total)
+  }
+  const final = contributionAt(trend!, Infinity)
+  expect(final.shares).toEqual([0.55, 0.25, 0.2])
+  expect(final.ranks).toEqual([0, 1, 2])
+  expect(contributionAt(trend!, at(0.25))).toEqual(early)
+})
+
+test('canvas shows the current share for the ring, centre and table and the final distribution for sheets', () => {
+  const page = syntheticImpact()
+  function draw(time: number, legend?: number) {
+    const cells = new Map<number, string[]>()
+    const arcs: number[] = []
+    const context = new Proxy(
+      {},
+      {
+        get: (_, key) =>
+          key === 'fillText'
+            ? (label: string, x: number) => cells.set(x, [...(cells.get(x) ?? []), label])
+            : key === 'arc'
+              ? (x: number, _y: number, r: number, start: number, end: number) => {
+                  if (x === 401 && r === 272) arcs.push((end - start) / (2 * Math.PI))
+                }
+              : () => {},
+      },
+    ) as CanvasRenderingContext2D
+    drawHonours(context, page, time, legend)
+    return { centre: cells.get(401)?.at(-1), table: cells.get(1146)?.slice(1), arcs }
+  }
+  const frame = draw(at(0.75))
+  expect(frame.centre).toEqual(frame.table?.[0])
+  expect(frame.arcs[1]).toBeCloseTo(0.275 / 0.675, 2)
+  const sheet = draw(10, 0)
+  expect(sheet.centre).toBe('55%')
+  expect(sheet.table).toEqual(['55%', '25%', '20%'])
+  expect(sheet).toEqual(draw(Infinity))
+  expect(sheet).toEqual(draw(9))
+})
+
+test('legacy honours replay only observed year-end totals without fabricating intermediate dates', () => {
+  const rows = [{ ...country('A', {}), impact: 1, history: [0.1, 0.9] }]
+  const [page] = honoursPages({ land: { rows, total: {} }, air: null, flags: {} }, [1939, 1940], (name) => ({
+    name,
+  }))
+  const current = contributionAt(page.trend!, at(0.7))
+  expect(current.values).toEqual([0.1])
+  expect(current.date).toBe('1939')
+  expect(current.interpolated).toBeFalsy()
+  expect(contributionAt(page.trend!, Infinity).values).toEqual([1])
+})

@@ -1,5 +1,6 @@
 import { dateLabel, fmt, lerp, type Replay } from '../src/data'
 import { advantage, supplyText } from '../src/frontDisplay'
+import { tr } from './pageArt'
 import { msg } from '../src/i18n'
 import { defaultCurves, weeklyRows } from '../src/losses'
 import { signs, type Sign } from '../src/symbols'
@@ -39,7 +40,7 @@ function amount({ value, sign }: Reading, digits = 0) {
   if (value == null) return '—'
   if (value > 0 && value < 0.005) return sign === '≥' ? '—' : '<' + fmt(0.01, 2)
   const places = value < 1 ? 2 : digits
-  return sign + fmt(sign === '≥' ? Math.floor(value * 10 ** places) / 10 ** places : value, places)
+  return fmt(sign === '≥' ? Math.floor(value * 10 ** places) / 10 ** places : value, places)
 }
 
 // Both values always refer to the column's own side. The longer bar favours
@@ -49,7 +50,12 @@ function fraction(key: string, [a, b]: Reading[]) {
   return advantage(key, a.value, b.value)
 }
 
-export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: FrontFrame) {
+export function drawFrontPage(
+  c: CanvasRenderingContext2D,
+  repo: Replay,
+  frame: FrontFrame,
+  staticSummary?: () => void,
+) {
   const { page, map, title, sides } = frame
   const { row, progress, hour, values } = page
   const first = row.hours[0],
@@ -176,22 +182,24 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   c.save()
   c.globalAlpha *= page.fade
   c.translate(0, 10 * (1 - page.fade))
-  label(title, margin, 65, 51, 810, ink, 'left', mapWidth, face)
-  c.drawImage(map, margin, 113, mapWidth, mapHeight)
   const date = (h: number) => dateLabel(repo.date(h), 'numbers')
-  const moving = progress > 0 && progress < 1
-  label((moving ? '≈ ' : '') + date(hour), margin, 536, 32, 740, ink, 'left')
-  if (page.battles != null) {
-    icon('battle', mapRight - 163, 536, 29)
-    label(msg.battles, mapRight - 139, 536, 25, 620, muted, 'left', 62)
-    label(fmt(page.battles), mapRight, 536, 30, 740, ink, 'right', 80)
-  }
-  const final = row.first === row.last ? 1 : smooth((page.elapsed - finish) / 0.4)
-  if (final && !row.cut) {
-    c.save()
-    c.globalAlpha *= final
-    label(row.active ? text.ongoing : text.closed, (mapRight + margin) / 2, 536, 26, 650, muted)
-    c.restore()
+  const final = staticSummary || row.first === row.last ? 1 : smooth((page.elapsed - finish) / 0.4)
+  if (staticSummary) staticSummary()
+  else {
+    label(title, margin, 65, 51, 810, ink, 'left', mapWidth, face)
+    c.drawImage(map, margin, 113, mapWidth, mapHeight)
+    label(date(hour), margin, 536, 32, 740, ink, 'left')
+    if (page.battles != null) {
+      icon('battle', mapRight - 163, 536, 29)
+      label(msg.battles, mapRight - 139, 536, 25, 620, muted, 'left', 62)
+      label(fmt(page.battles), mapRight, 536, 30, 740, ink, 'right', 80)
+    }
+    if (final && !row.cut) {
+      c.save()
+      c.globalAlpha *= final
+      label(row.active ? text.ongoing : text.closed, (mapRight + margin) / 2, 536, 26, 650, muted)
+      c.restore()
+    }
   }
   // Keep the flags on the inner edge of the name to leave both value
   // columns stationary when a new contributor joins the line.
@@ -203,7 +211,8 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     const width = Math.min(room, c.measureText(name).width)
     for (const [n, { image, first: entry }] of flags.entries()) {
       c.save()
-      c.globalAlpha *= entry <= first ? 1 : smooth((hour - entry) / Math.max(1, 0.035 * (last - first)))
+      c.globalAlpha *=
+        staticSummary || entry <= first ? 1 : smooth((hour - entry) / Math.max(1, 0.035 * (last - first)))
       const fx = x + dir * (width + 41 + 51 * n) - 22
       c.drawImage(image, fx, 52, 44, 29)
       c.strokeStyle = '#17263550'
@@ -307,7 +316,16 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
     const x = j ? middle + 144 : left + 163
     const w = 208,
       h = 46
-    label(supplyText(value), j ? right : left, ySupply, 32, 730, sides[j].color, j ? 'right' : 'left', 150)
+    label(
+      supplyText(value).replace(/^≥/, ''),
+      j ? right : left,
+      ySupply,
+      32,
+      730,
+      sides[j].color,
+      j ? 'right' : 'left',
+      150,
+    )
     line(x, ySupply - h / 2, x + w, ySupply - h / 2, '#26384938')
     trend('supply_ratio', x, ySupply - h / 2, w, h, j)
   }
@@ -353,9 +371,8 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
       // Fronts sharing an air region can receive fractions of a loss. Avoid
       // displaying two identical small integers next to a very different ratio.
       const fractional = metric === 2 && value != null && !Number.isInteger(value)
-      const estimate = !!value && (fractional || metric === 1)
       const digits = fractional && value < 100 ? 2 : 0
-      const total = amount({ value, sign: sign || (estimate ? '≈' : '') }, digits)
+      const total = amount({ value, sign }, digits)
       label(total, j ? x + width : x, 819, 35, 770, sides[j].color, j ? 'right' : 'left', 166)
     }
     trend(metric, x, 859, width, 128)
@@ -382,5 +399,16 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
       label(date(last), x + width, 1018, 22, 550, muted, 'right')
     }
   }
+  label(
+    tr(
+      'Часть потерь и стоимость снаряжения восстановлены по сейвам.',
+      'Some losses and equipment costs estimated from saves.',
+    ),
+    960,
+    1057,
+    19,
+    520,
+    muted,
+  )
   c.restore()
 }

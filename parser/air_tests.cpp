@@ -157,6 +157,57 @@ void invalid() {
   check(d.losses.empty() && d.gaps.size() == 1, "no baseline after bad queue");
 }
 
+void receipts() {
+  Binary b;
+  b.field(14325, 3);
+  b.code(12);
+  b.put(39);
+  b.code(1);
+  b.code(3);
+  auto sortie = [&](int side, const std::string &tag) {
+    b.field(side, 3);
+    b.number(11, 42);
+    b.number(424, 1000);
+    auto event = [&](int key, int type, std::int64_t amount) {
+      b.field(key, 3);
+      b.number(225, type);
+      b.code(776);
+      b.code(1);
+      b.fixed(amount);
+      b.code(4);
+    };
+    event(198, 3, 600000); // disruptions
+    event(198, 4, 200000);
+    event(198, 5, 100000);
+    event(198, 10, 400000);
+    event(198, 5, 50000);  // invalid fractional count
+    event(576, 4, 300000); // sender
+    b.field(10754, 15);
+    b.code(tag.size());
+    b.data += tag;
+    b.code(4);
+  };
+  sortie(10864, "AAA");
+  sortie(10864, "BBB"); // allied
+  sortie(10983, "AAA"); // not a friend record
+  b.code(4);
+  b.code(4);
+  Reader r(b.data);
+  AirHistory f;
+  r.each(
+      [&](Token k, Token v) {
+        check(read_air_history(r, k, v, "AAA", f), "sortie log");
+      },
+      true);
+  check(!f.present && f.receipts.size() == 3, "not a regional ledger");
+  const auto &x = f.receipts[0];
+  check(x.tag == "AAA" && x.unit == 42 && x.region == 39 && x.hours == 1000 &&
+            x.reason == 4 && x.amount == 2 && f.receipts[1].reason == 5 &&
+            f.receipts[1].amount == 1 && f.receipts[2].reason == 10 &&
+            f.receipts[2].amount == 4,
+        "per-wing receiver channels");
+}
+
 void wing() {
   Binary b;
   b.number(12857, 4);
@@ -196,6 +247,7 @@ int main() try {
   channels();
   rollovers();
   invalid();
+  receipts();
   wing();
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';

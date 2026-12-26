@@ -338,7 +338,30 @@ export function economySection(a: PageArt, metric: EconomyMetric): Section {
   if (!data) throw Error('Missing economic data')
   const lines = trend(a, data, metric)
   const details = metric === 'resources' && camps.some((k) => affectedCountries(data, k).length)
+  const overview = (t: number) => {
+    a.headingText(titles[metric], 108, 102, 932)
+    for (const [i, side] of camps.entries())
+      a.comparisonTitle(side, [1090, 1812][i], 109, i ? 'right' : 'left')
+    a.line(962, 195, 962, 1008, mix('#edece1', ink, 0.2))
+    lines(t)
+    if (metric === 'resources') resources(a, data, t)
+    else {
+      a.small(
+        metric === 'construction'
+          ? tr('Выработка за партию · оценка', 'Gross output · estimate')
+          : metric === 'fuel'
+            ? tr('За партию · оценка', 'Over the game · estimate')
+            : tr('К концу партии · оценка', 'At the end · estimate'),
+        panel,
+        214,
+      )
+      for (const [j, k] of camps.entries()) table(a, metric, k, data.sides[k], 301 + 391 * j, t - j * 0.7)
+    }
+  }
+  const panels = [() => overview(Infinity)]
+  if (details) panels.push(() => shortfalls(a, data, Infinity))
   return {
+    panels,
     seconds: details ? 22 : 13,
     draw: (t) => {
       if (details && t >= 13) {
@@ -346,26 +369,7 @@ export function economySection(a: PageArt, metric: EconomyMetric): Section {
         a.layer(q, 0, 12 * (1 - q), () => shortfalls(a, data, t - 13))
         return
       }
-      a.layer(details ? enter(13 - t, 0, 0.59) : 1, 0, 0, () => {
-        a.headingText(titles[metric], 108, 102, 932)
-        for (const [i, side] of camps.entries())
-          a.comparisonTitle(side, [1090, 1812][i], 109, i ? 'right' : 'left')
-        a.line(962, 195, 962, 1008, mix('#edece1', ink, 0.2))
-        lines(t)
-        if (metric === 'resources') resources(a, data, t)
-        else {
-          a.small(
-            metric === 'construction'
-              ? tr('Выработка за партию · оценка', 'Gross output · estimate')
-              : metric === 'fuel'
-                ? tr('За партию · оценка', 'Over the game · estimate')
-                : tr('К концу партии · оценка', 'At the end · estimate'),
-            panel,
-            214,
-          )
-          for (const [j, k] of camps.entries()) table(a, metric, k, data.sides[k], 301 + 391 * j, t - j * 0.7)
-        }
-      })
+      a.layer(details ? enter(13 - t, 0, 0.59) : 1, 0, 0, () => overview(t))
     },
   }
 }

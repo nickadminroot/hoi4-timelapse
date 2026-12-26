@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 
 from .camps import CAMPS, side_at
 from .clashes import _branches
+from .movie_ship_units import Deliveries, count_units
 from .movie_stats import YEAR, split_years
 from .naval_cost import Navy
 
@@ -17,7 +18,7 @@ def _metric(covered, count=False):
         "countries": Counter(),
     }
     if count and covered:
-        result.update(units=0, unpriced=0)
+        result.update(units=0, unpriced=0, countryUnits={}, classUnits={})
     return result
 
 
@@ -25,7 +26,7 @@ def _add(metric, tag, kind, amount, qty=None, year=None):
     if year is not None:
         _add(metric["annual"][year], tag, kind, amount, qty)
     if qty is not None:
-        metric["units"] = metric.get("units", 0) + qty
+        count_units(metric, tag, kind, qty)
         if amount is None:
             metric["unpriced"] = metric.get("unpriced", 0) + qty
     if amount is None:
@@ -89,10 +90,23 @@ def prepare(db, data, first, last, root, plan):
             )
 
     # Earlier snapshots still establish quotes and the journal baseline.
+    deliveries = Deliveries(navy, first)
+    previous_rates = {}
     rows = navy.branch(frames, hours, final_only=True)
     for i, (frame, rates, assets, lost) in enumerate(rows):
         if frame < first:
             continue
+        if frame > first:
+            deliveries.record(
+                result,
+                plan,
+                frames[i - 1],
+                frame,
+                hours[i - 1],
+                hours[i],
+                previous_rates,
+            )
+        previous_rates = rates
         if frame < last:
             for year, days in split_years(hours[i], hours[i + 1]):
                 for (tag, task, kind), rate in rates.items():
@@ -111,5 +125,19 @@ def prepare(db, data, first, last, root, plan):
                     # Midnight on 1 January closes December, as in breakdown().
                     year = (hour - 1) // YEAR - 5000
                     _add(result[side][key], tag, kind, amount, qty, year)
+    if navy.pool:
+        # A pool observed earlier in the replay need not be available at the
+        # end. Keep a genuine zero and flag partial or absent observations.
+        covered = set()
+        for tag, qty in db.execute(
+            "SELECT code,convoys FROM metrics WHERE frame=? AND scope='country'",
+            (last,),
+        ):
+            if side := side_at(plan, tag, last):
+                covered.add(side)
+                if qty is None:
+                    count_units(result[side]["convoyOwned"], tag, "convoy", None)
+        for side in set(CAMPS) - covered:
+            result[side]["convoyOwned"].pop("units", None)
     data["naval"] = result
     return result

@@ -1,0 +1,16 @@
+{
+  "language": "ru",
+  "finale": [
+    { "side": "F:A", "title": "Производство и потери первого лагеря" },
+    { "side": "F:B", "title": "Производство и потери второго лагеря" },
+    { "title": "Производство и потери по годам" },
+    { "compare": "naval", "title": "Флот" },
+    { "compare": "industry", "title": "Промышленность" },
+    { "compare": "construction", "title": "Строительство" },
+    { "compare": "resources", "title": "Ресурсы" },
+    { "compare": "fuel", "title": "Топливо" },
+    { "compare": "frontHistory", "title": "История фронтов" },
+    { "compare": "designs", "title": "Дивизии и техника" },
+    { "compare": "honours", "title": "Зал славы" }
+  ]
+}

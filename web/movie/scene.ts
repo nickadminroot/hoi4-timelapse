@@ -24,21 +24,28 @@ export type Scene = Cut & {
   insets?: Inset[]
   pace?: [number, number][]
 }
-export const comparisons = [
-  'production',
-  'navalProduction',
-  'casualties',
-  'equipment',
-  'aircraft',
-  'navalLoss',
-] as const
-export type AnnualMetric = (typeof comparisons)[number]
+export const productionCharts = {
+  all: 'production',
+  air: 'aircraftProduction',
+  tanks: 'tankProduction',
+  general: 'equipmentProduction',
+} as const
+export const comparisons = [...Object.values(productionCharts), 'navalProduction', 'casualties'] as const
+export type AnnualMetric = (typeof comparisons)[number] | 'equipment' | 'aircraft' | 'navalLoss'
 export type EconomyMetric = 'industry' | 'construction' | 'fuel' | 'resources'
 export type FinalePart = { title: string; seconds: number } & (
   | { side: 'F:A' | 'F:B' }
   | {
       side?: never
-      compare?: AnnualMetric | 'fronts' | 'frontHistory' | 'honours' | 'designs' | 'naval' | EconomyMetric
+      category?: keyof typeof productionCharts
+      compare?:
+        | Exclude<AnnualMetric, 'aircraftProduction' | 'tankProduction' | 'equipmentProduction'>
+        | 'fronts'
+        | 'frontHistory'
+        | 'honours'
+        | 'designs'
+        | 'naval'
+        | EconomyMetric
       series?: string[]
       fronts?: [number, string][]
     }

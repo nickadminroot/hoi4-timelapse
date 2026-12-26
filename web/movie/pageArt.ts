@@ -103,7 +103,7 @@ function icon(key: string) {
   const id = aliases[key] ?? key
   return (symbol[id] ??= new Path2D(shapes[id] ?? shapes.other))
 }
-export type Section = { seconds: number; draw: (time: number) => void }
+export type Section = { seconds: number; draw: (time: number) => void; panels?: (() => void)[] }
 export class PageArt {
   readonly accent: Record<Side, string>
   readonly names: Record<Side, string>

@@ -424,25 +424,27 @@ test('annual production and aircraft have fixed class order and distinguish a ga
   side.production = { tanks: { 1939: 0.03 }, general: { 1939: 11 }, air: { 1940: 7 } }
   const output = comparison(repo, scene, stats, 'production')
   expect(output.columns[0][0].bands).toEqual([
-    { key: 'general', amount: 11 },
-    { key: 'tanks', amount: 0.03 },
+    { key: 'general', amount: 11, units: { value: null } },
+    { key: 'tanks', amount: 0.03, units: { value: null } },
   ])
   expect(output.totals[0].value).toBeCloseTo(18.03)
   side.aircraft = { bomber: { 1940: 20 }, cas: { 1940: 5 } }
+  side.aircraftIC = { bomber: { 1940: 780 }, cas: { 1940: 80 } }
   side.airGaps = [1940]
   stats.sides['F:B'].aircraft = null
   const air = comparison(repo, scene, stats, 'aircraft')
-  expect(air.columns[0][0]).toEqual({ value: 0, lower: false, bands: [] })
+  expect(air.columns[0][0]).toEqual({ value: 0, lower: false, bands: [], units: { value: 0, lower: false } })
   expect(air.columns[1][0]).toEqual({
-    value: 25,
+    value: 860,
+    units: { value: 25, lower: true },
     lower: true,
     bands: [
-      { key: 'cas', amount: 5 },
-      { key: 'bomber', amount: 20 },
+      { key: 'cas', amount: 80, units: { value: 5, lower: true } },
+      { key: 'bomber', amount: 780, units: { value: 20, lower: true } },
     ],
   })
   expect(air.totals).toEqual([
-    { value: 25, lower: true },
+    { value: 860, lower: true, units: { value: 25, lower: true, estimated: false } },
     { value: null, lower: true },
   ])
 })
@@ -507,8 +509,13 @@ test('parallel insets have independent timelines and reserve each event exactly 
   expect(insetAt(t, 7, 'bottom')?.cut.spec).toBe(lower)
   expect(insetAt(t, 5, 'bottom')).toBeUndefined()
   expect(() => schedule(repo, { ...scene, insets: [top, { ...lower, slot: 'top' }] })).toThrow(/Overlapping/)
-  expect(() => schedule(repo, { ...scene, events: [{ key: lower.event }], insets: [lower] })).toThrow(/Duplicate/)
-  expect(() => schedule(repo, {
-    ...scene, insets: [{ from: 4, to: 7, view, events: [{ key: lower.event }] }],
-  })).toThrow(/begins after/)
+  expect(() => schedule(repo, { ...scene, events: [{ key: lower.event }], insets: [lower] })).toThrow(
+    /Duplicate/,
+  )
+  expect(() =>
+    schedule(repo, {
+      ...scene,
+      insets: [{ from: 4, to: 7, view, events: [{ key: lower.event }] }],
+    }),
+  ).toThrow(/begins after/)
 })

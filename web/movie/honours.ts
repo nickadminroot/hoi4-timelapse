@@ -1,21 +1,27 @@
-import { clamp, fmt, type Dict } from '../src/data'
+import { abbreviated, clamp, fmt, type Dict } from '../src/data'
 import { msg } from '../src/i18n'
+import { tr } from './pageArt'
+import {
+  contributionAt,
+  contributionHistory,
+  type Contribution,
+  type ContributionHistory,
+} from './honourHistory'
 import { face, sans } from './sidebar'
 import { smooth } from './scene'
+import { sectorLabel, percent as pct } from './sectorLabel'
+import { rowOpacity } from './ranking'
 
-type Row = {
-  tag: string
-  impact: number
-  history: number[]
+type Row = Contribution & {
   score: number | null
   airDelta: number | null
   visible: boolean
-  player: boolean
   gap: boolean
   values: Dict<number>
 }
 type Table = { rows: Row[]; total: Dict<number> }
 export type Honours = {
+  hours?: number[]
   land: Table
   air: Table | null
   flags: Dict<[string, string, string]>
@@ -27,6 +33,7 @@ export type HonourPage = {
   mode: 'impact' | 'score' | 'missing'
   years: number[]
   rows: Entry[]
+  trend?: ContributionHistory
 }
 const t = msg.finale,
   ink = '#162630',
@@ -51,12 +58,16 @@ const palette = [
   '#897c54',
   '#7a97ad',
 ]
-const pct = (n: number) => (n > 0 && n < 0.001 ? `<${fmt(0.1, 1)}%` : fmt(n * 100, 1) + '%')
 const pages = (n: number, max: number) => Math.max(1, Math.ceil(n / max))
 
 // Filtering is presentation only. A single residual sector includes every
 // hidden country. It has no synthetic efficiency and never competes for rank.
-export function honoursPages(h: Honours, years: number[], identity: (tag: string) => Identity) {
+export function honoursPages(
+  h: Honours,
+  years: number[],
+  identity: (tag: string) => Identity,
+  rowsPerPage = 10,
+) {
   const result: HonourPage[] = []
   for (const air of [false, true]) {
     const data = air ? h.air : h.land
@@ -72,7 +83,7 @@ export function honoursPages(h: Honours, years: number[], identity: (tag: string
         color: palette[i % palette.length],
       }))
     const other = data.rows.filter((r) => !r.visible && r.impact > 0)
-    const chart = visible.filter((r) => r.impact > 0)
+    const chart = visible.filter((r) => r.impact > 0).sort((a, b) => b.impact - a.impact)
     if (other.length)
       chart.push({
         ...other[0],
@@ -83,12 +94,22 @@ export function honoursPages(h: Honours, years: number[], identity: (tag: string
         score: null,
         impact: other.reduce((n, r) => n + r.impact, 0),
         history: years.map((_, i) => other.reduce((n, r) => n + r.history[i], 0)),
+        gap: other.some((r) => r.gap),
+        events: other.flatMap((r) => r.events ?? []),
+        increments: other.every((r) => r.increments) ? other.flatMap((r) => r.increments!) : undefined,
       })
-    if (chart.length) result.push({ air, mode: 'impact', years, rows: chart })
+    if (chart.length)
+      result.push({
+        air,
+        mode: 'impact',
+        years,
+        rows: chart,
+        trend: contributionHistory(chart, years, h.hours, other),
+      })
     visible.sort(
       (a, b) => (b.score ?? -1) - (a.score ?? -1) || b.impact - a.impact || a.tag.localeCompare(b.tag),
     )
-    const count = pages(visible.length, 10),
+    const count = pages(visible.length, rowsPerPage),
       length = Math.ceil(visible.length / count)
     for (let j = 0; j < count; j++)
       result.push({
@@ -101,7 +122,41 @@ export function honoursPages(h: Honours, years: number[], identity: (tag: string
   return result
 }
 
-export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time: number) {
+// The exchange is unadjusted. Keep the score's monetary inputs out of the
+// labels, even for old reports that contain only IC. Air damage retains its
+// own units (e.g. strength damage is not a count of destroyed divisions).
+function scoreLabels(row: Row, air: boolean) {
+  const v = row.values
+  function value(n?: number | null, partial = false) {
+    if (n == null || !Number.isFinite(n)) return '—'
+    if (partial) return n >= 1 ? fmt(Math.floor(n)) : '—'
+    if (n > 0 && n < 1) return '<1'
+    return fmt(n)
+  }
+  const average = (key: string) => value(v.days && v[key] != null ? v[key] / v.days : null, !!v[key + 'Gap'])
+  if (!air)
+    return [
+      average('soldierDays'),
+      average('unitDays'),
+      value(v.men),
+      value(v.units),
+      value(v.menLost),
+      value(v.unitsLost, !!v.unitsLostGap),
+    ]
+  const partial = row.gap
+  const transport = [v.trucks, v.trains, v.railway_guns]
+  return [
+    average('planeDays'),
+    value(v.kills, partial),
+    value(v.lost, partial),
+    value(v.divisions, partial),
+    value(v.buildings, partial),
+    value(v.ships, partial),
+    value(transport.every(Number.isFinite) ? transport.reduce((sum, n) => sum + n, 0) : null, partial),
+  ]
+}
+
+export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time: number, legend?: number) {
   const { air, mode, years, rows } = page
   const accent = air ? '#315f86' : '#236656'
   function text(
@@ -171,13 +226,36 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
     text(mode === 'missing' ? t.honoursAirAbsent : t.noData, 960, 580, 44, 1600, 'center', muted)
     return
   }
+  const note =
+    mode === 'impact'
+      ? air
+        ? tr(
+            'Вклад учитывает воздушные победы и урон наземным и морским целям.',
+            'Contribution includes air victories and damage to ground and naval targets.',
+          )
+        : tr(
+            'Вклад поровну учитывает потери противника в людях и стоимости техники за вычетом урона авиации.',
+            'Contribution weights enemy manpower and equipment cost losses equally, excluding direct air damage.',
+          )
+      : !air
+        ? tr(
+            'Число уничтоженных единиц техники оценено по боевым отчётам.',
+            'Equipment destroyed estimated from combat reports.',
+          )
+        : ''
+  const incomplete = rows.some((r) => r.gap || r.values?.unitDaysGap || r.values?.unitsLostGap)
+  const foot = [note, incomplete ? tr('В журналах есть пропуски.', 'Some records are missing.') : '']
+    .filter(Boolean)
+    .join(' ')
+  if (foot) text(foot, 960, 1043, 21, 1704, 'center', muted, 530)
   if (mode === 'impact') {
-    const q = smooth((time - 0.24) / 2.2),
-      cx = 401,
+    const trend = page.trend ?? contributionHistory(rows, years)
+    const current = contributionAt(trend, legend == null ? time : Infinity)
+    const cx = 401,
       cy = 626,
       tau = 2 * Math.PI
     small(t.honoursPlayers, cx, 290, 540)
-    const players = rows.reduce((n, r) => n + (r.player ? r.impact : 0), 0)
+    const share = (n: number | null) => (n == null ? '—' : pct(n))
     const ring = (a: number, b: number, inner: number, outer: number, color: string) => {
       if (b - a < 0.0001) return
       c.beginPath()
@@ -188,87 +266,118 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
       c.fill()
     }
     let from = -Math.PI / 2
-    ring(from, from + tau, 177, 272, '#183a4e0d')
-    for (const row of rows) {
-      const to = from + row.impact * tau * q,
-        pad = Math.min(0.006, (to - from) * 0.095),
-        angle = (from + to) / 2
-      ring(from + pad, to - pad, 177, 272, row.color)
+    ring(from, from + tau, 164, 272, '#183a4e0d')
+    // Stable sector order keeps flags attached to their colours during overtakes.
+    for (const [i, row] of rows.entries()) {
+      const to = from + (current.shares[i] ?? 0) * tau,
+        pad = Math.min(0.006, (to - from) * 0.095)
+      ring(from + pad, to - pad, 164, 272, row.color)
       if (row.player) ring(from + pad, to - pad, 279, 286, gold)
-      if (row.image && to - from > 0.19) {
-        const size = Math.min(60, 148 * (to - from))
-        flag(row, cx + 224 * Math.cos(angle) - size / 2, cy + 224 * Math.sin(angle), size)
-      }
+      const count = current.amounts[i]
+      sectorLabel(
+        c,
+        cx,
+        cy,
+        164,
+        272,
+        from,
+        to,
+        row.color,
+        count == null ? undefined : fmt(count),
+        row.image ? (x, y, w) => flag(row, x - w / 2, y, w) : undefined,
+      )
       from = to
     }
-    text(pct(players * q), cx, cy, 65, 300, 'center', ink, 810, face, -1.7)
+    text(share(current.playerShare), cx, cy, 65, 300, 'center', ink, 810, face, -1.7)
     // The same colour follows the country from sector to key and cumulative curve.
     const size = Math.min(17, rows.length),
       step = Math.min(73, 660 / size)
-    const start = Math.min(
-      Math.max(0, rows.length - size),
-      Math.floor(clamp((time - 1) / 8, 0, 0.999) * pages(rows.length, 17)) * size,
-    )
+    const start =
+      legend == null
+        ? Math.min(
+            Math.max(0, rows.length - size),
+            Math.floor(clamp((time - 1) / 8, 0, 0.999) * pages(rows.length, 17)) * size,
+          )
+        : legend * size
     small(t.honoursCountry, 746, 290, 235, 'left')
     small(t.honoursShare, 1146, 290, 130, 'right')
-    for (const [i, r] of rows.slice(start, start + size).entries()) {
-      const y = 334 + step * (i + 0.5)
+    for (const [i, r] of rows.entries()) {
+      const position = current.ranks[i] - start
+      if (position <= -0.5 || position >= size - 0.5) continue
+      const y = 334 + step * (position + 0.5)
       c.save()
-      c.globalAlpha *= smooth((time - 0.25 - i * 0.055) / 0.6)
+      c.globalAlpha *= rowOpacity(i, current.ranks, current.values)
       rect(747, y - 13, 9, 26, r.color)
       flag(r, 771, y, 40)
       text(r.name, 825, y, Math.min(30, step * 0.67), 203, 'left', ink, 620)
-      text(pct(r.impact), 1146, y, Math.min(30, step * 0.7), 112, 'right', r.color, 770)
+      text(share(current.shares[i]), 1146, y, Math.min(30, step * 0.7), 112, 'right', r.color, 770)
       c.restore()
     }
     const x0 = 1264,
       w = 535,
       y0 = 891,
-      h = 512,
-      n = years.length
-    small(t.honoursTrend, x0 + w / 2, 290, w)
-    const max = Math.max(0.04, Math.ceil(Math.max(...rows.map((r) => r.impact)) * 10) / 10)
-    for (let j = 0; j <= 4; j++) {
-      const y = y0 - (h * j) / 4
-      rect(x0, y, w, 1.5, rule)
-      text(
-        fmt(max * j * 25, Number.isInteger(max * j * 25) ? 0 : 1) + '%',
-        x0 - 14,
-        y,
-        21,
-        78,
-        'right',
-        muted,
-      )
+      h = 512
+    small(
+      air
+        ? tr('Сбито самолётов, шт.', 'Aircraft shot down')
+        : tr('Потери противника, чел.', 'Enemy casualties'),
+      x0 + w / 2,
+      290,
+      w,
+    )
+    if (!trend.peak) {
+      text(t.noData, x0 + w / 2, y0 - h / 2, 26, w, 'center', muted)
+      return
     }
-    const progress = smooth((time - 0.45) / 5.6)
-    for (let j = 0; j < n; j++) {
-      const x = x0 + ((j + 1) / n) * w
-      if ((n - 1 - j) % Math.ceil(n / 7) === 0) text(String(years[j]), x, y0 + 38, 24, 70, 'center', muted)
+    const { max, ticks } = trend.axis
+    for (const amount of ticks) {
+      const y = y0 - (h * amount) / max
+      rect(x0, y, w, 1.5, rule)
+      text(abbreviated(amount), x0 - 14, y, 21, 86, 'right', muted)
+    }
+    for (const tick of trend.ticks) {
+      const x = x0 + tick.x * w
+      text(tick.label, x, y0 + 38, 24, 70, 'center', muted)
       rect(x, y0 - h, 1, h, '#1a344714')
     }
-    c.save()
-    c.beginPath()
-    c.rect(x0 - 3, y0 - h - 10, (w + 8) * progress, h + 18)
-    c.clip()
-    for (const r of [...rows].reverse()) {
+    const edge = x0 + current.edge * w
+    if (legend == null && Number.isFinite(time) && time < 10 && current.date) {
+      text(current.date, x0 + w / 2, 336, 25, w, 'center', accent, 690)
+      rect(edge - 1, y0 - h, 2, h, '#29475755')
+    }
+    const y = (v: number) => y0 - (h * v) / max
+    // The residual sector has one table row but every contributing country
+    // still has its own line. Its sum is the dashed grey reference curve.
+    function curvePath(curve: Float64Array, amount: number, color: string, width: number, marker: boolean) {
+      if (!(amount > 0)) return
       c.beginPath()
       c.moveTo(x0, y0)
-      let value = 0
-      for (const [i, a] of r.history.entries()) {
-        value += a
-        c.lineTo(x0 + ((i + 1) / n) * w, y0 - (h * value) / max)
+      for (let i = 0; i <= current.i; i++) {
+        // Skip the interiors of observed plateaus, keeping their two endpoints.
+        if (curve[i - 1] !== curve[i] || curve[i + 1] !== curve[i]) c.lineTo(x0 + trend.x[i] * w, y(curve[i]))
       }
+      c.lineTo(edge, y(amount))
       c.lineJoin = 'round'
-      c.lineWidth = r.impact > 0.01 ? 5 : 2
-      c.strokeStyle = r.color
+      c.lineWidth = width
+      c.strokeStyle = color
       c.stroke()
+      if (!marker) return
       c.beginPath()
-      c.arc(x0 + w, y0 - (h * value) / max, 5, 0, tau)
-      c.fillStyle = r.color
+      c.arc(edge, y(amount), 5, 0, tau)
+      c.fillStyle = color
       c.fill()
     }
-    c.restore()
+    if (trend.minorLines.length > 1) {
+      for (const [i, curve] of trend.minorLines.entries())
+        curvePath(curve, current.minorValues[i], palette[i % palette.length] + '85', 1.8, false)
+    }
+    for (let j = rows.length - 1; j >= 0; j--) {
+      const r = rows[j]
+      c.save()
+      if (r.tag === 'rest' && trend.minorLines.length > 1) c.setLineDash([8, 6])
+      curvePath(trend.lines[j], current.amounts[j], r.color, r.impact > 0.01 ? 5 : 2, true)
+      c.restore()
+    }
     return
   }
   // Score pages show both sides of the unadjusted exchange. Only the
@@ -288,7 +397,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
         t.honoursShips,
         t.honoursSupply,
       ]
-    : [t.honoursMen, 'IC', t.honoursMen, 'IC', t.honoursMen, 'IC']
+    : [t.honoursMen, msg.lossesUnits, t.honoursMen, msg.lossesUnits, t.honoursMen, msg.lossesUnits]
   const ends = air ? [520, 651, 788, 943, 1077, 1194, 1349] : [564, 714, 884, 1034, 1201, 1351]
   if (air) {
     group(t.honoursFighters, 405, 392)
@@ -311,30 +420,16 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
   const rowHeight = Math.min(86, 617 / rows.length)
   for (const [i, r] of rows.entries()) {
     const y = 390 + (i + 0.5) * rowHeight,
-      v = r.values,
       q = smooth((time - 0.1 - i * 0.085) / 0.79)
-    const avg = (key: string) => (v.days && v[key] != null ? v[key] / v.days : null)
-    const values = air
-      ? [
-          avg('planeDays'),
-          v.kills ?? 0,
-          v.lost ?? 0,
-          v.divisions ?? 0,
-          v.buildings ?? 0,
-          v.ships ?? 0,
-          (v.trucks ?? 0) + (v.trains ?? 0) + (v.railway_guns ?? 0),
-        ]
-      : [avg('soldierDays'), avg('icDays'), v.men ?? 0, v.ic ?? 0, v.menLost ?? 0, v.icLost ?? 0]
     c.save()
     c.globalAlpha *= q
     c.translate(0, 9 * (1 - q))
     if (i % 2 === 0) rect(102, y - rowHeight / 2 + 1, 1718, rowHeight - 2, '#36556209')
     flag(r, 112, y, 49)
     text(r.name, 179, y, 30, 206, 'left', ink, 670)
-    for (const [j, a] of values.entries()) {
-      const label = a == null ? '—' : a > 0 && a < 1 ? '<1' : fmt(a)
+    for (const [j, label] of scoreLabels(r, air).entries()) {
       text(
-        r.gap && j > 0 ? (a && a >= 1 ? `≥${label}` : '—') : label,
+        label,
         ends[j],
         y,
         29,

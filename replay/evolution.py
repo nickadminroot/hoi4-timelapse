@@ -211,6 +211,46 @@ def _cache(db, root, first, last, options):
     return cache_dir() / f"evolution-v2-{key.hexdigest()}.gz"
 
 
+def _profile(root, options):
+    language = options.get("language", "ru")
+    common = {"language": language}
+    if options.get("camps") is not None:
+        common["camps"] = options["camps"]
+    elif (root / "camps.json").is_file():
+        common["camps"] = json.loads((root / "camps.json").read_bytes())
+    return common
+
+
+def restore_designs(db, root, first, last, options, designs):
+    """Reuse only exact revision/date matches from this replay's player catalogue."""
+    path = _cache(db, root, first, last, _profile(root, options)).with_suffix(
+        ".details.gz"
+    )
+    if not path.is_file():
+        return False
+    with gzip.open(path) as src:
+        annotations = json.load(src)
+    matches = []
+    for s in designs["series"]:
+        prefix = s["id"].rsplit(":", 1)[0]
+        for d in s["stages"]:
+            values = annotations["versions"].get(f"{prefix}:{d['revision']}", {})
+            # A merged film stage may start on a different save. Never move
+            # the representative's bonuses back to that earlier date.
+            if values.get("effects", {}).get("frame") != d["first"]:
+                return False
+            matches.append((d, values))
+    for stage, values in matches:
+        stage.update(values)
+    models = {f"model:{d['revision']}" for d, _ in matches}
+    designs["art"] = {
+        k: v
+        for k, v in annotations["art"].items()
+        if not k.startswith("model:") or k in models
+    }
+    return True
+
+
 def _annotations(report):
     # Stats and sprites for the very same uncut stages can be reused across
     # editorial budgets and reviewed attendance. Never cache movie totals here.
@@ -225,11 +265,7 @@ def _annotations(report):
 
 def export(db, root, first, last, options, *, details=False, refresh=False):
     language = options.get("language", "ru")
-    common = {"language": language}
-    if options.get("camps") is not None:
-        common["camps"] = options["camps"]
-    elif (root / "camps.json").is_file():
-        common["camps"] = json.loads((root / "camps.json").read_bytes())
+    common = _profile(root, options)
     options = (
         common
         | {k: options[k] for k in ("playerCountries", "playerPeriods") if k in options}
