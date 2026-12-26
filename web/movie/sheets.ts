@@ -5,6 +5,7 @@ import type { PageArt } from './pageArt'
 export type Sheet = {
   key: string
   title: string
+  camps?: string[]
   width: number
   height: number
   draw: () => void | Promise<void>

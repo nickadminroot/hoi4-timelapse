@@ -391,8 +391,8 @@ class Campaign:
         preference = folder / "camps.json"
         if preference.is_file():
             self.item["camps"] = json.loads(preference.read_text())
-        # A stable player/renderer sharing this library still understands
-        # camps.json. Keep the experimental mode as a separate preference.
+        # Older builds sharing this library still use the previous anchor
+        # in camps.json. Keep the multi-camp preference separate.
         if (folder / "multiple-camps.json").is_file():
             self.item["camps"] = "multi"
         for name, key in (("camp-colors", "campColors"), ("camp-names", "campNames")):

@@ -14,11 +14,14 @@ export type CampPlan = {
 export function campCodes(plan: CampPlan): readonly string[] {
   return plan.groups?.map(({ code }) => code) ?? camps
 }
+function customName(names: Dict<string> | undefined, code: string) {
+  const text = names?.[code]
+  return typeof text === 'string' && text.trim()
+}
 export function campNames(country: string, names?: Dict<string>): Dict<string> {
-  const label = (k: string) => typeof names?.[k] === 'string' && names[k].trim()
   return {
-    'F:A': label('F:A') || msg.countryAndAllies(country),
-    'F:B': label('F:B') || msg.opponentsOf(country),
+    'F:A': customName(names, 'F:A') || msg.countryAndAllies(country),
+    'F:B': customName(names, 'F:B') || msg.opponentsOf(country),
   }
 }
 export function campAt(plan: CampPlan, code: string, frame: number) {
@@ -224,7 +227,9 @@ export function campFactions(
   const factions: Meta['factions'] = {}
   for (const { code, leader } of plan.groups) {
     const country = name(leader)
-    factions[code] = { name: allies.has(code) ? msg.countryAndAllies(country) : country, leader, color }
+    const label =
+      customName(customNames, code) || (allies.has(code) ? msg.countryAndAllies(country) : country)
+    factions[code] = { name: label, leader, color }
   }
   return factions
 }

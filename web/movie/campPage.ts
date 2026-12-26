@@ -54,6 +54,7 @@ export function campSheets(a: PageArt, sides: Side[], title: string): Sheet[] {
     return {
       key: i ? `camps-${i + 1}` : 'camps',
       title: label,
+      camps: page.map(({ side }) => a.names[side]),
       width: W,
       height: end + 186,
       draw: () => {

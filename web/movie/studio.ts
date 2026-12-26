@@ -170,7 +170,8 @@ export async function open(c: Campaign, p: Plan, scale = 0) {
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
   if (!scene.legend) {
-    if (repo.plan) scene.legend = Object.fromEntries(campCodes(repo.plan).map((code) => [code, repo.name(code)]))
+    if (repo.plan)
+      scene.legend = Object.fromEntries(campCodes(repo.plan).map((code) => [code, repo.name(code)]))
     else {
       const size = (k: string) => repo.atIndex(k, 'soldiers', scene.to - 1) ?? 0
       const ranked = (keys: string[]) =>
@@ -760,9 +761,9 @@ function frontSheet(row: FrontHistory): Sheet {
 let pages: Sheet[] = []
 export function sheets() {
   pages = finale!.sheets(frontSheet)
-  return pages.map(({ key, title, ...sheet }) => {
+  return pages.map(({ key, title, camps, ...sheet }) => {
     const { width, height } = paperSize(sheet, density)
-    return { key, title, width, height }
+    return { key, title, width, height, camps }
   })
 }
 export async function saveSheet(i: number) {

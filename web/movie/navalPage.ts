@@ -3,7 +3,8 @@ import { fmt, type Dict } from '../src/data'
 import { msg } from '../src/i18n'
 import { face } from './sidebar'
 import type { Side } from './finaleData'
-import type { NavalCount, NavalData } from './navalData'
+import type { NavalCount, NavalData, NavalMetric } from './navalData'
+import type { Sheet } from './sheets'
 import { type PageArt, type Section, ease, enter, tr, ink, muted, leftEdge, rightEdge } from './pageArt'
 
 const classes: Dict<string> = {
@@ -27,6 +28,15 @@ const measure = ['output', 'owned', 'lost'] as const
 function amount(row?: NavalCount, p = 1) {
   if (row?.units == null) return '—'
   return fmt(row.units * p)
+}
+
+function classCount(row: NavalMetric, key: string) {
+  return (
+    row.classUnits?.[key] ??
+    (row.classUnits && row.units != null && !row.unitsLower && row.classes[key] == null
+      ? { units: 0 }
+      : undefined)
+  )
 }
 
 function total(counts: (NavalCount | undefined)[]) {
@@ -135,7 +145,9 @@ export function shipyards(a: PageArt, side: Side, time: number) {
   }
 }
 
-function workShare(data: NavalData[Side], key: 'repairs' | 'refits') {
+type Fleet = NavalData[Side]
+
+function workShare(data: Fleet, key: 'repairs' | 'refits') {
   const value = data[key].value
   if (value == null || data.output.value == null) return '—'
   // Only explicitly recorded queues are present. This is the share of
@@ -150,6 +162,13 @@ const extra = {
   convoyOwned: classes.convoy,
   convoyLost: tr('Потери конвоев', 'Convoys lost'),
 }
+const splitLabels = [tr('На корабли', 'Warship share'), tr('На конвои', 'Convoy share')]
+function constructionShares(m: NavalMetric) {
+  if (m.lower || m.value == null || m.value <= 0) return []
+  const convoys = (m.classes.convoy ?? 0) / m.value
+  return [1 - convoys, convoys].map((n) => fmt(n * 100, 1) + '%')
+}
+
 export function navalSection(a: PageArt): Section {
   const data = a.stats.naval
   if (!data) throw Error('Missing naval report')
@@ -187,9 +206,7 @@ export function navalSection(a: PageArt): Section {
             progress = t - 0.18 - 0.115 * i
           const x = 960 + sign * 227,
             value = m.classes[key],
-            count =
-              m.classUnits?.[key] ??
-              (m.classUnits && m.units != null && !m.unitsLower && value == null ? { units: 0 } : undefined)
+            count = classCount(m, key)
           a.layer(enter(progress, 0, 0.49), 0, 0, () => {
             if (!j) {
               a.glyph(key === 'destroyer' ? 'escort' : key, 790, y, Math.min(82, height * 1.44), muted)
@@ -211,13 +228,8 @@ export function navalSection(a: PageArt): Section {
             for (const part of ['repairs', 'refits'] as const)
               if (camps.some((k) => data[k][part].value != null))
                 entries.push([extra[part], workShare(data[side], part)])
-            if (!entries.length && !m.lower && m.value != null && m.value > 0) {
-              const convoys = (m.classes.convoy ?? 0) / m.value
-              entries.push(
-                [tr('На корабли', 'Warship share'), fmt((1 - convoys) * 100, 1) + '%'],
-                [tr('На конвои', 'Convoy share'), fmt(convoys * 100, 1) + '%'],
-              )
-            }
+            if (!entries.length)
+              for (const [i, value] of constructionShares(m).entries()) entries.push([splitLabels[i], value])
           } else {
             const key = k === 'owned' ? 'convoyOwned' : 'convoyLost'
             entries.push([extra[key], amount(data[side][key])])
@@ -250,4 +262,177 @@ export function navalSection(a: PageArt): Section {
     draw: (time) => draw(measure[Math.floor(time / 10)], time % 10),
     panels: measure.map((k) => () => draw(k, Infinity)),
   }
+}
+
+// Keep the totals compact even for camps with no navy. Only camps with
+// observed costs or vessels need a column in the detailed class tables.
+const ledgers = [...measure, 'convoyOwned', 'convoyLost'] as const
+type NavalRow = {
+  label: string
+  glyph?: string
+  cell: (fleet: Fleet) => { cost?: number | null; count?: NavalCount; share?: string }
+}
+const perPage = 4,
+  rowHeight = 60,
+  nameWidth = 425,
+  columnWidth = 380
+
+function summaryRows(fleets: Fleet[]): NavalRow[] {
+  const titles = {
+    ...headings,
+    convoyOwned: tr('Конвои к концу партии', 'Convoys at game end'),
+    convoyLost: extra.convoyLost,
+  }
+  const rows: NavalRow[] = ledgers.map((k) => ({
+    label: titles[k],
+    cell: (fleet) => ({ cost: fleet[k].value, count: fleet[k] }),
+  }))
+  const work = (['repairs', 'refits'] as const).filter((k) => fleets.some((f) => f[k].value != null))
+  for (const k of work) rows.push({ label: extra[k], cell: (f) => ({ share: workShare(f, k) }) })
+  if (!work.length && fleets.some((f) => constructionShares(f.output).length))
+    for (const [i, label] of splitLabels.entries())
+      rows.push({ label, cell: (f) => ({ share: constructionShares(f.output)[i] ?? '—' }) })
+  return rows
+}
+
+function classRows(fleets: Fleet[], k: (typeof measure)[number]): NavalRow[] {
+  const keys = new Set(
+    fleets.flatMap((f) => [...Object.keys(f[k].classes), ...Object.keys(f[k].classUnits ?? {})]),
+  )
+  const cost = (key: string) => fleets.reduce((sum, f) => sum + (f[k].classes[key] ?? 0), 0)
+  return [...keys]
+    .sort((x, y) => cost(y) - cost(x))
+    .map((key) => ({
+      label: classes[key] ?? key,
+      glyph: key === 'destroyer' ? 'escort' : key,
+      cell: (f) => ({ cost: f[k].classes[key], count: classCount(f[k], key) }),
+    }))
+}
+
+function navalNotes(fleets: Fleet[]) {
+  const metrics = fleets.flatMap((f) => ledgers.map((k) => f[k]))
+  const notes: string[] = []
+  if (metrics.some((m) => m.estimated && (m.value ?? 0) > 0))
+    notes.push(
+      tr(
+        'Затраты верфей оценены по заказам, стоимость кораблей — по ценам их моделей.',
+        'Dockyard work is estimated from orders and vessels are valued at their design costs.',
+      ),
+    )
+  if (metrics.some((m) => m.unitsLower))
+    notes.push(tr('Сведения о числе кораблей неполны.', 'Some vessel records are missing.'))
+  if (metrics.some((m) => m.unitsEstimated))
+    notes.push(
+      tr(
+        'Часть кораблей подсчитана по изменениям состава флота.',
+        'Some counts are estimated from changes in the fleet.',
+      ),
+    )
+  if (metrics.some((m) => m.unpriced))
+    notes.push(
+      tr(
+        'Корабли без известной цены учтены только в штуках.',
+        'Unpriced vessels are included in counts only.',
+      ),
+    )
+  if (fleets.some((f) => f.repairs.value != null || f.refits.value != null))
+    notes.push(
+      tr('Доли работ рассчитаны по наблюдаемым заказам.', 'Work shares are estimated from observed orders.'),
+    )
+  return notes
+}
+
+export function campNavalSheets(a: PageArt, sides: Side[], title: string): Sheet[] {
+  const data = a.stats.naval
+  if (!data) throw Error('Missing naval report')
+  const fleets = sides.map((s) => data[s]).filter(Boolean)
+  // Rank and scale each ledger over the entire selection, including other pages.
+  const tables = [
+    { name: tr('Итоги', 'Totals'), rows: summaryRows(fleets) },
+    ...measure.map((k) => ({ name: headings[k], rows: classRows(fleets, k) })),
+  ].map((t) => ({
+    ...t,
+    max: Math.max(1, ...t.rows.flatMap((r) => fleets.map((f) => r.cell(f).cost ?? 0))),
+  }))
+  const present = (s: Side, row: NavalRow) => {
+    if (!data[s]) return false
+    const { cost, count } = row.cell(data[s])
+    return (cost ?? 0) > 0 || (count?.units ?? 0) > 0
+  }
+  const pages = Math.ceil(sides.length / perPage)
+  return Array.from({ length: pages }, (_, i) => {
+    const page = sides.slice(i * perPage, (i + 1) * perPage),
+      width = 2 * leftEdge + nameWidth + page.length * columnWidth,
+      right = width - leftEdge,
+      label = pages === 1 ? title : `${title} · ${i + 1}/${pages}`
+    const sections = tables.flatMap(({ name, rows, max }, j) => {
+      const columns = j ? page.filter((s) => rows.some((row) => present(s, row))) : page
+      if (!columns.length) return []
+      const shown = j ? rows.filter((row) => columns.some((s) => present(s, row))) : rows
+      return [{ name, columns, rows: shown, max }]
+    })
+    const notes = navalNotes(page.map((s) => data[s]).filter(Boolean))
+    const sectionHeight = (n: number) => 126 + n * rowHeight
+    return {
+      key: i ? `naval-${i + 1}` : 'naval',
+      title: label,
+      camps: page.map((side) => a.names[side]),
+      width,
+      height: 250 + sections.reduce((h, t) => h + sectionHeight(t.rows.length), 0) + notes.length * 34,
+      draw: () => {
+        a.headingText(label, leftEdge, 86, right - leftEdge)
+        a.label(
+          tr(
+            'Полосы показывают стоимость в морском IC. В каждой таблице своя шкала. Прочерк означает отсутствие данных.',
+            'Bars show naval IC. Each table has its own scale. A dash means no data.',
+          ),
+          leftEdge,
+          152,
+          25,
+          570,
+          'left',
+          muted,
+          right - leftEdge,
+        )
+        let top = 237
+        for (const { name, rows, columns, max } of sections) {
+          // A continuation uses exactly the same IC to pixel ratio as page one.
+          const pitch = pages > 1 ? columnWidth : (right - leftEdge - nameWidth) / columns.length
+          const inset = (right - leftEdge - nameWidth - columns.length * pitch) / 2
+          const left = leftEdge + inset
+          a.label(name, left, top, 34, 790, 'left', ink, nameWidth - 36, face)
+          a.line(left, top + 37, right - inset, top + 37, muted, 1.5)
+          const center = (j: number) => top + 37 + (j + 0.5) * rowHeight
+          for (const [j, row] of rows.entries()) {
+            const y = center(j)
+            if (j) a.line(left, y - rowHeight / 2, right - inset, y - rowHeight / 2)
+            if (row.glyph) a.glyph(row.glyph, left + 34, y, 68, muted)
+            const dx = row.glyph ? 90 : 0
+            a.label(row.label, left + dx, y, 29, 650, 'left', ink, nameWidth - dx - 28)
+          }
+          for (const [index, side] of columns.entries()) {
+            const x = left + nameWidth + index * pitch + 30,
+              edge = x + pitch - 30,
+              barWidth = edge - x - 140,
+              color = a.accent[side]
+            a.bar(x, top - 12, 9, 24, color)
+            a.label(a.names[side], x + 22, top, 29, 780, 'left', color, edge - x - 22)
+            for (const [j, row] of rows.entries()) {
+              const { cost, count, share } = data[side] ? row.cell(data[side]) : {}
+              const y = center(j)
+              if (cost != null) {
+                a.bar(x, y - 9, barWidth, 18, '#20314110')
+                if (cost > 0) a.bar(x, y - 9, (barWidth * cost) / max, 18, color)
+              }
+              const text = share ?? (count?.units == null ? '—' : `${amount(count)} ${msg.lossesUnits}`)
+              a.label(text, edge, y, 29, 710, 'right', share ? color : ink, 128)
+            }
+          }
+          top += sectionHeight(rows.length)
+        }
+        for (const [j, note] of notes.entries())
+          a.label(note, leftEdge, top - 28 + j * 34, 22, 540, 'left', muted, right - leftEdge)
+      },
+    }
+  })
 }

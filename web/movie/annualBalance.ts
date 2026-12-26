@@ -8,6 +8,7 @@ import {
   type Band,
   type Column,
   type Comparison,
+  type Side,
   type Totals,
 } from './finaleData'
 import { combine, type Quantity } from './quantities'
@@ -88,16 +89,23 @@ function lossBands(detail: Dict<LossSeries>, year: number, group: string, metric
   return bands.sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key))
 }
 
-export function annualBalance(repo: Replay, scene: Scene, stats: Totals, metric: AnnualMetric): Annual {
-  const output = comparison(repo, scene, stats, metric)
+export function annualBalance(
+  repo: Replay,
+  scene: Scene,
+  stats: Totals,
+  metric: AnnualMetric,
+  sides: readonly Side[] = camps,
+): Annual {
+  const output = comparison(repo, scene, stats, metric, sides)
   if (metric === 'casualties') return output
-  if (metric === 'navalProduction') return { ...output, losses: comparison(repo, scene, stats, 'navalLoss') }
+  if (metric === 'navalProduction')
+    return { ...output, losses: comparison(repo, scene, stats, 'navalLoss', sides) }
   const planes =
     metric === 'aircraftProduction' || metric === 'production'
-      ? comparison(repo, scene, stats, 'aircraft')
+      ? comparison(repo, scene, stats, 'aircraft', sides)
       : undefined
   const columns = stats.years.map((year, i) =>
-    camps.map((side, j): Column => {
+    sides.map((side, j): Column => {
       const data = stats.sides[side],
         air = planes?.columns[i][j]
       if (metric === 'aircraftProduction') {

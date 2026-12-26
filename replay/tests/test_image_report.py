@@ -103,10 +103,22 @@ class LibraryReport(unittest.TestCase):
         for plan, leaders in zip(self.plans, ["BAC", "XY"]):
             chapters = plan["finale"]
             self.assertEqual(chapters[0]["compare"], "camps")
-            self.assertEqual([p["title"] for p in chapters[1:-3]], list(leaders))
             self.assertEqual(
-                [p["compare"] for p in chapters[-3:]],
-                ["frontHistory", "designs", "honours"],
+                [p["title"] for p in chapters if "side" in p], list(leaders)
+            )
+            self.assertEqual(
+                [p.get("compare") for p in chapters[1 + len(leaders) :]],
+                [
+                    None,
+                    "naval",
+                    "industry",
+                    "construction",
+                    "resources",
+                    "fuel",
+                    "frontHistory",
+                    "designs",
+                    "honours",
+                ],
             )
         # The strongest producer is on the last branch. Never renumber the
         # first branch's sheets to start at M1, or mix in the other branch.

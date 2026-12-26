@@ -7,7 +7,7 @@ export function gallery(title, { files, language }) {
   const root = tr('Хронос', 'Chronos')
   let last
   const nav = files
-    .map(({ file, title, chapterTitle, chapter, width, height }, i) => {
+    .map(({ file, title, chapterTitle, chapter, width, height, camps = [] }, i) => {
       if (!/^\d+-[a-z0-9-]+\.png$/.test(file)) throw Error('Invalid PNG file name')
       const first = last !== chapter
       last = chapter
@@ -17,7 +17,7 @@ export function gallery(title, { files, language }) {
           : ''
       return (
         label +
-        `<a href="${file}" title="${width} × ${height}" data-search="${escape(chapterTitle + ' ' + title)}"><small>${String(i + 1).padStart(2, '0')}</small><span>${escape(title)}</span></a>`
+        `<a href="${file}" title="${width} × ${height}" data-search="${escape([chapterTitle, title, ...camps].join(' '))}"><small>${String(i + 1).padStart(2, '0')}</small><span>${escape(title)}</span></a>`
       )
     })
     .join('\n')
@@ -30,7 +30,7 @@ a{color:inherit;text-decoration:none}nav a{padding:9px 18px;display:flex;gap:10p
 main{min-width:0;min-height:0;display:grid;grid-template-rows:auto 1fr}section{display:flex;align-items:center;gap:6px;padding:11px 18px;background:#f7f6ef;border-bottom:1px solid #c8ccc3}strong{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}button,section a{cursor:pointer;background:#fff;border:1px solid #ced2c9;padding:6px 11px;border-radius:4px;font:inherit}section a{color:#25474c;font-weight:600}article{overflow:auto;text-align:center;padding:16px}img{max-width:100%;box-shadow:0 2px 10px #2334;cursor:zoom-in}img.zoom{max-width:none;cursor:zoom-out}[hidden]{display:none!important}
 @media(max-width:720px){body{grid-template-columns:1fr;grid-template-rows:34dvh 66dvh}header{padding:8px 12px}h1{font-size:16px;margin:2px 0 6px}article{padding:8px}section{padding:7px}nav a{padding:6px 12px}}
 </style>
-<aside><header><b>${root} &nbsp;·&nbsp; ${files.length} PNG</b><h1>${escape(title)}</h1><input type="search" placeholder="${tr('Страна, фронт или раздел', 'Country, front or section')}"></header><nav>${nav}</nav></aside>
+<aside><header><b>${root} &nbsp;·&nbsp; ${files.length} PNG</b><h1>${escape(title)}</h1><input type="search" placeholder="${tr('Альянс, страна, фронт или раздел', 'Alliance, country, front or section')}"></header><nav>${nav}</nav></aside>
 <main><section><strong></strong><button aria-label="${tr('Назад', 'Previous')}">←</button><button aria-label="${tr('Вперёд', 'Next')}">→</button><a target="_blank" rel="noopener">PNG ↗</a></section><article><img alt=""></article></main>
 <script>
 const links = Array.from(document.querySelectorAll('nav a')), filter = document.querySelector('input'), image = document.querySelector('img'), buttons = document.querySelectorAll('button')

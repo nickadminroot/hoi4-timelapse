@@ -75,12 +75,28 @@ def multi_finale(database, first, last, chapters):
     if not sides:
         raise ValueError("В записи нет войн для сравнения лагерей")
     return [
-        {"compare": "camps", "title": "Сравнение лагерей", "titleEn": "Camp comparison"},
+        {
+            "compare": "camps",
+            "title": "Сравнение лагерей",
+            "titleEn": "Camp comparison",
+        },
         *sides,
         *(
             p
             for p in chapters
-            if p.get("compare") in ("frontHistory", "designs", "honours")
+            if not p.get("side")
+            and p.get("compare")
+            in (
+                None,
+                "naval",
+                "industry",
+                "construction",
+                "resources",
+                "fuel",
+                "frontHistory",
+                "designs",
+                "honours",
+            )
         ),
     ]
 

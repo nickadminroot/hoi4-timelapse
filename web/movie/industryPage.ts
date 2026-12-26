@@ -7,6 +7,7 @@ import { outputYears, type Side } from './finaleData'
 import { enter, ink, mix, muted, tr, type PageArt, type Section } from './pageArt'
 import { W } from './scene'
 import { contrast } from './sectorLabel'
+import type { Sheet } from './sheets'
 import { chartLabels, face } from './sidebar'
 
 const kinds = [
@@ -53,6 +54,7 @@ function stack(
   scale: number,
   q: number,
   labelHeight: number,
+  sign: number,
 ) {
   const outside = labelHeight > 0
   const color = a.accent[side]
@@ -86,8 +88,7 @@ function stack(
   if (labels.length) {
     // Keep tiny countries at their real height. Put their flags beside the
     // column instead of making small contributions appear larger than they are.
-    const sign = side === 'F:A' ? -1 : 1,
-      edge = x + (sign * width) / 2
+    const edge = x + (sign * width) / 2
     for (const { index, y: cy } of chartLabels(
       labels.map((l) => l.y),
       base - labelHeight + 14,
@@ -115,8 +116,9 @@ function stack(
   )
 }
 
-export function industrySection(a: PageArt, data: EconomyData): Section {
-  const years = data.sides['F:A'].industryYears
+const industryTitle = tr('Промышленность', 'Industry')
+function industryReport(a: PageArt, data: EconomyData, sides: readonly Side[]) {
+  const years = data.sides[sides[0]].industryYears
   const { frames } = a.repo.meta
   const ticks = outputYears(
     a.stats,
@@ -124,7 +126,7 @@ export function industrySection(a: PageArt, data: EconomyData): Section {
     frames[data.first + data.hours.length - 2].date,
   )
   const rows = kinds.map(([key, title, icon]) => {
-    const columns = camps.map((side) => industryBars(data.sides[side].industryYears, key))
+    const columns = sides.map((side) => industryBars(data.sides[side].industryYears, key))
     const high = Math.max(1, ...columns.flat().map((c) => c?.total ?? 0))
     return {
       title,
@@ -134,12 +136,15 @@ export function industrySection(a: PageArt, data: EconomyData): Section {
       icon: new Path2D(signs[icon]),
     }
   })
-  const paperWidth = Math.max(W, years.length * 350 + 160)
+  // Keep the same vertical scale and label capacity across continuations.
+  const count = Math.min(4, sides.length)
+  const paperWidth = Math.max(W, years.length * 175 * Math.max(2, count) + 160, 875 + count * 510)
   const paperHeight = 2050 + rows.reduce((sum, r) => sum + (r.height - 422), 0)
-  const draw = (t: number, print = false) => {
+  const draw = (t: number, print = false, first = 0, heading = industryTitle) => {
+    const page = sides.slice(first, first + count)
     const width = print ? paperWidth : W,
       margin = print ? 80 : 108
-    a.headingText(tr('Промышленность', 'Industry'), margin, 83, 670)
+    a.headingText(heading, margin, 83, 670)
     a.label(
       tr('Среднее число доступных предприятий за год', 'Average available capacity by year'),
       margin,
@@ -150,10 +155,10 @@ export function industrySection(a: PageArt, data: EconomyData): Section {
       muted,
       800,
     )
-    for (const [j, side] of camps.entries()) {
+    for (const [j, side] of page.entries()) {
       const right = width - margin,
-        col = Math.min(650, (right - margin - 715) / 2),
-        x = right - (1 - j) * col
+        col = Math.min(650, (right - margin - 715) / page.length),
+        x = right - (page.length - 1 - j) * col
       a.bar(x - 44, 94, 44, 20, a.accent[side])
       a.label(a.names[side], x - 60, 104, print ? 32 : 28, 760, 'right', a.accent[side], col - 96, face)
     }
@@ -165,9 +170,12 @@ export function industrySection(a: PageArt, data: EconomyData): Section {
     for (const [j, row] of rows.entries()) {
       const height = print ? row.height : 147,
         base = top + height + (print ? 83 : 60)
-      const slot = (width - 2 * margin) / years.length,
-        outer = print && slot >= 332
-      const barWidth = Math.min(outer ? 88 : 118, outer ? (slot - 178) / 2 : slot * 0.38)
+      // Reserve one strip for flag callouts per camp. Point them away from
+      // the middle, keeping the original 12 px gap between the central bars.
+      const slot = (width - 2 * margin) / years.length
+      const strip = 89
+      const barWidth = print ? Math.min(88, slot / page.length - strip) : Math.min(118, slot * 0.38)
+      const pitch = barWidth + (print ? strip : Math.min(12, slot * 0.07))
       const scale = height / row.high
       const c = a.c
       c.save()
@@ -186,18 +194,23 @@ export function industrySection(a: PageArt, data: EconomyData): Section {
         const q = enter(t, 0.2 + (4.8 * i) / years.length + j * 0.14, 1.1)
         if (q > 0)
           a.layer(enter(q, 0, 0.2), 0, 0, () => {
-            for (const [k, side] of camps.entries())
+            for (const [k, side] of page.entries()) {
+              const sign = k < page.length / 2 ? -1 : 1
+              const shift = print && page.length > 1 ? (sign * (strip - 12)) / 2 : 0
+              const center = x + (k - (page.length - 1) / 2) * pitch - shift
               stack(
                 a,
                 side,
-                row.columns[k][i],
-                x + (k - 0.5) * (barWidth + Math.min(12, slot * 0.07)),
+                row.columns[first + k][i],
+                center,
                 base,
                 barWidth,
                 scale,
                 q,
-                outer ? height : 0,
+                print ? height : 0,
+                sign,
               )
+            }
           })
         a.label(
           ticks[i] ?? String(year.year),
@@ -215,10 +228,29 @@ export function industrySection(a: PageArt, data: EconomyData): Section {
     }
   }
   return {
-    seconds: 13,
     draw,
-    sheets: (title) => [
-      { key: 'industry', title, width: paperWidth, height: paperHeight, draw: () => draw(Infinity, true) },
-    ],
+    sheets: (title: string, heading?: string): Sheet[] => {
+      const pages = Math.ceil(sides.length / count)
+      return Array.from({ length: pages }, (_, i) => {
+        const label = pages > 1 ? `${title} · ${i + 1}/${pages}` : title
+        return {
+          key: i ? `industry-${i + 1}` : 'industry',
+          title: label,
+          camps: sides.slice(i * count, (i + 1) * count).map((side) => a.names[side]),
+          width: paperWidth,
+          height: paperHeight,
+          draw: () => draw(Infinity, true, i * count, heading ?? label),
+        }
+      })
+    },
   }
+}
+
+export function industrySection(a: PageArt, data: EconomyData): Section {
+  const { draw, sheets } = industryReport(a, data, camps)
+  return { seconds: 13, draw, sheets: (title) => sheets(title, industryTitle) }
+}
+
+export function campIndustrySheets(a: PageArt, sides: Side[], title: string): Sheet[] {
+  return sides.length ? industryReport(a, a.stats.economy!, sides).sheets(title) : []
 }

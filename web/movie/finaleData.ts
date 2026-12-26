@@ -330,11 +330,17 @@ function countryBands(matrix: Matrix, year: number, visible?: string[]): Band[] 
   if (rest) shown.push({ key: 'rest', amount: rest })
   return shown
 }
-export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: AnnualMetric): Comparison {
+export function comparison(
+  repo: Replay,
+  scene: Scene,
+  stats: Totals,
+  metric: AnnualMetric,
+  sides: readonly Side[] = camps,
+): Comparison {
   let before = scene.from
   const columns = stats.years.map((year, i) => {
     const end = stats.ends[i]
-    const pair = camps.map((side): Column => {
+    const row = sides.map((side): Column => {
       if (metric === 'navalProduction' || metric === 'navalLoss') {
         const navy = stats.naval?.[side]
         if (!navy) return missing
@@ -445,14 +451,14 @@ export function comparison(repo: Replay, scene: Scene, stats: Totals, metric: An
       }
     })
     if (end != null) before = end
-    return pair
+    return row
   })
   return { metric, columns, totals: columnTotals(columns) }
 }
 
 export function columnTotals(columns: Column[][]) {
-  return camps.map((_, j) => {
-    const rows = columns.map((pair) => pair[j])
+  return (columns[0] ?? []).map((_, j) => {
+    const rows = columns.map((year) => year[j])
     const lower = rows.some((row) => row.lower || row.value == null)
     const value = rows.reduce((n, row) => n + (row.value ?? 0), 0)
     return {

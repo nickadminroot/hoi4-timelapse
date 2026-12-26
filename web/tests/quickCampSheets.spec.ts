@@ -63,6 +63,8 @@ test('continued sheets keep the group order, shared scales and whole-report tota
   } as unknown as PageArt
   const sheets = campSheets(art, sides, 'Camps')
   expect(sheets.map((s) => s.key)).toEqual(['camps', 'camps-2', 'camps-3'])
+  expect(sheets.flatMap((s) => s.camps)).toEqual(Object.values(names))
+  expect(sheets[2].camps).toEqual(['Leader F:M26'])
   for (const sheet of sheets) await sheet.draw()
   expect(labels.filter((s) => s.startsWith('Leader '))).toEqual(Object.values(names))
   expect(flags).toEqual(sides)

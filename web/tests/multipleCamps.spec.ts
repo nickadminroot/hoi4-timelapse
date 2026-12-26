@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { resolve } from 'node:path'
-import { campCodes, camps, changes, groupFrame, groupReplay, type CampPlan } from '../src/camps'
+import { campCodes, campFactions, camps, changes, groupFrame, groupReplay, type CampPlan } from '../src/camps'
 import { DEFAULT_OPTIONS, type Frame, type Meta, type Replay, type Series, type Snapshot } from '../src/data'
 import { fields, pigment } from '../src/style'
 
@@ -104,6 +104,23 @@ test('five ordered camps preserve production, dated losses and branch boundaries
   expect(series.values[e][1]).toEqual([50, 50, 100, 0, 0, null, 8])
   expect(series.values[e][3]).toEqual([60, 100, 60, 3, 1, null, 0])
   expect(series.values[a][3]?.[3]).toBe(0)
+})
+
+test('campaign labels follow stable multi-camp codes in the preview and replay', () => {
+  const { plan, meta, series } = recording()
+  const saved = { [a]: ' Север ', [b]: '   ', [c]: 'Восток', 'F:B': 'Другой режим' }
+  const country = (tag: string) => names[tag]
+  const preview = campFactions(plan, series, country, saved)
+  groupReplay(meta, series, plan, country, saved)
+  expect(campCodes(plan).map((code) => meta.factions[code].name)).toEqual([
+    'Север',
+    'Бета',
+    'Восток',
+    'Дельта',
+    'Эпсилон и союзники',
+  ])
+  for (const code of campCodes(plan)) expect(meta.factions[code]).toEqual(preview[code])
+  expect(meta.factions[c].leader).toBe('CCC')
 })
 
 test('all fronts, stacks and map colours follow the same camps in both seek directions', () => {

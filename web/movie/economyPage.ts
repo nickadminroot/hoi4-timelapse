@@ -1,6 +1,6 @@
 import { industrySection } from './industryPage'
 import { resourceCharts, economyHeading } from './resourcePage'
-import { panels } from './sheets'
+import { panels, type Sheet } from './sheets'
 import { camps } from '../src/camps'
 import { abbreviated, addHours, clamp, dateLabel, fmt, lerp, locate, type Dict } from '../src/data'
 import { language, msg } from '../src/i18n'
@@ -9,7 +9,9 @@ import { chartLabels, face } from './sidebar'
 import type { EconomyCurve, EconomyData, EconomySeries, EconomySide, ResourceSeries } from './economyData'
 import type { Side } from './finaleData'
 import { enter, ink, muted, mix, tr, type PageArt, type Section } from './pageArt'
-import type { EconomyMetric } from './scene'
+import { H, W, type EconomyMetric } from './scene'
+
+type Metric = Exclude<EconomyMetric, 'industry'>
 
 const titles = {
   construction: tr('Строительный IC', 'Construction IC'),
@@ -74,19 +76,31 @@ export function sample(curve: EconomyCurve, i: number, f: number) {
   if (value == null || next == null || f === 0) return value
   return lerp(value, next, f)
 }
-function trend(a: PageArt, data: EconomyData, metric: Exclude<EconomyMetric, 'industry'>) {
+function chartPeaks(data: EconomyData, metric: Metric, sides: readonly Side[]) {
+  return charts[metric].map(([key]) =>
+    sides.reduce((m, side) => data.sides[side][key].reduce<number>((max, v) => Math.max(max, v ?? 0), m), 1),
+  )
+}
+function trend(
+  a: PageArt,
+  data: EconomyData,
+  metric: Metric,
+  sides: readonly Side[],
+  peaks: number[],
+  extraHeight: number,
+) {
   const { hours } = data,
     from = hours[0],
     until = hours.at(-1)!,
     span = Math.max(1, until - from)
   const x = (hour: number) => 108 + (655 * (hour - from)) / span
   const rows = charts[metric].map(([key, name, icon], j, list) => {
-    const y0 = 214 + (j * 795) / list.length,
-      bottom = y0 + 795 / list.length - 54,
+    const step = (795 + extraHeight) / list.length,
+      y0 = 214 + j * step,
+      bottom = y0 + step - 54,
       top = y0 + 49
-    const values = camps.map((k) => data.sides[k][key])
-    const high = values.reduce((m, curve) => curve.reduce<number>((max, v) => Math.max(max, v ?? 0), m), 1)
-    const y = (v: number) => lerp(bottom, top, v / high)
+    const values = sides.map((k) => data.sides[k][key])
+    const y = (v: number) => lerp(bottom, top, v / peaks[j])
     // Build each polyline once. A clip follows the game hour, including
     // irregular save intervals and gaps in observations.
     const paths = values.map((curve) => {
@@ -136,12 +150,12 @@ function trend(a: PageArt, data: EconomyData, metric: Exclude<EconomyMetric, 'in
         c.lineJoin = 'round'
         for (const [idx, path] of paths.entries()) {
           c.lineWidth = 4
-          c.strokeStyle = a.accent[camps[idx]]
+          c.strokeStyle = a.accent[sides[idx]]
           c.stroke(path)
         }
         c.restore()
         for (const label of chartLabels(points, top - 2, bottom + 3, 37)) {
-          const tone = a.accent[camps[label.index]],
+          const tone = a.accent[sides[label.index]],
             n = current[label.index]
           if (label.point != null) {
             a.line(edge, label.point, 780, label.point, tone + '59', 1.5)
@@ -166,8 +180,8 @@ function trend(a: PageArt, data: EconomyData, metric: Exclude<EconomyMetric, 'in
     }
     // Scrubbing gives repeated saves a one-hour slot. Economic time does not.
     const date = addHours(a.repo.meta.frames[data.first - 1 + i].date, hour - hours[i])
-    a.bar(edge - 13, 1001, 26, 4, muted)
-    a.label(dateLabel(date, 'month'), edge, 1033, 25, 700, 'center', ink, 174)
+    a.bar(edge - 13, 1001 + extraHeight, 26, 4, muted)
+    a.label(dateLabel(date, 'month'), edge, 1033 + extraHeight, 25, 700, 'center', ink, 174)
   }
 }
 function table(a: PageArt, key: 'construction' | 'fuel', side: Side, s: EconomySide, y0: number, t: number) {
@@ -200,21 +214,31 @@ function table(a: PageArt, key: 'construction' | 'fuel', side: Side, s: EconomyS
     })
   }
 }
-function resources(a: PageArt, data: EconomyData, t: number) {
+function resourceKeys(data: EconomyData, sides: readonly Side[]) {
   const keys = Object.keys(data.resources).filter((key) =>
-    camps.some((side) => (data.sides[side].resources[key]?.totals.demand ?? 0) > 0),
+    sides.some((side) => (data.sides[side].resources[key]?.totals.demand ?? 0) > 0),
   )
-  const rate = (side: Side, key: string) => coverage(data.sides[side].resources[key])
-  const worst = (key: string) => Math.min(...camps.map((side) => rate(side, key) ?? 1))
-  keys.sort((a, b) => worst(a) - worst(b))
+  const worst = (key: string) =>
+    Math.min(...sides.map((side) => coverage(data.sides[side].resources[key]) ?? 1))
+  return keys.sort((a, b) => worst(a) - worst(b))
+}
+const resourceStep = 297
+function resources(
+  a: PageArt,
+  data: EconomyData,
+  t: number,
+  sides: readonly Side[],
+  keys: string[],
+  extraHeight: number,
+) {
   a.small(tr('Доля покрытого спроса за партию', 'Share of demand met over the game'), panel, 214)
-  const step = Math.min(95, 664 / keys.length)
-  for (const [j, k] of camps.entries()) {
-    const x = panel + 250 + j * 297
+  const step = Math.min(95, (664 + extraHeight) / keys.length)
+  for (const [j, k] of sides.entries()) {
+    const x = panel + 250 + j * resourceStep
     a.label(a.names[k], x, 289, 30, 760, 'left', a.accent[k], 260, face)
     for (const [i, key] of keys.entries()) {
       const y = 331 + (i + 0.5) * step,
-        value = rate(k, key),
+        value = coverage(data.sides[k].resources[key]),
         q = enter(t, 0.5 + 0.175 * i, 0.65)
       a.layer(q, 0, 12 * (1 - q), () => {
         if (!j)
@@ -236,7 +260,7 @@ function resources(a: PageArt, data: EconomyData, t: number) {
       })
     }
   }
-  a.line(panel, 325, panel + width, 325)
+  a.line(panel, 325, panel + width + resourceStep * Math.max(0, sides.length - 2), 325)
   if (!keys.length) a.label(msg.finale.noData, panel, 446, 30)
 }
 // For a shortage use the actual country, not a surplus held by another
@@ -271,15 +295,15 @@ export function affectedCountries(data: EconomyData, side: Side) {
     .sort((a, b) => b.affected - a.affected)
     .slice(0, 7)
 }
-function shortfalls(a: PageArt, data: EconomyData, t: number) {
-  a.headingText(tr('Где не хватало ресурсов', 'Resource shortages'))
-  const lists = camps.map((side) => affectedCountries(data, side))
-  const high = Math.max(0.001, ...lists.map((rows) => rows[0]?.affected ?? 0))
-  for (const [j, side] of camps.entries()) {
-    const rows = lists[j],
-      color = a.accent[side],
-      x = 108 + j * 893
-    a.label(a.names[side], x, 228, 38, 770, 'left', color, 780, face)
+const shortageTitle = tr('Где не хватало ресурсов', 'Resource shortages')
+type Shortfalls = { side: Side; rows: ReturnType<typeof affectedCountries> }
+function shortfalls(a: PageArt, lists: Shortfalls[], high: number, t: number, paperWidth = W) {
+  const w = 810 + (paperWidth - W) / 2
+  for (const [j, { side, rows }] of lists.entries()) {
+    const color = a.accent[side],
+      x = 108 + j * (w + 83),
+      right = x + w
+    a.label(a.names[side], x, 228, 38, 770, 'left', color, w - 30, face)
     a.label(
       tr('Заводы и верфи с нехваткой сырья в среднем за партию', 'Average capacity on short-supplied lines'),
       x,
@@ -288,25 +312,25 @@ function shortfalls(a: PageArt, data: EconomyData, t: number) {
       610,
       'left',
       muted,
-      795,
+      w - 15,
     )
-    a.line(x, 337, x + 810, 337, color + '80', 2)
+    a.line(x, 337, right, 337, color + '80', 2)
     for (const [i, text] of [
       tr('Сырьё', 'Key input'),
       tr('Покрытие', 'Coverage'),
       tr('По всем видам', 'All inputs'),
     ].entries())
-      a.label(text, x + [480, 620, 810][i], 377, 24, 620, 'right', muted, [150, 124, 174][i])
+      a.label(text, right - [330, 190, 0][i], 377, 24, 620, 'right', muted, [150, 124, 174][i])
     for (const [i, r] of rows.entries()) {
       const y = 456 + i * 83,
         q = enter(t, 0.24 + 0.16 * i, 0.54)
       a.layer(q, 0, 10 * (1 - q), () => {
-        a.country(r.tag, side, x, y, 319, 27)
-        a.label(r.name, x + 480, y, 27, 660, 'right', ink, 148)
-        a.label(ratioText(r.ratio), x + 620, y, 29, 660, 'right', ink, 128)
+        a.country(r.tag, side, x, y, w - 491, 27)
+        a.label(r.name, right - 330, y, 27, 660, 'right', ink, 148)
+        a.label(ratioText(r.ratio), right - 190, y, 29, 660, 'right', ink, 128)
         a.label(
           r.affected > 0 && r.affected < 0.05 ? '<' + fmt(0.1, 1) : fmt(r.affected, 1),
-          x + 810,
+          right,
           y,
           34,
           760,
@@ -314,24 +338,39 @@ function shortfalls(a: PageArt, data: EconomyData, t: number) {
           color,
           161,
         )
-        a.bar(x, y + 28, 810, 4, '#16252c15')
-        a.bar(x, y + 28, (810 * enter(t, 0.28 + i * 0.12, 1.4) * r.affected) / high, 4, color)
+        a.bar(x, y + 28, w, 4, '#16252c15')
+        a.bar(x, y + 28, (w * enter(t, 0.28 + i * 0.12, 1.4) * r.affected) / high, 4, color)
       })
     }
     if (!rows.length) a.label(msg.finale.noData, x, 534, 32)
   }
 }
-export function economySection(a: PageArt, metric: EconomyMetric): Section {
-  const data = a.stats.economy
-  if (!data) throw Error('Missing economic data')
-  if (metric === 'industry') return industrySection(a, data)
-  const lines = trend(a, data, metric)
-  const details = metric === 'resources' && camps.some((k) => affectedCountries(data, k).length)
-  const overview = (t: number) => {
-    economyHeading(a, titles[metric])
-    a.line(962, 195, 962, 1008, mix('#edece1', ink, 0.2))
+// Keep the scales, material order and national shortage ranking independent
+// of how the requested camps are split across sheets.
+function comparison(data: EconomyData, metric: Metric, sides: readonly Side[]) {
+  const lists =
+    metric === 'resources' ? sides.map((side) => ({ side, rows: affectedCountries(data, side) })) : []
+  return {
+    peaks: chartPeaks(data, metric, sides),
+    keys: metric === 'resources' ? resourceKeys(data, sides) : [],
+    lists,
+    high: Math.max(0.001, ...lists.map(({ rows }) => rows[0]?.affected ?? 0)),
+  }
+}
+const tableStep = 391
+function overview(
+  a: PageArt,
+  data: EconomyData,
+  metric: Metric,
+  sides: readonly Side[],
+  report: ReturnType<typeof comparison>,
+  extraHeight = 0,
+) {
+  const lines = trend(a, data, metric, sides, report.peaks, extraHeight)
+  return (t: number) => {
+    a.line(962, 195, 962, 1008 + extraHeight, mix('#edece1', ink, 0.2))
     lines(t)
-    if (metric === 'resources') resources(a, data, t)
+    if (metric === 'resources') resources(a, data, t, sides, report.keys, extraHeight)
     else {
       a.small(
         metric === 'construction'
@@ -340,12 +379,81 @@ export function economySection(a: PageArt, metric: EconomyMetric): Section {
         panel,
         214,
       )
-      for (const [j, k] of camps.entries()) table(a, metric, k, data.sides[k], 301 + 391 * j, t - j * 0.7)
+      for (const [j, k] of sides.entries())
+        table(a, metric, k, data.sides[k], 301 + tableStep * j, t - j * 0.7)
     }
   }
+}
+
+export function campEconomySheets(a: PageArt, sides: Side[], metric: Metric, title: string): Sheet[] {
+  const data = a.stats.economy!,
+    report = comparison(data, metric, sides),
+    perPage = 4,
+    pages = Math.ceil(sides.length / perPage)
+  return Array.from({ length: pages }, (_, i) => {
+    const start = i * perPage,
+      page = sides.slice(start, start + perPage),
+      extra = Math.max(0, page.length - 2),
+      paperWidth = W + (metric === 'resources' ? extra * resourceStep : 0),
+      extraHeight = metric === 'resources' ? Math.max(0, report.keys.length * 56 - 664) : extra * tableStep,
+      draw = overview(a, data, metric, page, report, extraHeight),
+      lists = report.lists.slice(start, start + perPage),
+      suffix = pages > 1 ? ` · ${i + 1}/${pages}` : ''
+    // Each pair of country tables only needs room for its longer list.
+    const details: { y: number; pair: Shortfalls[] }[] = []
+    let height = H + extraHeight
+    if (lists.some(({ rows }) => rows.length)) {
+      for (let j = 0; j < lists.length; j += 2) {
+        const pair = lists.slice(j, j + 2)
+        details.push({ y: height, pair })
+        height += 270 + 83 * Math.max(2, ...pair.map(({ rows }) => rows.length))
+      }
+      height += 210
+    }
+    return {
+      key: i ? `${metric}-${i + 1}` : metric,
+      title: title + suffix,
+      camps: page.map((side) => a.names[side]),
+      width: paperWidth,
+      height,
+      draw: () => {
+        a.headingText(titles[metric] + suffix, 108, 79)
+        const step = (paperWidth - 216) / page.length
+        for (const [j, side] of page.entries()) {
+          const x = 108 + step * j
+          a.bar(x, 141, 38, 17, a.accent[side])
+          a.label(a.names[side], x + 52, 150, 29, 770, 'left', a.accent[side], step - 66, face)
+        }
+        draw(Infinity)
+        if (details.length) {
+          a.line(108, H + extraHeight, paperWidth - 108, H + extraHeight)
+          a.headingText(shortageTitle, 108, H + extraHeight + 118)
+          for (const { y, pair } of details)
+            a.layer(1, 0, y, () => shortfalls(a, pair, report.high, Infinity, paperWidth))
+        }
+      },
+    }
+  })
+}
+
+export function economySection(a: PageArt, metric: EconomyMetric): Section {
+  const data = a.stats.economy
+  if (!data) throw Error('Missing economic data')
+  if (metric === 'industry') return industrySection(a, data)
+  const report = comparison(data, metric, camps)
+  const draw = overview(a, data, metric, camps, report)
   const charts = metric === 'resources' ? resourceCharts(a, data) : undefined
-  const pages = [overview]
-  if (details) pages.push((t) => shortfalls(a, data, t))
+  const pages = [
+    (t: number) => {
+      economyHeading(a, titles[metric])
+      draw(t)
+    },
+  ]
+  if (report.lists.some(({ rows }) => rows.length))
+    pages.push((t) => {
+      a.headingText(shortageTitle)
+      shortfalls(a, report.lists, report.high, t)
+    })
   const screens = [...pages, ...(charts?.screens ?? [])]
   return {
     sheets: (title) => [

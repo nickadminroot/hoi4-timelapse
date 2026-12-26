@@ -1,0 +1,235 @@
+import { expect, test } from '@playwright/test'
+import { dateLabel } from '../src/data'
+import type { EconomyData } from '../movie/economyData'
+import type { Side } from '../movie/finaleData'
+import { campIndustrySheets, industrySection } from '../movie/industryPage'
+import type { PageArt } from '../movie/pageArt'
+import { campResourceSheets, resourceCharts } from '../movie/resourcePage'
+
+const codes: Side[] = ['F:M12', 'F:M3', 'F:M8', 'F:M1']
+const dates = ['1939-12-31 00:00', '1940-01-01 00:00', '1940-02-03 00:00', '1940-03-04 00:00']
+const original = globalThis.Path2D
+test.beforeEach(() => {
+  Reflect.set(
+    globalThis,
+    'Path2D',
+    class {
+      moveTo() {}
+      lineTo() {}
+      rect() {}
+    },
+  )
+})
+test.afterEach(() => {
+  if (original) globalThis.Path2D = original
+  else Reflect.deleteProperty(globalThis, 'Path2D')
+})
+
+function fixture(sides: Side[], years = [1940]) {
+  const label = { ru: 'Сталь', en: 'Steel' }
+  const data = {
+    first: 2,
+    hours: [0, 792, 1488].map((h) => 6940 * 8760 + h),
+    resources: { steel: label },
+    balances: { oil: { ru: 'Нефть', en: 'Oil' } },
+    flows: { steel: label },
+    sides: Object.fromEntries(
+      sides
+        .map((side, i) => [
+          side,
+          {
+            industryYears: years.map((year) => ({
+              year,
+              hours: 8760,
+              civ: { [side]: 100 * (i + 1) },
+              mil: { [side]: 50 },
+              dock: { [side]: 10 },
+            })),
+            resources: {
+              steel: { missing: [null, 101 + i, 3], peak: { index: 1, tag: `L${i}`, amount: 71 + i } },
+            },
+            balances: { oil: { missing: i ? [null, 0, 0] : [null, null, null] } },
+            flows: { steel: { produced: [null, 12, 201 + i], available: [-40, 301 + i, 10] } },
+          },
+        ])
+        .reverse(),
+    ),
+  } as unknown as EconomyData
+  const names = Object.fromEntries(sides.map((side) => [side, `Camp ${side}`]))
+  const accent = Object.fromEntries(sides.map((side, i) => [side, `#34415${i}`]))
+  const labels: { text: string; x: number; y: number; size: number; color: string }[] = []
+  const bars: { x: number; w: number; h: number; color: string }[] = []
+  const flags: { tag: string; x: number; y: number }[] = []
+  const leaders: { tag: string; side: Side; y: number }[] = []
+  const strokes: string[] = []
+  const art = {
+    stats: { economy: data, years, partial: [] },
+    repo: { meta: { frames: dates.map((date) => ({ date })) } },
+    names,
+    accent,
+    c: {
+      beginPath() {},
+      rect() {},
+      clip() {},
+      arc() {},
+      save() {},
+      restore() {},
+      translate() {},
+      scale() {},
+      fill() {},
+      strokeStyle: '',
+      stroke(path?: Path2D) {
+        if (path) strokes.push(this.strokeStyle)
+      },
+    },
+    headingText() {},
+    line() {},
+    layer(_alpha: number, _x: number, _y: number, draw: () => void) {
+      draw()
+    },
+    label(text: string, x: number, y: number, size: number, _weight: number, _align: string, color: string) {
+      labels.push({ text, x, y, size, color })
+    },
+    bar(x: number, _y: number, w: number, h: number, color: string) {
+      bars.push({ x, w, h, color })
+    },
+    flag(tag: string, side: Side) {
+      return `${side}/${tag}`
+    },
+    flagMark(tag: string, x: number, y: number) {
+      flags.push({ tag, x, y })
+    },
+    country(tag: string, side: Side, _x: number, y: number) {
+      leaders.push({ tag, side, y })
+    },
+  } as unknown as PageArt
+  return { art, data, labels, flags, leaders, bars, strokes }
+}
+
+test('seven years of industry fit all four camps and every small country on one sheet', async () => {
+  const years = Array.from({ length: 7 }, (_, i) => 1936 + i)
+  const { art, data, flags, labels, bars } = fixture(codes, years)
+  const tags = Array.from({ length: 28 }, (_, i) => `T${i}`)
+  for (const side of codes)
+    for (const year of data.sides[side].industryYears) for (const tag of tags) year.civ![tag] = 0.25
+  const sheets = campIndustrySheets(art, codes, 'Industry')
+  expect(sheets.map((s) => s.key)).toEqual(['industry'])
+  const [sheet] = sheets
+  await sheet.draw()
+  expect(sheet.height).toBeGreaterThan(2050)
+  expect(
+    labels
+      .filter((l) => l.size === 33)
+      .map((l) => l.text)
+      .slice(0, 4),
+  ).toEqual(['107', '207', '307', '407'])
+  expect(labels.filter((l) => l.text === '<1')).toHaveLength(28 * 4 * 7)
+  expect(flags).toHaveLength((28 + 3) * 4 * 7)
+  const columns = bars.filter((b) => b.w > 50 && b.h > 30)
+  for (const side of codes) {
+    const minor = flags.filter((f) => f.tag.startsWith(`${side}/T`))
+    expect(new Set(minor.map((f) => f.tag))).toEqual(new Set(tags.map((tag) => `${side}/${tag}`)))
+    expect(new Set(minor.map((f) => f.x)).size).toBe(7)
+    expect(
+      minor.every(
+        ({ x }) => x > 0 && x + 24 < sheet.width && columns.every((b) => x + 24 <= b.x || x >= b.x + b.w),
+      ),
+    ).toBe(true)
+    const ys = minor.filter((f) => f.x === minor[0].x).map((f) => f.y)
+    expect(Math.min(...ys.slice(1).map((y, i) => y - ys[i]))).toBeCloseTo(23, 8)
+  }
+})
+
+test('resource charts keep each camp’s leader on the peak date and both flow peaks', async () => {
+  const { art, labels, leaders, strokes } = fixture(codes)
+  const sheets = campResourceSheets(art, codes)
+  expect(sheets.map((s) => s.key)).toEqual(['resource-deficits', 'resource-amounts'])
+  await sheets[0].draw()
+  expect(leaders.map(({ tag, side }) => [tag, side])).toEqual(codes.map((side, i) => [`L${i}`, side]))
+  for (const [i, { y, side }] of leaders.entries()) {
+    const line = labels.filter((l) => l.y === y)
+    expect(line.map((l) => l.text)).toEqual([`${101 + i}`, dateLabel(dates[2], 'short'), `${71 + i}`])
+    expect(line[0].color).toBe(art.accent[side])
+  }
+  expect(labels.filter((l) => l.size === 31).map((l) => l.text)).toEqual(['—', '0', '0', '0'])
+  labels.length = 0
+  await sheets[1].draw()
+  const peaks = labels.filter((l) => l.size === 28)
+  expect(peaks.map((l) => l.text)).toEqual(['201', '202', '203', '204', '301', '302', '303', '304'])
+  expect(peaks.every((p, i) => p.x < sheets[1].width && (!i || p.x - peaks[i - 1].x > 245))).toBe(true)
+  expect(labels.filter((l) => l.text === '-40')).toHaveLength(2)
+  expect(labels.filter((l) => l.text === dateLabel(dates[3], 'short'))).toHaveLength(4)
+  expect(strokes).toEqual(
+    Array(4)
+      .fill(codes.map((k) => art.accent[k] + 'ee'))
+      .flat(),
+  )
+})
+
+test('continuations share scales, keep the original camp order and do not duplicate keys', async () => {
+  const sides: Side[] = [...codes, 'F:M25']
+  const { art, labels, bars } = fixture(sides)
+  const sheets = [...campIndustrySheets(art, sides, 'Industry'), ...campResourceSheets(art, sides)]
+  expect(sheets.map((s) => s.key)).toEqual([
+    'industry',
+    'industry-2',
+    'resource-deficits',
+    'resource-deficits-2',
+    'resource-amounts',
+    'resource-amounts-2',
+  ])
+  for (const [i, sheet] of sheets.entries()) {
+    labels.length = bars.length = 0
+    await sheet.draw()
+    const names = labels.filter((l) => l.text.startsWith('Camp '))
+    expect(names.map((l) => l.text)).toEqual((i % 2 ? sides.slice(4) : codes).map((k) => art.names[k]))
+    if (i < 2) expect(bars.find((b) => b.w > 50)?.h).toBeCloseTo(i ? 422 : 422 / 5)
+    else expect(labels.filter((l) => l.size === 19).map((l) => l.text)).toContain(i < 4 ? '105' : '305')
+  }
+})
+
+test('resource and camp continuations cover every combination exactly once', async () => {
+  const sides: Side[] = [...codes, 'F:M19']
+  const { art, data, labels } = fixture(sides)
+  for (let i = 0; i < 10; i++) {
+    const name = `Material ${i}`
+    data.flows![name] = { ru: name, en: name }
+    for (const side of sides) data.sides[side].flows![name] = data.sides[side].flows!.steel
+  }
+  const pages = campResourceSheets(art, sides).filter((s) => s.key.startsWith('resource-amounts'))
+  expect(pages.map((s) => s.key)).toEqual([
+    'resource-amounts',
+    'resource-amounts-2',
+    'resource-amounts-3',
+    'resource-amounts-4',
+  ])
+  const entries: string[] = []
+  for (const sheet of pages) {
+    labels.length = 0
+    await sheet.draw()
+    const camps = labels.filter((l) => l.text.startsWith('Camp '))
+    const resources = labels.filter((l) => l.size === 30 && l.x < sheet.width / 2)
+    for (const camp of camps) for (const r of resources) entries.push(`${camp.text}/${r.text}`)
+  }
+  expect(entries).toHaveLength(55)
+  expect(new Set(entries).size).toBe(55)
+})
+
+test('paired films and sheets retain their two-camp layouts', async () => {
+  const { art, data, labels } = fixture(['F:A', 'F:B'])
+  const industry = industrySection(art, data)
+  const { screens, sheets } = resourceCharts(art, data)
+  const pages = [...industry.sheets!('Industry'), ...sheets]
+  expect(pages.map((p) => [p.width, p.height])).toEqual([
+    [1920, 2050],
+    [1920, 744],
+    [1920, 538],
+  ])
+  expect(screens).toHaveLength(2)
+  for (const page of pages) await page.draw()
+  const printed = labels.map((l) => l.text)
+  labels.length = 0
+  industry.draw(Infinity)
+  for (const screen of screens) screen(Infinity)
+  expect(labels.map((l) => l.text)).toEqual(printed)
+})

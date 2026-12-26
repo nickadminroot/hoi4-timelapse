@@ -10,8 +10,11 @@ import { callout, type Component, type LabelBox } from './bandLabels'
 import { panels, type Sheet } from './sheets'
 import { designSheets, designSection } from './designPage'
 import { campSheets } from './campPage'
-import { economySection } from './economyPage'
-import { navalSection, shipyards } from './navalPage'
+import { campYearSheets } from './campYears'
+import { campIndustrySheets } from './industryPage'
+import { campResourceSheets } from './resourcePage'
+import { campEconomySheets, economySection } from './economyPage'
+import { campNavalSheets, navalSection, shipyards } from './navalPage'
 import { camps } from '../src/camps'
 import { fmt, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
@@ -143,6 +146,8 @@ function background(w: number, h: number) {
 }
 export class Finale extends PageArt {
   private section?: Section
+  private campPages?: Sheet[]
+  private readonly multiSides?: Side[]
   private readonly paper?: HTMLCanvasElement
   private pages: Page[] = []
   private members: ReturnType<typeof register> = []
@@ -174,6 +179,10 @@ export class Finale extends PageArt {
     super(c, repo, stats, images, plan.scene, paint)
     const { scene } = plan
     if (map) this.paper = background(c.canvas.width, c.canvas.height)
+    // The branch plan omits camps that only fight in another run. The full
+    // statistics still contain them, so use the chapter order on every sheet.
+    else if (plan.finale?.some((part) => !part.side && part.compare === 'camps'))
+      this.multiSides = plan.finale.flatMap((part) => (part.side ? [part.side] : []))
     const { frames } = repo.meta
     this.ticks = outputYears(stats, frames[scene.from - 1].date, frames[scene.to - 1].date)
   }
@@ -188,13 +197,26 @@ export class Finale extends PageArt {
     this.histories = []
     this.honours = []
     this.section = undefined
+    this.campPages = undefined
     if (!side) {
       const metric = part.compare
+      if (this.multiSides) {
+        const sides = this.multiSides,
+          title = part.title
+        if (metric === 'camps') this.campPages = campSheets(this, sides, title)
+        else if (!metric) this.campPages = campYearSheets(this, sides, title, this.plan.scene)
+        else if (metric === 'naval') this.campPages = campNavalSheets(this, sides, title)
+        else if (metric === 'industry') this.campPages = campIndustrySheets(this, sides, title)
+        else if (metric === 'construction' || metric === 'resources' || metric === 'fuel') {
+          this.campPages = campEconomySheets(this, sides, metric, title)
+          if (metric === 'resources') this.campPages.push(...campResourceSheets(this, sides))
+        }
+        if (this.campPages) return
+      }
       if (metric === 'industry' || metric === 'construction' || metric === 'fuel' || metric === 'resources') {
         this.section = economySection(this, metric)
         return
       }
-      if (metric === 'camps' && !this.map) return
       if (metric === 'designs') {
         if (this.map) this.section = designSection(this, part.series)
         return
@@ -987,10 +1009,7 @@ export class Finale extends PageArt {
       return [panels(this, 'camp-' + side.slice(2).toLowerCase(), this.names[side] || title, cells, 2)]
     }
     const { compare } = part
-    if (compare === 'camps') {
-      const sides = this.plan.finale!.flatMap((part) => (part.side ? [part.side] : []))
-      return campSheets(this, sides, title)
-    }
+    if (this.campPages) return this.campPages
     if (compare === 'designs') return designSheets(this, part.series, title)
     if (this.histories.length || (compare === 'frontHistory' && this.stats.playerFronts))
       return this.histories.map(front)

@@ -2,6 +2,7 @@ import { camps } from '../src/camps'
 import { dateLabel, fmt, lerp } from '../src/data'
 import { language } from '../src/i18n'
 import type { Deficit, EconomyCurve, EconomyData } from './economyData'
+import type { Side } from './finaleData'
 import { enter, hair, ink, muted, tr, type PageArt } from './pageArt'
 import { face } from './sidebar'
 import { W } from './scene'
@@ -32,10 +33,10 @@ function resourcePath(values: EconomyCurve, x: number[], y: (n: number) => numbe
   return { path, fill }
 }
 
-export function deficitRows(data: EconomyData) {
+export function deficitRows(data: EconomyData, codes: readonly Side[] = camps) {
   const entries = (balance: boolean) =>
     Object.entries(balance ? (data.balances ?? {}) : data.resources).map(([key, names]) => {
-      const sides = camps.map((k) => (balance ? data.sides[k].balances! : data.sides[k].resources)[key])
+      const sides = codes.map((k) => (balance ? data.sides[k].balances! : data.sides[k].resources)[key])
       const max = sides.reduce((m, s) => s.missing.reduce<number>((n, v) => Math.max(n, v ?? 0), m), 0)
       return { key, name: names[language], sides, max, balance }
     })
@@ -43,34 +44,32 @@ export function deficitRows(data: EconomyData) {
 }
 
 const amount = (v: number) => (v > 0 && v < 0.05 ? '<' + fmt(0.1, 1) : fmt(v, 1))
-const left = 176,
-  right = 1006,
-  table = 1056
-export function economyHeading(a: PageArt, title: string) {
+type ResourcePage = { codes: readonly Side[]; start: number; width: number; title: string }
+const peakWidth = 269
+export function economyHeading(a: PageArt, title: string, codes: readonly Side[] = camps, width = W) {
   a.headingText(title, 108, 91, 785)
-  for (const [j, k] of camps.entries()) {
-    const x = j ? 1812 : 940,
-      sign = j ? -1 : 1
+  const col = (width - 108 - 940) / codes.length
+  for (const [j, k] of codes.entries()) {
+    const sign = codes.length === 2 && j === 1 ? -1 : 1
+    const x = sign < 0 ? width - 108 : 940 + j * col
     a.bar(x, 85, sign * 41, 18, a.accent[k])
-    a.label(a.names[k], x + sign * 55, 94, 29, 770, j ? 'right' : 'left', a.accent[k], 361, face)
+    a.label(a.names[k], x + sign * 55, 94, 29, 770, sign < 0 ? 'right' : 'left', a.accent[k], col - 75, face)
   }
 }
 
-function peakLabel(a: PageArt, data: EconomyData, s: Deficit, k: number, y: number, visible: boolean) {
-  const side = camps[k],
-    tone = a.accent[side],
+function peakLabel(a: PageArt, data: EconomyData, s: Deficit, side: Side, table: number, y: number) {
+  const tone = a.accent[side],
     { peak } = s
-  if (!visible) return
   a.bar(table, y - 10, 15, 20, tone)
   if (!peak) {
-    a.label(s.missing.some((v) => v != null) ? '0' : '—', 1178, y, 31, 740, 'right', tone)
+    a.label(s.missing.some((v) => v != null) ? '0' : '—', table + 122, y, 31, 740, 'right', tone)
     return
   }
   const date = a.repo.meta.frames[data.first - 1 + peak.index].date
-  a.label(amount(s.missing[peak.index]!), 1178, y, 32, 780, 'right', tone, 99)
-  a.label(dateLabel(date, 'short'), 1288, y, 25, 580, 'center', ink, 183)
-  a.country(peak.tag, side, 1405, y, 302, 25)
-  a.label(amount(peak.amount), 1812, y, 29, 730, 'right', ink, 94)
+  a.label(amount(s.missing[peak.index]!), table + 122, y, 32, 780, 'right', tone, 99)
+  a.label(dateLabel(date, 'short'), table + 232, y, 25, 580, 'center', ink, 183)
+  a.country(peak.tag, side, table + 349, y, 302, 25)
+  a.label(amount(peak.amount), table + 756, y, 29, 730, 'right', ink, 94)
 }
 
 function timeAxis(data: EconomyData, left: number, right: number) {
@@ -90,6 +89,7 @@ function timeAxis(data: EconomyData, left: number, right: number) {
 
 function drawCurves(
   a: PageArt,
+  codes: readonly Side[],
   paths: ReturnType<typeof resourcePath>[],
   left: number,
   edge: number,
@@ -102,7 +102,7 @@ function drawCurves(
   c.rect(left - 2, top - 9, edge - left + 4, base - top + 15)
   c.clip()
   for (const [j, { path, fill }] of paths.entries()) {
-    const color = a.accent[camps[j]]
+    const color = a.accent[codes[j]]
     c.fillStyle = color + '2a'
     c.fill(fill)
     c.strokeStyle = color + 'ee'
@@ -113,30 +113,35 @@ function drawCurves(
   c.restore()
 }
 
-function dot(a: PageArt, j: number, x: number, y: number) {
+function dot(a: PageArt, side: Side, x: number, y: number) {
   const c = a.c
   c.beginPath()
   c.arc(x, y, 6.7, 0, Math.PI * 2)
   c.strokeStyle = '#f7f6ee'
   c.lineWidth = 3
   c.stroke()
-  c.fillStyle = a.accent[camps[j]]
+  c.fillStyle = a.accent[side]
   c.fill()
 }
 
 type Row = ReturnType<typeof deficitRows>[number]
-function plots(a: PageArt, data: EconomyData, rows: Row[], step: number) {
+function plots(a: PageArt, data: EconomyData, rows: Row[], step: number, page: ResourcePage) {
+  const { codes, start, width } = page
+  const left = 176,
+    table = width - 108 - 756,
+    right = table - 50
   const { dates, ticks } = timeAxis(data, left, right)
   const curves = rows.map((row, i) => {
     const title = 242 + i * step,
       top = title + 35,
       base = title + step - 74
     const y = (v: number) => lerp(base, top, v / (row.max || 1))
-    const paths = row.sides.map((s) => resourcePath(s.missing, dates, y))
-    return { ...row, title, top, base, paths, y }
+    const sides = row.sides.slice(start, start + codes.length)
+    const paths = sides.map((s) => resourcePath(s.missing, dates, y))
+    return { ...row, sides, title, top, base, paths, y }
   })
   return (t: number) => {
-    economyHeading(a, deficitTitle)
+    economyHeading(a, page.title, codes, width)
     a.label(
       tr('Непокрытый спрос производства и энергетики, ед.', 'Unmet demand from production and energy, units'),
       108,
@@ -147,11 +152,11 @@ function plots(a: PageArt, data: EconomyData, rows: Row[], step: number) {
       muted,
       896,
     )
-    a.label(tr('Пик лагеря', 'Camp peak'), 1178, 166, 23, 630, 'right', muted, 138)
-    a.label(tr('Дата', 'Date'), 1288, 166, 23, 630, 'center', muted)
+    a.label(tr('Пик лагеря', 'Camp peak'), table + 122, 166, 23, 630, 'right', muted, 138)
+    a.label(tr('Дата', 'Date'), table + 232, 166, 23, 630, 'center', muted)
     a.label(
       tr('Больше всего в этот день', 'Largest share on that day'),
-      1405,
+      table + 349,
       166,
       23,
       630,
@@ -159,12 +164,12 @@ function plots(a: PageArt, data: EconomyData, rows: Row[], step: number) {
       muted,
       407,
     )
-    a.line(108, 197, 1812, 197, hair, 1.6)
+    a.line(108, 197, width - 108, 197, hair, 1.6)
     const progress = enter(t, 0.2, 6.2),
       edge = lerp(left, right, progress)
     for (const [i, row] of curves.entries()) {
       const { title, top, base, name } = row
-      if (i) a.line(108, title - 27, 1812, title - 27, hair)
+      if (i) a.line(108, title - 27, width - 108, title - 27, hair)
       const note = row.balance
         ? tr(' · суммарный дефицит по балансу стран', ' · sum of national deficits')
         : ''
@@ -180,12 +185,14 @@ function plots(a: PageArt, data: EconomyData, rows: Row[], step: number) {
       }
       a.line(left, base, right, base, '#20304042')
       a.line(left, (top + base) / 2, right, (top + base) / 2, '#20304016')
-      drawCurves(a, row.paths, left, edge, top, base)
+      drawCurves(a, codes, row.paths, left, edge, top, base)
       for (const [j, s] of row.sides.entries()) {
         const peak = s.peak
         const visible = peak ? dates[peak.index] <= edge : progress === 1
-        if (peak && visible) dot(a, j, dates[peak.index], row.y(s.missing[peak.index]!))
-        peakLabel(a, data, s, j, (top + base) / 2 + (j - 0.5) * 50, visible)
+        if (!visible) continue
+        if (peak) dot(a, codes[j], dates[peak.index], row.y(s.missing[peak.index]!))
+        const y = (top + base) / 2 + (j - (codes.length - 1) / 2) * 50
+        peakLabel(a, data, s, codes[j], table, y)
       }
     }
   }
@@ -200,13 +207,13 @@ const columns = [
 
 // Both panels of one resource share a scale. The recorded allocation can
 // exceed domestic output or become negative if export commitments remain.
-export function flowRows(data: EconomyData) {
+export function flowRows(data: EconomyData, codes: readonly Side[] = camps) {
   return Object.entries(data.flows ?? {})
     .map(([key, names]) => {
       let low = 0,
         high = 0
       const panels = metrics.map((field) =>
-        camps.map((side) => {
+        codes.map((side) => {
           const values = data.sides[side].flows![key][field]
           let peak = -1
           for (const [i, v] of values.entries())
@@ -224,11 +231,13 @@ export function flowRows(data: EconomyData) {
 }
 
 type FlowRow = ReturnType<typeof flowRows>[number]
-function flowPlots(a: PageArt, data: EconomyData, rows: FlowRow[], step: number) {
+function flowPlots(a: PageArt, data: EconomyData, rows: FlowRow[], step: number, page: ResourcePage) {
+  const { codes, start, width } = page
+  const panelWidth = (width - 2 * 108 - 58) / 2
   const axes = columns.map((caption, j) => {
-    const x = 108 + j * 881,
+    const x = 108 + j * (panelWidth + 58),
       left = x + 76,
-      right = x + 823
+      right = x + panelWidth
     return { caption, x, left, right, ...timeAxis(data, left, right) }
   })
   const plots = rows.map(({ name, panels, high, low }, i) => {
@@ -245,19 +254,19 @@ function flowPlots(a: PageArt, data: EconomyData, rows: FlowRow[], step: number)
       base,
       ticks,
       y,
-      panels: panels.map((sides, k) => ({
-        sides,
-        paths: sides.map((r) => resourcePath(r.values, axes[k].dates, y)),
-      })),
+      panels: panels.map((all, k) => {
+        const sides = all.slice(start, start + codes.length)
+        return { sides, paths: sides.map((r) => resourcePath(r.values, axes[k].dates, y)) }
+      }),
     }
   })
   return (t: number) => {
-    economyHeading(a, flowTitle)
-    for (const { caption, x } of axes) a.label(caption, x, 165, 29, 690, 'left', muted, 823, face)
-    a.line(108, 197, 1812, 197, hair, 1.6)
+    economyHeading(a, page.title, codes, width)
+    for (const { caption, x } of axes) a.label(caption, x, 165, 29, 690, 'left', muted, panelWidth, face)
+    a.line(108, 197, width - 108, 197, hair, 1.6)
     const progress = enter(t, 0.2, 6.2)
     for (const [i, { name, title, top, base, ticks, y, panels }] of plots.entries()) {
-      if (i) a.line(108, title - 27, 1812, title - 27, hair)
+      if (i) a.line(108, title - 27, width - 108, title - 27, hair)
       for (const [k, { sides, paths }] of panels.entries()) {
         const { x, left, right, dates, ticks: years } = axes[k],
           edge = lerp(left, right, progress)
@@ -270,17 +279,17 @@ function flowPlots(a: PageArt, data: EconomyData, rows: FlowRow[], step: number)
           a.label(amount(v), left - 12, y(v), 19, 570, 'right', muted, 67)
           a.line(left, y(v), right, y(v), v === 0 ? '#20304058' : '#20304021')
         }
-        drawCurves(a, paths, left, edge, top, base)
+        drawCurves(a, codes, paths, left, edge, top, base)
         if (!sides.some((s) => s.peak >= 0))
           a.label('—', (left + right) / 2, (top + base) / 2, 26, 570, 'center', muted)
         if (sides.some((s) => s.peak >= 0 && dates[s.peak] <= edge))
-          a.label(tr('Пики', 'Peaks'), right - 528, title, 21, 550, 'right', muted, 64)
+          a.label(tr('Пики', 'Peaks'), x + 295, title, 21, 550, 'right', muted, 64)
         for (const [j, { values, peak }] of sides.entries()) {
           if (peak < 0 || dates[peak] > edge) continue
-          const tone = a.accent[camps[j]],
-            px = right - (1 - j) * 269,
+          const tone = a.accent[codes[j]],
+            px = x + 554 + j * peakWidth,
             value = values[peak]!
-          if (value !== 0) dot(a, j, dates[peak], y(value))
+          if (value !== 0) dot(a, codes[j], dates[peak], y(value))
           const date = a.repo.meta.frames[data.first - 1 + peak].date
           a.label(amount(value), px - 138, title, 28, 770, 'right', tone, 108)
           if (value !== 0) a.label(dateLabel(date, 'short'), px, title, 20, 530, 'right', muted, 126)
@@ -290,33 +299,67 @@ function flowPlots(a: PageArt, data: EconomyData, rows: FlowRow[], step: number)
   }
 }
 
-export function resourceCharts(a: PageArt, data: EconomyData) {
-  const screens: ((t: number) => void)[] = [],
-    sheets: Sheet[] = []
+function resourceSheets(
+  a: PageArt,
+  data: EconomyData,
+  codes: readonly Side[],
+  screens?: ((t: number) => void)[],
+) {
+  const sheets: Sheet[] = []
+  const extra = Math.max(0, Math.min(4, codes.length) - 2)
+  const width = W + 2 * extra * peakWidth
   function add<T>(
     key: string,
     title: string,
     rows: T[],
-    drawRows: (a: PageArt, data: EconomyData, rows: T[], step: number) => (t: number) => void,
+    drawRows: (
+      a: PageArt,
+      data: EconomyData,
+      rows: T[],
+      step: number,
+      page: ResourcePage,
+    ) => (t: number) => void,
     step: number,
   ) {
-    for (let i = 0; i < rows.length; i += 4) {
-      const section = rows.slice(i, i + 4)
-      screens.push(drawRows(a, data, section, Math.min(280, 825 / section.length)))
+    if (screens) {
+      const page = { codes, start: 0, width, title }
+      for (let i = 0; i < rows.length; i += 4) {
+        const section = rows.slice(i, i + 4)
+        screens.push(drawRows(a, data, section, Math.min(280, 825 / section.length), page))
+      }
     }
+    // Slice only after ranking and scaling all camps, including later pages.
+    const pages = Math.ceil(rows.length / 10) * Math.ceil(codes.length / 4)
+    let n = 0
     for (let i = 0; i < rows.length; i += 10) {
-      const section = rows.slice(i, i + 10),
-        draw = drawRows(a, data, section, step)
-      sheets.push({
-        key: key + (i === 0 ? '' : '-' + (i / 10 + 1)),
-        title,
-        width: W,
-        height: 254 + step * section.length,
-        draw: () => draw(Infinity),
-      })
+      const section = rows.slice(i, i + 10)
+      for (let start = 0; start < codes.length; start += 4) {
+        n++
+        const label = !screens && pages > 1 ? `${title} · ${n}/${pages}` : title
+        const page = { codes: codes.slice(start, start + 4), start, width, title: label }
+        const draw = drawRows(a, data, section, step, page)
+        sheets.push({
+          key: n === 1 ? key : `${key}-${n}`,
+          title: label,
+          camps: page.codes.map((side) => a.names[side]),
+          width,
+          height: 254 + step * section.length,
+          draw: () => draw(Infinity),
+        })
+      }
     }
   }
-  add('resource-deficits', deficitTitle, deficitRows(data), plots, 245)
-  add('resource-amounts', flowTitle, flowRows(data), flowPlots, 284)
+  add('resource-deficits', deficitTitle, deficitRows(data, codes), plots, 245 + 50 * extra)
+  add('resource-amounts', flowTitle, flowRows(data, codes), flowPlots, 284 + 30 * extra)
+  return sheets
+}
+
+export function resourceCharts(a: PageArt, data: EconomyData) {
+  const screens: ((t: number) => void)[] = []
+  const sheets = resourceSheets(a, data, camps, screens)
   return { screens, sheets }
+}
+
+export function campResourceSheets(a: PageArt, sides: Side[]): Sheet[] {
+  return sides.length ? resourceSheets(a, a.stats.economy!, sides) : []
 }

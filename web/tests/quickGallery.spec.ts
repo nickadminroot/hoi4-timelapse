@@ -8,6 +8,7 @@ const index = {
   language: 'ru',
   files: ['Лагерь', 'Калинин · Тула', 'Дивизии · Турция'].map((title, i) => ({
     chapter: i + 2,
+    camps: i === 0 ? ['Союз <Севера> "A"'] : undefined,
     chapterTitle: ['Обзор', 'Фронты', 'Конструкторы'][i],
     file: `00${i + 2}-page.png`,
     title,
@@ -30,6 +31,9 @@ test('local PNG index opens one sheet, filters, zooms and wraps without external
   await expect(page.locator('strong')).toHaveText('Лагерь')
   await page.keyboard.press('ArrowLeft')
   await expect(page.locator('strong')).toHaveText('Дивизии · Турция')
+  await page.locator('input').fill('союз <севера> "a"')
+  await expect(page.locator('nav a:visible')).toHaveCount(1)
+  await expect(page.locator('strong')).toHaveText('Лагерь')
   await page.locator('input').fill('ТУЛА')
   await expect(page.locator('nav a:visible')).toHaveCount(1)
   await expect(page.locator('img')).toHaveAttribute('src', /003-page\.png$/)
