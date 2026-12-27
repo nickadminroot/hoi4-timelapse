@@ -1,33 +1,15 @@
 import { industryBars, industryHeight } from '../movie/industryPage'
-import { deficitRows } from '../movie/resourcePage'
 import { expect, test } from '@playwright/test'
 import type { Replay } from '../src/data'
 import { facts, layout, selectedSeries, statGroups } from '../movie/designPage'
 import type { DesignSeries, DesignStage, FormationGroup } from '../src/designData'
-import { affectedCountries, coverage, ratioText, sample } from '../movie/economyPage'
-import type { EconomyData, ResourceSeries } from '../movie/economyData'
+import { sample } from '../movie/economyPage'
 import { comparison, type Totals } from '../movie/finaleData'
 import type { Scene } from '../movie/scene'
 
-const resource = (demand: number, supplied: number, mil: number | null) =>
-  ({ totals: { demand, supplied, missing: demand - supplied, mil, dock: null } }) as ResourceSeries
-
-test('shortage totals count affected factories once, separately from energy and absent demand', () => {
-  expect(coverage(resource(0, 0, 0))).toBeNull()
-  expect(ratioText(coverage(resource(10000, 9999, 1)))).toBe('>99,9%')
+test('economy curves preserve unknown observations between saves', () => {
   expect(sample([1, null, 12, 14], 1, 0.5)).toBeNull()
   expect(sample([1, null, 12, 14], 2, 0.5)).toEqual(13)
-  const country = {
-    resources: { steel: resource(100, 70, 3), energy: resource(500, 0, null), rubber: resource(32, 12, 2) },
-    totals: { shortMil: 3, shortDock: 1 },
-  }
-  const s = { countries: { AA: country }, leaders: { shortages: ['AA'] } }
-  const data = {
-    hours: [1, 13, 13, 49],
-    resources: { steel: { ru: 'Сталь' } },
-    sides: { 'F:A': s },
-  } as unknown as EconomyData
-  expect(affectedCountries(data, 'F:A')).toEqual([{ tag: 'AA', name: 'Сталь', ratio: 0.7, affected: 2 }])
 })
 
 test('the fleet report separates dockyard work, convoy construction and confirmed losses with gaps', () => {
@@ -199,23 +181,6 @@ test('industry bars retain small countries with a stable order and distinguish z
   expect(bars[1]?.parts.map((v) => v.tag)).toEqual(['A', 'B'])
   expect(bars[2]).toBeNull()
   expect(bars[3]).toEqual({ parts: [], total: 0 })
-})
-
-test('each raw material has a scale shared by both camps, including gaps and no shortfall', () => {
-  const side = (n: number) => ({
-    resources: { a: { missing: [null, 0, n] }, b: { missing: [0, 0, 0] } },
-    balances: { oil: { missing: [0, 4, null] } },
-  })
-  const report = {
-    sides: { 'F:A': side(2), 'F:B': side(3) },
-    resources: { a: {}, b: {} },
-    balances: { oil: {} },
-  } as unknown as EconomyData
-  expect(deficitRows(report).map(({ key, max, balance }) => [key, max, balance])).toEqual([
-    ['a', 3, false],
-    ['b', 0, false],
-    ['oil', 4, true],
-  ])
 })
 
 test('give every small country a flag and number outside a crowded annual column', () => {

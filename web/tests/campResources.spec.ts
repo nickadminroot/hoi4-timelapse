@@ -157,23 +157,15 @@ test('three industrial bars per year fit the movie slot with space between years
   expect(labels.map((l) => l.text)).toEqual(expect.arrayContaining(sides.map((s) => art.names[s])))
 })
 
-test('resource charts show the shortage leader and only the domestic production peak of each camp', async () => {
+test('the only resource sheet shows each camp’s own production peak', async () => {
   const { art, labels, leaders, strokes } = fixture(codes)
   const sheets = campResourceSheets(art, codes)
-  expect(sheets.map((s) => s.key)).toEqual(['resource-deficits', 'resource-amounts'])
+  expect(sheets.map((s) => s.key)).toEqual(['resource-amounts'])
   await sheets[0].draw()
-  expect(leaders.map(({ tag, side }) => [tag, side])).toEqual(codes.map((side, i) => [`L${i}`, side]))
-  for (const [i, { y, side }] of leaders.entries()) {
-    const line = labels.filter((l) => l.y === y)
-    expect(line.map((l) => l.text)).toEqual([`${101 + i}`, dateLabel(dates[2], 'short'), `${71 + i}`])
-    expect(line[0].color).toBe(art.accent[side])
-  }
-  expect(labels.filter((l) => l.size === 31).map((l) => l.text)).toEqual(['—', '0', '0', '0'])
-  labels.length = strokes.length = 0
-  await sheets[1].draw()
+  expect(leaders).toEqual([])
   const peaks = labels.filter((l) => l.size === 28)
   expect(peaks.map((l) => l.text)).toEqual(['201', '202', '203', '204'])
-  expect(peaks.every((p, i) => p.x < sheets[1].width && (!i || p.x - peaks[i - 1].x > 245))).toBe(true)
+  expect(peaks.every((p, i) => p.x < sheets[0].width && (!i || p.x - peaks[i - 1].x > 245))).toBe(true)
   const scale = labels.filter((l) => l.size === 19).map((l) => l.text)
   expect(scale).toEqual(['204', '102', '0'])
   expect(labels.filter((l) => l.text === dateLabel(dates[3], 'short'))).toHaveLength(4)
@@ -190,9 +182,9 @@ test('seven resources fit four rows on one sheet and one movie screen in product
       data.sides[side].flows![name] = { produced: [null, i, 0], available: [1000 - i, 0, 0] }
   }
   const { screens, sheets } = resourceCharts(art, data)
-  expect(screens).toHaveLength(2)
-  const sheet = sheets[1]
-  for (const draw of [() => sheet.draw(), () => screens[1](Infinity)]) {
+  expect(screens).toHaveLength(1)
+  const sheet = sheets[0]
+  for (const draw of [() => sheet.draw(), () => screens[0](Infinity)]) {
     labels.length = 0
     await draw()
     const titles = labels.filter((l) => l.size === 30)
@@ -217,8 +209,6 @@ test('continuations share scales, keep the original camp order and do not duplic
   expect(sheets.map((s) => s.key)).toEqual([
     'industry',
     'industry-2',
-    'resource-deficits',
-    'resource-deficits-2',
     'resource-amounts',
     'resource-amounts-2',
   ])
@@ -228,7 +218,7 @@ test('continuations share scales, keep the original camp order and do not duplic
     const names = labels.filter((l) => l.text.startsWith('Camp '))
     expect(names.map((l) => l.text)).toEqual((i % 2 ? sides.slice(4) : codes).map((k) => art.names[k]))
     if (i < 2) expect(bars.find((b) => b.w > 50)?.h).toBeCloseTo(i ? 422 : 422 / 5)
-    else expect(labels.filter((l) => l.size === 19).map((l) => l.text)).toContain(i < 4 ? '105' : '205')
+    else expect(labels.filter((l) => l.size === 19).map((l) => l.text)).toContain('205')
   }
 })
 
@@ -266,10 +256,9 @@ test('paired films and sheets retain their two-camp layouts', async () => {
   const pages = [...industry.sheets!('Industry'), ...sheets]
   expect(pages.map((p) => [p.width, p.height])).toEqual([
     [1920, 2050],
-    [1920, 744],
     [1920, 538],
   ])
-  expect(screens).toHaveLength(2)
+  expect(screens).toHaveLength(1)
   for (const page of pages) await page.draw()
   const printed = labels.map((l) => l.text)
   labels.length = 0

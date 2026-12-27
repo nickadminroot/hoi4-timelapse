@@ -177,11 +177,9 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         movie.draw(t)
         return strings.splice(0)
       }
-      const pages = [6.6, 14, 19, 36, 45, 55, 60].map((t) => frame(0, t / 63))
-      frame(0, 20.9 / 63)
-      const opening = [...marks]
-      frame(0, 30 / 63)
+      const annualPage = frame(0, 7.4 / 16)
       const producers = [...marks]
+      const pages = [annualPage, frame(0, 15.4 / 16)]
       const icons = paths
       const chart = frame(1, 0.21)
       // Inspect an unobscured point in the same equipment band on each side.
@@ -210,12 +208,9 @@ for (const [lang, { messages }] of Object.entries(languages)) {
       const [bars] = sheets()
       bars.draw()
       const annual = strings.splice(0).map((s) => s.label)
-      const supplies = frame(4, 21 / 31).map((s) => s.label)
-      const volume = frame(4, 30 / 31).map((s) => s.label)
+      const volume = frame(4, 0.85).map((s) => s.label)
       const resources = sheets()
-      resources[1].draw()
-      const graph = strings.splice(0).map((s) => s.label)
-      resources[2].draw()
+      resources[0].draw()
       const quantity = strings.splice(0).map((s) => s.label)
       movie.chapter(1)
       // The final alliance only appears beyond this branch. Preserve the
@@ -259,8 +254,6 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         quantity,
         industry,
         annual,
-        supplies,
-        graph,
         keys: [bars.key, ...resources.map((s) => s.key)],
         lastCorner,
         frontCorner,
@@ -268,7 +261,6 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         chart,
         colors,
         producers,
-        opening,
         icons,
         history,
         splits,
@@ -312,20 +304,16 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(weekly.map((s) => s.label)).toEqual(['15', '21'])
     const issued = frames.history.filter((s) => s.y === 283 && /^\d/.test(s.label))
     expect(issued.map(({ label }) => label)).toEqual(['99', '11'])
-    expect(frames.keys).toEqual(['industry', 'resources', 'resource-deficits', 'resource-amounts'])
+    expect(frames.keys).toEqual(['industry', 'resource-amounts'])
     for (const list of [frames.industry, frames.annual]) {
       expect(list).toEqual(expect.arrayContaining(['1940', '96', '155', '8']))
       expect(list.join(' ')).not.toMatch(/К КОНЦУ ПАРТИИ|AT THE END/)
     }
-    for (const list of [frames.supplies, frames.graph]) {
-      expect(list).toEqual(
-        expect.arrayContaining([lang === 'ru' ? 'Резина' : 'Rubber', '555', '436', 'Bora']),
-      )
-      expect(list.some((s) => s.startsWith(lang === 'ru' ? 'Нефть' : 'Oil'))).toBeTruthy()
-    }
     for (const list of [frames.volume, frames.quantity]) {
       expect(list.filter((label) => label === (lang === 'ru' ? 'Резина' : 'Rubber'))).toHaveLength(1)
       expect(list.filter((label) => label === '125')).toHaveLength(3)
+      expect(list).not.toContain('555')
+      expect(list).not.toContain('436')
       expect(list).not.toContain('470')
       expect(list).not.toContain('-130')
     }
@@ -339,18 +327,16 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     expect(entries.filter((t) => t.includes('1941'))).toHaveLength(1)
     // Overall production is denominated in IC. Only equipment breakdowns
     // use delivered pieces, even when both counts are available.
-    for (const page of pages.slice(0, 6)) {
+    for (const page of pages) {
       expect(page.some(({ x, y }) => y > 970 && y < 1030)).toBeFalsy()
       expect(page.some(({ x, y }) => y < 200 && x > 1600)).toBeTruthy()
       expect(page.some(({ x, label }) => x > 1240 && label.endsWith('%'))).toBeFalsy()
       expect(page.some(({ x, label }) => x < 1210 && label.endsWith('%'))).toBeTruthy()
       const i = pages.indexOf(page)
-      expect(page.some(({ x, label }) => x < 1240 && label === 'IC')).toBe(i < 2)
-      expect(page.some(({ x, label }) => x > 1240 && label.endsWith(', IC'))).toBe(
-        i === 0 || i === 2 || i === 3,
-      )
+      expect(page.some(({ x, label }) => x < 1240 && label === 'IC')).toBe(i === 0)
+      expect(page.some(({ x, label }) => x > 1240 && label.endsWith(', IC'))).toBe(i === 1)
     }
-    for (const page of pages.slice(0, 2)) {
+    for (const page of pages.slice(0, 1)) {
       const labels = page.map(({ label }) => label)
       expect(labels).toEqual(expect.arrayContaining(['357', '257', '100', 'IC']))
       expect(labels).not.toContain(lang === 'en' ? 'units' : 'шт.')
@@ -358,14 +344,14 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     }
     // The annual page uses the full width beside the ring for stacked
     // columns, with each total and its date centred on the same bar.
-    const year = pages[1].find(({ label }) => label === '1940')!
+    const year = pages[0].find(({ label }) => label === '1940')!
     expect(year.y).toBeGreaterThan(850)
-    expect(pages[1].some(({ x, y, label }) => x === year.x && y < 346 && label === '357')).toBe(true)
-    for (const page of pages.slice(2, 4)) {
+    expect(pages[0].some(({ x, y, label }) => x === year.x && y < 346 && label === '357')).toBe(true)
+    for (const page of pages.slice(1)) {
       const heading = page.find(({ x, y }) => x === 1530 && y === 279)!
       expect(heading.label).toBe(lang === 'en' ? 'OUTPUT BY TYPE, IC' : 'ВЫРАБОТКА ПО ТИПАМ, IC')
     }
-    const details = pages[3]
+    const details = pages[1]
     expect(
       details.filter(({ label }) => label.toLowerCase().includes(messages.aircraft.toLowerCase())),
     ).toHaveLength(1)
@@ -374,7 +360,6 @@ for (const [lang, { messages }] of Object.entries(languages)) {
     ).toEqual(['13', lang === 'en' ? 'units' : 'шт.'])
     expect(frames.producers).toEqual(expect.arrayContaining(['AA', 'BB']))
     expect(frames.icons).toBeGreaterThanOrEqual(3)
-    expect(pages[6].map((t) => t.label)).toContain('Alba')
     expect(chart.map((t) => t.label)).toContain('1940')
     for (const rows of [chart, frames.comparison]) {
       expect(rows.filter(({ label }) => label.includes(lang === 'ru' ? 'шт.' : 'units'))).toHaveLength(1)

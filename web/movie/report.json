@@ -4,13 +4,13 @@
   "finale": [
     {
       "side": "F:A",
-      "title": "Производство и потери первого лагеря",
-      "titleEn": "Production and losses of the first camp"
+      "title": "Производство первого лагеря",
+      "titleEn": "Production of the first camp"
     },
     {
       "side": "F:B",
-      "title": "Производство и потери второго лагеря",
-      "titleEn": "Production and losses of the second camp"
+      "title": "Производство второго лагеря",
+      "titleEn": "Production of the second camp"
     },
     {
       "title": "Производство и потери по годам",
@@ -18,8 +18,8 @@
     },
     {
       "compare": "naval",
-      "title": "Флот",
-      "titleEn": "Navy"
+      "title": "Боевые флоты",
+      "titleEn": "Battle fleets"
     },
     {
       "compare": "industry",
@@ -33,8 +33,8 @@
     },
     {
       "compare": "resources",
-      "title": "Ресурсы",
-      "titleEn": "Resources"
+      "title": "Производство ресурсов",
+      "titleEn": "Resource production"
     },
     {
       "compare": "fuel",

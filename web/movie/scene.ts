@@ -1,4 +1,5 @@
 import { clamp, lerp, type Dict, type Replay } from '../src/data'
+import type { Side } from './finaleData'
 import type { ChartScale } from '../src/chartWindow'
 import type { FrontSpec } from './fronts'
 import { incidents, shotTime, type Cut, type Feature } from './events'
@@ -34,10 +35,11 @@ export const comparisons = [...Object.values(productionCharts), 'navalProduction
 export type AnnualMetric = (typeof comparisons)[number] | 'equipment' | 'aircraft' | 'navalLoss'
 export type EconomyMetric = 'industry' | 'construction' | 'fuel' | 'resources'
 export type FinalePart = { title: string; seconds: number } & (
-  | { side: import('./finaleData').Side }
+  | { side: Side }
   | {
       side?: never
       category?: keyof typeof productionCharts
+      navalSides?: [Side, Side]
       compare?:
         | Exclude<AnnualMetric, 'aircraftProduction' | 'tankProduction' | 'equipmentProduction'>
         | 'camps'

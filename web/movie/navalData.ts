@@ -25,6 +25,7 @@ export type NavalMetric = NavalTotal & {
 export type NavalData = Record<
   import('./finaleData').Side,
   {
+    fleet?: Fleet
     output: NavalMetric // new construction including convoys, excluding repairs and refits
     owned: NavalMetric // active and reserve ships on the final save, no convoys
     lost: NavalMetric // confirmed ship losses, no convoys
@@ -34,3 +35,16 @@ export type NavalData = Record<
     convoyOwned: NavalMetric
   }
 >
+
+// Only a reconciled journal can identify losses from the opening and built cohorts.
+export type Fleet = {
+  matched: boolean
+  arrivals: Dict<number>
+  classes: Dict<{
+    start: number
+    extra: number
+    sunk?: number
+    lostIC?: number | null
+    liveIC?: number | null
+  }>
+}

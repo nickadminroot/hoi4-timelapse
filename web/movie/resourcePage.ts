@@ -1,14 +1,12 @@
 import { camps } from '../src/camps'
 import { dateLabel, fmt, lerp } from '../src/data'
 import { language } from '../src/i18n'
-import type { Deficit, EconomyCurve, EconomyData } from './economyData'
+import type { EconomyCurve, EconomyData } from './economyData'
 import type { Side } from './finaleData'
 import { enter, hair, ink, muted, tr, type PageArt } from './pageArt'
 import { face } from './sidebar'
 import { W } from './scene'
 import type { Sheet } from './sheets'
-
-export const deficitTitle = tr('Дефицит ресурсов', 'Resource shortfalls')
 
 // A reported allocation lasts until the next save. A one-day stoppage must
 // keep its full height, and missing observations must break the step path.
@@ -33,16 +31,6 @@ function resourcePath(values: EconomyCurve, x: number[], y: (n: number) => numbe
   return { path, fill }
 }
 
-export function deficitRows(data: EconomyData, codes: readonly Side[] = camps) {
-  const entries = (balance: boolean) =>
-    Object.entries(balance ? (data.balances ?? {}) : data.resources).map(([key, names]) => {
-      const sides = codes.map((k) => (balance ? data.sides[k].balances! : data.sides[k].resources)[key])
-      const max = sides.reduce((m, s) => s.missing.reduce<number>((n, v) => Math.max(n, v ?? 0), m), 0)
-      return { key, name: names[language], sides, max, balance }
-    })
-  return [...entries(false).sort((a, b) => b.max - a.max), ...entries(true)]
-}
-
 const amount = (v: number) => (v > 0 && v < 0.05 ? '<' + fmt(0.1, 1) : fmt(v, 1))
 type ResourcePage = {
   codes: readonly Side[]
@@ -60,21 +48,6 @@ export function economyHeading(a: PageArt, title: string, codes: readonly Side[]
     a.bar(x, 85, sign * 41, 18, a.accent[k])
     a.label(a.names[k], x + sign * 55, 94, 29, 770, sign < 0 ? 'right' : 'left', a.accent[k], col - 75, face)
   }
-}
-
-function peakLabel(a: PageArt, data: EconomyData, s: Deficit, side: Side, table: number, y: number) {
-  const tone = a.accent[side],
-    { peak } = s
-  a.bar(table, y - 10, 15, 20, tone)
-  if (!peak) {
-    a.label(s.missing.some((v) => v != null) ? '0' : '—', table + 122, y, 31, 740, 'right', tone)
-    return
-  }
-  const date = a.repo.meta.frames[data.first - 1 + peak.index].date
-  a.label(amount(s.missing[peak.index]!), table + 122, y, 32, 780, 'right', tone, 99)
-  a.label(dateLabel(date, 'short'), table + 232, y, 25, 580, 'center', ink, 183)
-  a.country(peak.tag, side, table + 349, y, 302, 25)
-  a.label(amount(peak.amount), table + 756, y, 29, 730, 'right', ink, 94)
 }
 
 function timeAxis(data: EconomyData, left: number, right: number) {
@@ -129,81 +102,7 @@ function dot(a: PageArt, side: Side, x: number, y: number) {
   c.fill()
 }
 
-type Row = ReturnType<typeof deficitRows>[number]
-function plots(a: PageArt, data: EconomyData, rows: Row[], step: number, page: ResourcePage) {
-  const { codes, start, width } = page
-  const left = 176,
-    table = width - 108 - 756,
-    right = table - 50
-  const { dates, ticks } = timeAxis(data, left, right)
-  const curves = rows.map((row, i) => {
-    const title = 242 + i * step,
-      top = title + 35,
-      base = title + step - 74
-    const y = (v: number) => lerp(base, top, v / (row.max || 1))
-    const sides = row.sides.slice(start, start + codes.length)
-    const paths = sides.map((s) => resourcePath(s.missing, dates, y))
-    return { ...row, sides, title, top, base, paths, y }
-  })
-  return (t: number) => {
-    economyHeading(a, page.title, codes, width)
-    a.label(
-      tr('Непокрытый спрос производства и энергетики, ед.', 'Unmet demand from production and energy, units'),
-      108,
-      166,
-      26,
-      580,
-      'left',
-      muted,
-      896,
-    )
-    a.label(tr('Пик лагеря', 'Camp peak'), table + 122, 166, 23, 630, 'right', muted, 138)
-    a.label(tr('Дата', 'Date'), table + 232, 166, 23, 630, 'center', muted)
-    a.label(
-      tr('Больше всего в этот день', 'Largest share on that day'),
-      table + 349,
-      166,
-      23,
-      630,
-      'left',
-      muted,
-      407,
-    )
-    a.line(108, 197, width - 108, 197, hair, 1.6)
-    const progress = enter(t, 0.2, 6.2),
-      edge = lerp(left, right, progress)
-    for (const [i, row] of curves.entries()) {
-      const { title, top, base, name } = row
-      if (i) a.line(108, title - 27, width - 108, title - 27, hair)
-      const note = row.balance
-        ? tr(' · суммарный дефицит по балансу стран', ' · sum of national deficits')
-        : ''
-      a.label(name + note, 108, title, 30, 760, 'left', ink, 890, face, -0.5)
-      for (const tick of ticks) {
-        a.line(tick.x, top, tick.x, base, '#2030401b')
-        a.label(String(tick.year), tick.x, base + 21, 20, 550, tick.x === left ? 'left' : 'center', muted)
-      }
-      if (row.max) {
-        for (const v of [0, 0.5, 1])
-          a.label(amount(v * row.max), left - 13, row.y(v * row.max), 19, 570, 'right', muted, 62)
-        a.line(left, top, right, top, '#20304016')
-      }
-      a.line(left, base, right, base, '#20304042')
-      a.line(left, (top + base) / 2, right, (top + base) / 2, '#20304016')
-      drawCurves(a, codes, row.paths, left, edge, top, base)
-      for (const [j, s] of row.sides.entries()) {
-        const peak = s.peak
-        const visible = peak ? dates[peak.index] <= edge : progress === 1
-        if (!visible) continue
-        if (peak) dot(a, codes[j], dates[peak.index], row.y(s.missing[peak.index]!))
-        const y = (top + base) / 2 + (j - (codes.length - 1) / 2) * 50
-        peakLabel(a, data, s, codes[j], table, y)
-      }
-    }
-  }
-}
-
-const flowTitle = tr('Количество ресурсов', 'Resource quantities')
+const flowTitle = tr('Производство ресурсов', 'Resource production')
 const flowCaption = tr('Собственное производство, ед.', 'Domestic production, units')
 
 export function flowRows(data: EconomyData, codes: readonly Side[] = camps) {
@@ -303,57 +202,44 @@ function resourceSheets(
   const sheets: Sheet[] = []
   const extra = Math.max(0, Math.min(4, codes.length) - 2)
   const width = W + 2 * extra * peakWidth
-  function add<T>(
-    key: string,
-    title: string,
-    rows: T[],
-    drawRows: (
-      a: PageArt,
-      data: EconomyData,
-      rows: T[],
-      step: number,
-      page: ResourcePage,
-    ) => (t: number) => void,
-    step: number,
-    columns = 1,
-  ) {
-    const rowCount = (section: T[]) => Math.ceil(section.length / columns)
-    if (screens) {
-      const page = { codes, start: 0, width: W, title }
-      const perScreen = 4 * columns
-      for (let i = 0; i < rows.length; i += perScreen) {
-        const section = rows.slice(i, i + perScreen)
-        screens.push(drawRows(a, data, section, Math.min(280, 825 / rowCount(section)), page))
-      }
-    }
-    // Slice only after ranking and scaling all camps, including later pages.
-    const pages = Math.ceil(rows.length / 10) * Math.ceil(codes.length / 4)
-    let n = 0
-    for (let i = 0; i < rows.length; i += 10) {
-      const section = rows.slice(i, i + 10)
-      for (let start = 0; start < codes.length; start += 4) {
-        n++
-        const label = !screens && pages > 1 ? `${title} · ${n}/${pages}` : title
-        const page = {
-          codes: codes.slice(start, start + 4),
-          start,
-          width,
-          title: label,
-        }
-        const draw = drawRows(a, data, section, step, page)
-        sheets.push({
-          key: n === 1 ? key : `${key}-${n}`,
-          title: label,
-          camps: page.codes.map((side) => a.names[side]),
-          width,
-          height: 254 + step * rowCount(section),
-          draw: () => draw(Infinity),
-        })
-      }
+  const rows = flowRows(data, codes)
+  const rowCount = (section: FlowRow[]) => Math.ceil(section.length / 2)
+  const step = 284,
+    key = 'resource-amounts',
+    title = flowTitle
+  if (screens) {
+    const page = { codes, start: 0, width: W, title }
+    const perScreen = 8
+    for (let i = 0; i < rows.length; i += perScreen) {
+      const section = rows.slice(i, i + perScreen)
+      screens.push(flowPlots(a, data, section, Math.min(280, 825 / rowCount(section)), page))
     }
   }
-  add('resource-deficits', deficitTitle, deficitRows(data, codes), plots, 245 + 50 * extra)
-  add('resource-amounts', flowTitle, flowRows(data, codes), flowPlots, 284, 2)
+  // Slice only after ranking and scaling all camps, including later pages.
+  const pages = Math.ceil(rows.length / 10) * Math.ceil(codes.length / 4)
+  let n = 0
+  for (let i = 0; i < rows.length; i += 10) {
+    const section = rows.slice(i, i + 10)
+    for (let start = 0; start < codes.length; start += 4) {
+      n++
+      const label = !screens && pages > 1 ? `${title} · ${n}/${pages}` : title
+      const page = {
+        codes: codes.slice(start, start + 4),
+        start,
+        width,
+        title: label,
+      }
+      const draw = flowPlots(a, data, section, step, page)
+      sheets.push({
+        key: n === 1 ? key : `${key}-${n}`,
+        title: label,
+        camps: page.codes.map((side) => a.names[side]),
+        width,
+        height: 254 + step * rowCount(section),
+        draw: () => draw(Infinity),
+      })
+    }
+  }
   return sheets
 }
 

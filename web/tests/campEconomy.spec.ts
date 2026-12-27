@@ -150,53 +150,7 @@ for (const metric of ['construction', 'fuel'] as const) {
   })
 }
 
-test('coverage includes inputs unique to the fourth camp and pairs each country with its own shortage', () => {
-  const { art, paths, labels, render } = fixture()
-  const sheets = campEconomySheets(art, sides, 'resources', 'Inputs')
-  expect(sheets.map(({ key }) => key)).toEqual(['resources', 'resources-2'])
-  const text = render(sheets[0])
-  const colors = sides.slice(0, 4).map((side) => art.accent[side])
-  expect(paths.map(({ color }) => color)).toEqual([...colors, ...colors])
-  expect(text).toContain('Где не хватало ресурсов')
-  expect(text).toContain('64%')
-  expect(text.filter((s) => s === '—')).toHaveLength(3)
-  for (let n = 1; n <= 4; n++) {
-    const row = labels.find(({ text }) => text === `Country ${n}`)!
-    const sameRow = labels.filter(({ y, x }) => y === row.y && x >= row.x).slice(0, 4)
-    expect(sameRow.map(({ text }) => text)).toEqual([
-      `Country ${n}`,
-      n === 4 ? 'Каучук' : 'Сталь',
-      n === 4 ? '37%' : `8${n}%`,
-      String(n),
-    ])
-  }
-  const first = paths[0].points
-  const next = render(sheets[1])
-  expect(next.filter((s) => s.startsWith('Country'))).toEqual(['Country 5'])
-  expect(paths.map(({ color }) => color)).toEqual([art.accent[sides[4]], art.accent[sides[4]]])
-  const last = paths[0].points
-  expect(first[0] - first[1]).toBeCloseTo((last[0] - last[1]) / 5)
-})
-
-test('shortages in the last camp alone still show all seven ranked countries and their inputs', () => {
-  const { art, labels, render } = fixture()
-  const selected = sides.slice(0, 4)
-  const data = art.stats.economy!
-  for (const side of selected) data.sides[side].leaders.shortages = []
-  const overview = campEconomySheets(art, selected, 'resources', 'Inputs')[0]
-  expect(render(overview)).not.toContain('Где не хватало ресурсов')
-  const last = data.sides[selected[3]]
-  const tags = Array.from({ length: 7 }, (_, i) => `C${i}`)
-  for (const tag of tags) last.countries[tag] = last.countries['Country 4']
-  last.leaders.shortages = tags
-  const text = render(campEconomySheets(art, selected, 'resources', 'Inputs')[0])
-  expect(text.filter((s) => tags.includes(s))).toEqual(tags)
-  expect(text.filter((s) => s === 'Каучук')).toHaveLength(8)
-  const rows = labels.filter(({ text }) => tags.includes(text))
-  expect(new Set(rows.map(({ y }) => y)).size).toBe(tags.length)
-})
-
-test('paired reports keep their original film duration, layout and two additional resource sheets', () => {
+test('paired reports keep fuel and export only domestic output for resources', () => {
   const { art, render } = fixture()
   const fuel = economySection(art, 'fuel')
   expect(fuel.seconds).toBe(13)
@@ -204,17 +158,17 @@ test('paired reports keep their original film duration, layout and two additiona
   expect(sheet).toMatchObject({ key: 'fuel', width: W, height: H })
   expect(render(sheet).filter((s) => s.startsWith('Country'))).toEqual(['Country 6', 'Country 7'])
   const resources = economySection(art, 'resources').sheets!('Inputs')
-  expect(resources.map((s) => s.key)).toEqual(['resources', 'resource-deficits', 'resource-amounts'])
-  expect(resources[0].height).toBe(2 * H)
-  expect(render(resources[0])).toContain('Где не хватало ресурсов')
+  expect(resources.map((s) => s.key)).toEqual(['resource-amounts'])
+  expect(render(resources[0])).toContain('Сталь')
+  expect(render(resources[0])).not.toContain('Где не хватало ресурсов')
 })
 
-test('three alliances share the film frame for construction, fuel, coverage, shortages and resources', () => {
+test('three alliances share the film frame for construction, fuel and resource production', () => {
   const { art, labels } = fixture()
   const selected = sides.slice(0, 3)
   for (const key of ['construction', 'fuel', 'resources'] as const) {
     const film = economySection(art, key, selected)
-    expect(film.seconds).toBe(key === 'resources' ? 40 : 13)
+    expect(film.seconds).toBe(key === 'resources' ? 10 : 13)
     for (let time = 9; time < film.seconds; time += 9) {
       labels.length = 0
       film.draw(time)

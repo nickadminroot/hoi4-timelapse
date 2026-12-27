@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 
 from .camps import camp_codes, side_at
 from .clashes import _branches
+from .movie_fleet import Fleet
 from .movie_ship_units import Deliveries, count_units
 from .movie_stats import YEAR, split_years
 from .naval_cost import Navy
@@ -41,7 +42,7 @@ def _add(metric, tag, kind, amount, qty=None, year=None):
         metric["byCountry"][tag][kind] += amount
 
 
-def prepare(db, data, first, last, root, plan):
+def prepare(db, data, first, last, root, plan, *, include_fleet=True):
     """Value the final inventory and flows over (first,last] on one branch."""
     for frames, hours in _branches(db):
         if first in frames and last in frames and first < last:
@@ -91,13 +92,17 @@ def prepare(db, data, first, last, root, plan):
 
     # Earlier snapshots still establish quotes and the journal baseline.
     deliveries = Deliveries(navy, first)
+    fleet = (
+        Fleet(navy, plan, first, last) if sources["owned"] and include_fleet else None
+    )
     previous_rates = {}
     rows = navy.branch(frames, hours, final_only=True)
     for i, (frame, rates, assets, lost) in enumerate(rows):
         if frame < first:
             continue
+        issued = {}
         if frame > first:
-            deliveries.record(
+            issued = deliveries.record(
                 result,
                 plan,
                 frames[i - 1],
@@ -105,6 +110,10 @@ def prepare(db, data, first, last, root, plan):
                 hours[i - 1],
                 hours[i],
                 previous_rates,
+            )
+        if fleet:
+            fleet.observe(
+                frame, issued, lost, same_hour=i > 0 and hours[i - 1] == hours[i]
             )
         previous_rates = rates
         if frame < last:
@@ -139,5 +148,7 @@ def prepare(db, data, first, last, root, plan):
                     count_units(result[side]["convoyOwned"], tag, "convoy", None)
         for side in set(camp_codes(plan)) - covered:
             result[side]["convoyOwned"].pop("units", None)
+    if fleet:
+        fleet.finish(result)
     data["naval"] = result
     return result

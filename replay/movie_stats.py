@@ -342,10 +342,12 @@ def report(db, path, plan, first, last, root, film, *, images=False, quick=False
             designs["series"] = [s for s in designs["series"] if s["id"] in selected]
         if "designs" in compare and not images:
             annotate(db, data["designs"], root, film, first, last)
-        if camps_shown or compare & {None, "navalProduction", "navalLoss", "naval"}:
+        if compare & {None, "navalProduction", "navalLoss", "naval"}:
             from . import movie_naval
 
-            movie_naval.prepare(db, data, first, last, root, plan)
+            movie_naval.prepare(
+                db, data, first, last, root, plan, include_fleet="naval" in compare
+            )
     if history:
         from .front_counts import front_counts
         from .movie_stock import front_stock

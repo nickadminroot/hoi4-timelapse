@@ -17,7 +17,7 @@ import {
 import { barLabel } from './barNumber'
 import { contributions, type ContributionItem as Item, type Spread, type Trends } from './contributions'
 import { drawContribution, yearTick } from './contributionPage'
-import { countryCount, quantityText, rowQuantities, subtypeQuantities } from './quantities'
+import { quantityText, rowQuantities } from './quantities'
 import { contrast } from './sectorLabel'
 import { annualBalance, annualGeometry, balanceText, reading, signed, type Annual } from './annualBalance'
 import { annualGuide, bandHeight, bandLabel, callout, type Component, type LabelBox } from './bandLabels'
@@ -28,7 +28,7 @@ import { campYearSheets } from './campYears'
 import { campIndustrySheets } from './industryPage'
 import { campResourceSheets } from './resourcePage'
 import { campEconomySheets, economySection } from './economyPage'
-import { campNavalSheets, navalSection, shipyards } from './navalPage'
+import { navalSection } from './navalPage'
 import { camps } from '../src/camps'
 import { fmt, type Dict, type Replay } from '../src/data'
 import { msg } from '../src/i18n'
@@ -49,8 +49,6 @@ import {
   outputYears,
   rank,
   register,
-  subtypes,
-  subtypeName,
   type Pair,
   type Side,
   type Slice,
@@ -80,8 +78,7 @@ const pigments = [
   '#65754e',
   '#b69876',
 ]
-const subtypeColor = (base: string, i: number) =>
-  i ? pigments[(i - 1 + (base === '#327e80' ? 1 : 0)) % pigments.length] : base
+const productionSeconds = 16
 type Page = { time: number; spread: Spread; trend?: Trends }
 const titles = {
   production: msg.movieProduction,
@@ -176,18 +173,14 @@ export class Finale extends PageArt {
   private readonly multiSides?: Side[]
   private readonly paper?: HTMLCanvasElement
   private pages: Page[] = []
-  private members: ReturnType<typeof register> = []
   private histories: History[] = []
   private honours: HonourPage[] = []
   private get duration() {
     if (this.section) return this.section.seconds
     if (this.honours.length) return this.honours.length * 10
     if (this.histories.length) return secondsPerFront * this.histories.length
-    return this.focus
-      ? 56 + (this.stats.naval ? 10 : 0) + Math.ceil(this.members.length / 22) * 7
-      : this.annualCharts.length * 14 + (this.frontRows.length ? 9 : 0)
+    return this.focus ? productionSeconds : this.annualCharts.length * 14 + (this.frontRows.length ? 9 : 0)
   }
-  private readonly countries = new Map<string, string>()
   private index = 0
   private focus?: Side
   private readonly ticks: string[]
@@ -235,12 +228,10 @@ export class Finale extends PageArt {
           title = part.title
         if (metric === 'camps') this.campPages = campSheets(this, sides, title, this.plan.scene)
         else if (!metric) this.campPages = campYearSheets(this, sides, title, this.plan.scene)
-        else if (metric === 'naval') this.campPages = campNavalSheets(this, sides, title)
         else if (metric === 'industry') this.campPages = campIndustrySheets(this, sides, title)
-        else if (metric === 'construction' || metric === 'resources' || metric === 'fuel') {
+        else if (metric === 'resources') this.campPages = campResourceSheets(this, sides)
+        else if (metric === 'construction' || metric === 'fuel')
           this.campPages = campEconomySheets(this, sides, metric, title)
-          if (metric === 'resources') this.campPages.push(...campResourceSheets(this, sides))
-        }
         if (this.campPages) return
       }
       if (metric === 'camps') {
@@ -270,7 +261,7 @@ export class Finale extends PageArt {
         return
       }
       if (metric === 'naval') {
-        this.section = navalSection(this, this.annualSides)
+        this.section = navalSection(this, this.annualSides, part.navalSides)
         return
       }
       if (metric === 'honours') {
@@ -334,11 +325,12 @@ export class Finale extends PageArt {
     }
     const data = this.stats.sides[side],
       colors = new Map<string, string>()
-    this.members = register(data)
-    const labels = this.members.map(({ id }) => repoName(this.repo, id, data.flags[id]?.[1]))
-    this.members.forEach(({ id }, i) => {
+    const members = register(data),
+      countries = new Map<string, string>()
+    const labels = members.map(({ id }) => repoName(this.repo, id, data.flags[id]?.[1]))
+    members.forEach(({ id }, i) => {
       const name = labels[i]
-      this.countries.set(id, labels.indexOf(name) === labels.lastIndexOf(name) ? name : `${name} · ${id}`)
+      countries.set(id, labels.indexOf(name) === labels.lastIndexOf(name) ? name : `${name} · ${id}`)
     })
     const country = (row: Slice): Item => {
       const k = row.key
@@ -347,20 +339,14 @@ export class Finale extends PageArt {
         colors.set(k, colors.size === 0 ? this.accent[side] : pigments[(colors.size - 1) % pigments.length])
       return {
         ...row,
-        name: this.countries.get(k)!,
+        name: countries.get(k)!,
         color: colors.get(k)!,
         image: this.flag(k, side),
       }
     }
     const add = (time: number, spread: Spread) => this.pages.push({ time, spread })
     const output = rank(grouped(data.output, data.visible), 14).map(country)
-    add(0, {
-      rows: output,
-      unit: 'IC',
-      kind: 'countries',
-      title: text.byCountry,
-    })
-    add(7.6, { rows: output, unit: 'IC', kind: 'years', title: text.byYear })
+    add(0, { rows: output, unit: 'IC', kind: 'years', title: text.byYear })
     const groupColor: Dict<string> = {
       general: this.accent[side],
       air: '#327e80',
@@ -376,34 +362,7 @@ export class Finale extends PageArt {
         name: groups[row.key],
         color: groupColor[row.key],
       }))
-    add(15, { rows: equipment, unit, kind: 'groups', title: text.byType })
-    let at = 20
-    const weight = (item: Item) => 3.25 + 0.42 * subtypes(item).length
-    const duration = equipment.reduce((s, item) => s + weight(item), 0)
-    for (const group of equipment) {
-      const split = subtypes(group, data.producers[group.key]),
-        counts = subtypeQuantities(split, group, units, subtypeName),
-        rows = split.map((row, i) => ({
-          ...row,
-          units: counts[i],
-          color: subtypeColor(group.color, i),
-          name: equipmentName[row.key] ?? msg.other,
-        }))
-      add(at, { group, rows, unit, kind: 'detail', title: group.name })
-      at += (17 * weight(group)) / duration
-    }
-    add(37, {
-      rows: rank(grouped(data.inflicted, data.visible), 14).map(country),
-      unit: msg.metricsTroops,
-      kind: 'inflicted',
-      title: text.inflicted,
-    })
-    add(46.5, {
-      rows: rank(grouped(data.lost, data.visible), 14).map(country),
-      unit: msg.metricsTroops,
-      kind: 'lost',
-      title: text.lost,
-    })
+    add(8, { rows: equipment, unit, kind: 'groups', title: text.byType })
   }
   private page(time: number, tone: string) {
     const c = this.c
@@ -483,16 +442,8 @@ export class Finale extends PageArt {
     drawContribution(this, side, page.spread, page.trend, progress, this.ticks)
   }
   private report(t: number) {
-    if (t >= 56) {
-      const elapsed = t - 56
-      if (this.stats.naval && elapsed < 10) {
-        const q = enter(elapsed, 0, 0.6) * enter(10 - elapsed, 0, 0.55)
-        this.layer(q, 0, 14 * (1 - q), () => shipyards(this, this.focus!, elapsed))
-      } else this.roll(elapsed - (this.stats.naval ? 10 : 0))
-      return
-    }
     for (const [i, page] of this.pages.entries()) {
-      const end = this.pages[i + 1]?.time ?? 56,
+      const end = this.pages[i + 1]?.time ?? productionSeconds,
         elapsed = t - page.time
       if (elapsed < 0 || t >= end) continue
       const show = enter(elapsed, 0, 0.35) * enter(end - t, 0, 0.38)
@@ -502,61 +453,6 @@ export class Finale extends PageArt {
       this.title(page.spread.title, show)
       this.layer(show, 0, 0, () => this.contribution(page, progress))
     }
-  }
-  // All players have a row, even when the chart has no room for a flag.
-  // Split at a fixed row count so small nations are as legible as large ones.
-  private roll(t: number) {
-    const from = Math.floor(t / 7) * 22,
-      elapsed = t % 7,
-      last = from + 22 >= this.members.length,
-      alpha = enter(elapsed, 0, 0.53) * (last ? 1 : enter(7 - elapsed, 0, 0.46)),
-      rows = this.members.slice(from, from + 22),
-      height = 59,
-      color = this.accent[this.focus!]
-    this.title(text.allCountries, alpha)
-    this.layer(alpha, 0, 0, () => {
-      const split = rows.length > 1 ? Math.ceil(rows.length / 2) : 1
-      if (rows.length > 1) this.line(W / 2, 255, W / 2, 962)
-      for (let j = 0; j < Math.min(rows.length, 2); j++) {
-        const x = margin + j * 886
-        this.small(tr('Выпуск, шт.', 'Units built'), x + 466, 269, 'right', muted, 148)
-        this.small(text.columns, x + 649, 269, 'right', muted, 155)
-        this.small(text.own, x + 818, 269, 'right', muted, 146)
-        this.line(x, 302, x + 818, 302)
-      }
-      for (const [i, row] of rows.entries()) {
-        const x = margin + (i < split ? 0 : 886),
-          y = 348 + (i % split) * height,
-          show = enter(elapsed, 0.057 * (i % split) + (i < split ? 0 : 0.23), 0.52)
-        this.layer(show, 0, 12 * (1 - show), () => {
-          const image = this.flag(row.id, this.focus!)
-          if (image) this.flagMark(image, x, y, 44)
-          this.label(this.countries.get(row.id)!, x + 61, y, 28, 640, 'left', ink, 181)
-          const max = Math.max(...Object.values(row.years), 1),
-            w = 68 / this.stats.years.length
-          for (const [h, year] of this.stats.years.entries()) {
-            const v = (row.years[year] ?? 0) / max
-            this.bar(x + 256 + h * w, y + 15, w * 0.76, -32 * v * show, color)
-          }
-          const units = this.stats.sides[this.focus!].units,
-            output = countryCount(row.years, units, row.id)
-          for (const [j, value] of [
-            quantityText(output),
-            ...[row.inflicted, row.lost].map((n) => (n ? fmt(n) : '—')),
-          ].entries())
-            this.label(
-              value,
-              x + [466, 649, 818][j],
-              y,
-              29,
-              j === 0 ? 720 : 550,
-              'right',
-              j === 0 ? ink : muted,
-              j === 0 ? 132 : 153,
-            )
-        })
-      }
-    })
   }
   private shade(side: Side, amount: number) {
     return mix(this.accent[side], '#f3f5ef', amount)
@@ -1009,19 +905,11 @@ export class Finale extends PageArt {
       { title } = part
     if (part.side) {
       const side = part.side
-      const full = (draw: () => void) => () => {
+      const cells = this.pages.map((page) => () => {
         this.heading(Infinity, side)
-        draw()
-      }
-      const cells = this.pages.map((page) =>
-        full(() => {
-          this.title(page.spread.title, 1)
-          this.contribution(page, 1)
-        }),
-      )
-      if (this.stats.naval) cells.push(full(() => shipyards(this, side, Infinity)))
-      for (let page = 0; page * 22 < this.members.length; page++)
-        cells.push(full(() => this.roll(page * 7 + 5)))
+        this.title(page.spread.title, 1)
+        this.contribution(page, 1)
+      })
       return [panels(this, 'camp-' + side.slice(2).toLowerCase(), this.names[side] || title, cells, 2)]
     }
     const { compare } = part

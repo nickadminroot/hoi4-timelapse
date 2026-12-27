@@ -82,37 +82,70 @@ class Deliveries:
             if present is None or tag in present
         }
 
-    def changes(self, frame):
-        """Use the same first-seen hulls as design_observations, never refits."""
-        new = defaultdict(Counter)
+    def changes(self, previous, frame, reports):
+        """Credit a hull once. The recipient of a new ship may differ from its builder."""
+        new = defaultdict(list)
         refits = Counter()
-        if self.hulls:
-            ships = (
-                "ships"
-                if "ships" in self.navy.tables
-                else "(SELECT NULL frame,NULL ship,NULL definition)"
-            )
-            for tag, ship, old, rev, definition in self.navy.db.execute(
-                f"""SELECT c.tag,c.ship,c.old_model,m.revision,s.definition
-                    FROM ship_changes c LEFT JOIN {self.navy.models} m USING(frame,model)
-                    LEFT JOIN {ships} s USING(frame,ship) WHERE c.frame=?""",
-                (frame,),
-            ):
-                if old is not None:
-                    refits[tag] += 1
-                elif ship not in self.seen:
-                    kind = (
-                        definition
-                        if definition in SHIPS
-                        else self.navy.classes.get(rev, "other")
-                    )
-                    new[tag][kind] += 1
-                self.seen.add(ship)
+        if not self.hulls:
+            return new, refits
+        ships = (
+            "ships"
+            if "ships" in self.navy.tables
+            else "(SELECT NULL frame,NULL ship,NULL tag,NULL definition)"
+        )
+        for tag, ship, old, rev, definition, owner in self.navy.db.execute(
+            f"""SELECT c.tag,c.ship,c.old_model,m.revision,s.definition,p.tag
+                FROM ship_changes c LEFT JOIN {self.navy.models} m USING(frame,model)
+                LEFT JOIN {ships} s USING(frame,ship)
+                LEFT JOIN {ships} p ON p.frame=? AND p.ship=c.ship WHERE c.frame=?""",
+            (previous, frame),
+        ):
+            if old is not None:
+                # A refit and transfer can land on the same tick. The old
+                # owner's counter then records the work, not the recipient's.
+                refits[owner or tag] += 1
+            elif ship not in self.seen:
+                kind = (
+                    definition
+                    if definition in SHIPS
+                    else self.navy.classes.get(rev, "other")
+                )
+                new[tag].append((ship, kind, rev))
+            self.seen.add(ship)
+
+        def reported(tag):
+            before = self.previous.get(tag, (None,))[0]
+            after = reports.get(tag, (None,))[0]
+            return _delta(before, after)
+
+        # A scripted grant does not increase a dockyard counter. Only move
+        # a delivery if one active yard had this exact design in its queue
+        # and its report confirms the otherwise unmatched completion.
+        if "production" in self.navy.tables:
+            for tag, hulls in list(new.items()):
+                if reported(tag) != refits[tag]:
+                    continue
+                for hull in hulls.copy():
+                    yards = self.navy.db.execute(
+                        f"""SELECT DISTINCT tag FROM production JOIN {self.navy.models} USING(frame,model)
+                            WHERE frame=? AND revision=? AND kind='N' AND speed>0
+                            AND NOT coalesce(repair,0) AND NOT coalesce(conversion,0)""",
+                        (previous, hull[2]),
+                    ).fetchall()
+                    if len(yards) == 1:
+                        builder = yards[0][0]
+                        if (
+                            reported(builder)
+                            == refits[builder] + len(new.get(builder, ())) + 1
+                        ):
+                            hulls.remove(hull)
+                            new[builder].append(hull)
         return new, refits
 
     def record(self, result, plan, previous, frame, start, end, rates):
         reports = self.reports(frame)
-        new, refits = self.changes(frame)
+        new, refits = self.changes(previous, frame, reports)
+        issued = {}
         work = defaultdict(set)
         for tag, task, kind in rates:
             if task == "output":
@@ -140,9 +173,12 @@ class Deliveries:
             # corroborate new IDs. Scripted grants can spawn new IDs without
             # a local construction line or any increase in the report.
             ships = _delta(before[0], after[0])
-            observed = new[tag]
-            seen = sum(observed.values()) + refits[tag]
+            observed = Counter(kind for _, kind, _ in new[tag])
+            seen = len(new[tag]) + refits[tag]
             reported = ships == seen
+            for ship, kind, _ in new[tag]:
+                if reported or kind in kinds:
+                    issued[ship] = side
             for kind in sorted((kinds | observed.keys()) - {"convoy"}):
                 if kind not in kinds and not reported:
                     continue
@@ -155,6 +191,7 @@ class Deliveries:
                     metric, years, tag, kind, qty, estimated=bool(qty) and not reported
                 )
         self.previous = reports
+        return issued
 
     @staticmethod
     def add(metric, years, tag, kind, qty, *, estimated=False):

@@ -108,6 +108,65 @@ class MovieShipUnits(unittest.TestCase):
         self.assertNotIn("units", built)
         self.assertNotIn("units", built["annual"][1939])
 
+    def test_start_built_and_grants_are_separate_even_when_the_same_class_sinks(self):
+        self.db.executescript("""
+            DELETE FROM ships;
+            DELETE FROM ship_changes;
+            DELETE FROM production;
+            DELETE FROM sunk_ships;
+            UPDATE metrics SET convoys_built=0,ships_built=CASE WHEN frame<2 THEN 0 ELSE 1 END;
+            INSERT INTO ships(frame,tag,ship,model,definition) SELECT frame,'T',11,11,'destroyer' FROM frames WHERE frame<=3;
+            INSERT INTO ships(frame,tag,ship,model,definition) SELECT frame,'T',12,11,'destroyer' FROM frames WHERE frame>=2;
+            INSERT INTO ships(frame,tag,ship,model,definition) VALUES(3,'T',13,11,'destroyer');
+            INSERT INTO ships(frame,tag,ship,model,definition) SELECT frame,'U',14,11,'destroyer' FROM frames;
+            INSERT INTO ship_changes VALUES(2,'T',12,NULL,11),(3,'T',13,NULL,11);
+            INSERT INTO sunk_ships(frame,tag,model,definition,hours,name,province,battle) SELECT frame,'T',11,'destroyer',hours,'Start',0,7 FROM frames WHERE frame=3;
+            INSERT INTO sunk_ships(frame,tag,model,definition,hours,name,province,battle) SELECT frame,'T',11,'destroyer',hours,'Gift',0,8 FROM frames WHERE frame=4;
+        """)
+        self.plan["spans"]["T"] = [(1, 5, A)]
+        self.plan["spans"]["U"] = [(3, 5, A)]
+        data = self.movie()[A]
+        self.assertEqual(data["output"]["classUnits"]["destroyer"], {"units": 1})
+        self.assertEqual(data["owned"]["units"], 2)
+        self.assertEqual(data["lost"]["units"], 2)
+        fleet = data["fleet"]
+        self.assertTrue(fleet["matched"])
+        self.assertEqual(fleet["arrivals"], {"T": 1, "U": 1})
+        self.assertEqual(
+            fleet["classes"]["destroyer"],
+            {"start": 1, "extra": 2, "sunk": 1, "liveIC": None, "lostIC": None},
+        )
+        self.db.execute("DELETE FROM sunk_ships WHERE name='Gift'")
+        gap = self.movie()[A]["fleet"]
+        self.assertFalse(gap["matched"])
+        self.assertNotIn("sunk", gap["classes"]["destroyer"])
+        self.assertEqual(gap["classes"]["destroyer"]["start"], 1)
+
+    def test_refit_transfer_and_ship_delivered_to_an_ally_count_once_at_the_yard(self):
+        self.db.executescript("""
+            DELETE FROM ships;
+            DELETE FROM ship_changes;
+            DELETE FROM production;
+            DELETE FROM sunk_ships;
+            UPDATE metrics SET convoys_built=0,ships_built=CASE WHEN frame<2 THEN 0 ELSE 2 END;
+            INSERT INTO metrics(frame,scope,code,ships_built,convoys_built,convoys) SELECT frame,'country','U',0,0,0 FROM frames;
+            INSERT INTO production(frame,tag,kind,model,cost,line,repair,conversion,speed) VALUES(1,'T','N',11,100,2,0,0,10);
+            INSERT INTO ships(frame,tag,ship,model,definition) VALUES(1,'T',1,11,'destroyer');
+            INSERT INTO ships(frame,tag,ship,model,definition) SELECT frame,'U',1,11,'destroyer' FROM frames WHERE frame>=2;
+            INSERT INTO ships(frame,tag,ship,model,definition) SELECT frame,'U',2,11,'destroyer' FROM frames WHERE frame>=2;
+            INSERT INTO ship_changes VALUES(2,'U',1,13,11),(2,'U',2,NULL,11);
+        """)
+        self.plan["spans"]["T"] = self.plan["spans"]["U"] = [(1, 5, A)]
+        data = self.movie()[A]
+        self.assertEqual(data["output"]["countryUnits"]["T"], {"units": 1})
+        self.assertTrue(data["fleet"]["matched"])
+        self.assertEqual(data["fleet"]["arrivals"], {})
+        self.assertEqual(data["fleet"]["classes"]["destroyer"]["start"], 1)
+        self.assertEqual(data["fleet"]["classes"]["destroyer"]["liveIC"], 200)
+        self.assertEqual(
+            self.movie(first=3)[A]["fleet"]["classes"]["destroyer"]["start"], 2
+        )
+
     def test_observation_without_report_is_estimated_and_unrelated_grant_excluded(self):
         self.db.executescript("""
            UPDATE metrics SET ships_built=NULL;
