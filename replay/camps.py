@@ -1,10 +1,12 @@
 """Infer camps from the diplomatic history of an immutable recording."""
 
+import json
 from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import groupby
+from pathlib import Path
 
 from .core import snapshot
 from .multiple_camps import multiple_camps
@@ -249,7 +251,7 @@ def _solve(history, anchor, result):
             result["conflicts"].append([max(p.start, q.start), p.tag, q.tag])
 
 
-def solve(histories, anchor=None, *, db=None):
+def solve(histories, anchor=None, *, db=None, entries=()):
     histories = tuple(histories)  # Both the actor list and the solver need each run.
     opponents = defaultdict(set)
     for periods, _, wars, _ in histories:
@@ -268,7 +270,9 @@ def solve(histories, anchor=None, *, db=None):
         "conflicts": [],
     }
     if anchor == "multi":
-        result["groups"], intervals = multiple_camps(histories, actors, db)
+        result["groups"], intervals = multiple_camps(histories, actors, db, entries)
+        if entries:
+            result["entries"] = {tag: start for tag, start, _ in entries}
         for tag, rows in intervals.items():
             previous = None
             for start, end, side, original in rows:
@@ -292,17 +296,48 @@ def _read(database):
         ]
 
 
-@lru_cache(maxsize=24)
+def camp_entries(database, anchor):
+    if anchor != "multi":
+        return ()
+    path = Path(database).with_name("camp-entries.json")
+    if not path.is_file():
+        return ()
+    settings = json.loads(path.read_bytes())
+    if not isinstance(settings, dict) or any(
+        not isinstance(rule, dict)
+        or type(rule.get("from")) is not int
+        or not isinstance(rule.get("with"), str)
+        for rule in settings.values()
+    ):
+        raise ValueError("Неверный формат camp-entries.json")
+    return tuple((tag, rule["from"], rule["with"]) for tag, rule in settings.items())
+
+
 def camps(database, anchor=None):
+    return _cached(database, anchor, camp_entries(database, anchor))
+
+
+@lru_cache(maxsize=24)
+def _cached(database, anchor, entries):
     histories = _read(database)
     with snapshot(database) as db:
-        plan = solve(histories, anchor, db=db)
+        plan = solve(histories, anchor, db=db, entries=entries)
+        for tag, start, _ in entries:
+            for frame, a, b in db.execute(
+                "SELECT frame,a,b FROM wars WHERE frame>=? AND (a=? OR b=?)",
+                (start, tag, tag),
+            ):
+                side = side_at(plan, a, frame)
+                if side and side == side_at(plan, b, frame):
+                    raise ValueError(f"{a} и {b} воюют друг с другом на сейве {frame}")
         plan["navy"] = _naval_history(db, plan)
         # Avoid loading historical frames in the UI just to show a flag.
         plan["identity"] = {}
         if db.execute("PRAGMA user_version").fetchone()[0] >= 3:
             for tag in plan["actors"]:
-                for start, _, _ in plan["spans"].get(tag, ())[1:]:
+                for i, (start, _, _) in enumerate(plan["spans"].get(tag, ())):
+                    if not i and plan.get("entries", {}).get(tag) != start:
+                        continue
                     row = db.execute(
                         """SELECT cosmetic,original,ruling_party FROM countries
                         LEFT JOIN nations USING(frame,tag) WHERE frame=? AND tag=?""",
@@ -323,8 +358,6 @@ def at(plan, frame):
 
 
 if __name__ == "__main__":
-    import json
     import sys
-    from pathlib import Path
 
     print(json.dumps(camps(Path(sys.argv[1]), sys.argv[2])))

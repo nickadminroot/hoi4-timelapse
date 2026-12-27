@@ -1,6 +1,7 @@
 """Infer coalitions per replay branch without assuming a binary conflict."""
 
 from collections import Counter, defaultdict
+from dataclasses import replace
 from itertools import combinations, pairwise
 
 
@@ -145,8 +146,55 @@ def _aliases(rows):
             yield start, stop - 1, next(iter(active)), None
 
 
-def multiple_camps(histories, actors, db):
-    groups = [group for history in histories for group in _partition(history)]
+def _join(groups, tag, frame, ally):
+    """Delay one country's first affiliation, leaving subsequent switches intact."""
+
+    def active(member):
+        for group in groups:
+            for p in group:
+                if p.tag == member and p.start <= frame <= p.end:
+                    return group, p
+        raise ValueError(f"У {member} нет лагеря на сейве {frame}")
+
+    source, entry = active(tag)
+    target, _ = active(ally)
+    # Only touch the same continuous identity in this branch. Another country
+    # may reuse its tag, and the historical periods are shared with pair mode.
+    lifetime = sorted(
+        (p for g in groups for p in g if p.tag == tag and p.original == entry.original),
+        key=lambda p: p.start,
+    )
+    i = lifetime.index(entry)
+    first = i
+    while first and lifetime[first - 1].end + 1 == lifetime[first].start:
+        first -= 1
+    end = i + 1
+    while (
+        end < len(lifetime)
+        and lifetime[end - 1].end + 1 == lifetime[end].start
+        and lifetime[end] in source
+    ):
+        end += 1
+    removed = lifetime[first:end]
+    for group in groups:
+        group[:] = [p for p in group if p not in removed]
+    target.append(replace(entry, start=frame))
+    target.extend(lifetime[i + 1 : end])
+
+
+def multiple_camps(histories, actors, db, entries=()):
+    groups = []
+    remaining = set(entries)
+    for history in histories:
+        branch = list(_partition(history))
+        for rule in entries:
+            tag, frame, ally = rule
+            if any(p.start <= frame <= p.end for p in history[0]):
+                _join(branch, tag, frame, ally)
+                remaining.remove(rule)
+        groups.extend(g for g in branch if g)
+    if remaining:
+        raise ValueError("Сейв вступления в лагерь не найден")
     production = _production(db, groups)
     # Without economic data, prefer the most widely engaged combatant, then
     # its tag. The same ordering makes a deterministic tie-break for equal IC.

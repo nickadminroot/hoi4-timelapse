@@ -382,3 +382,14 @@ test.describe('camp settings', () => {
     await expect(button('Apply')).toBeDisabled()
   })
 })
+
+test('a delayed entry starts at zero production and retains only new casualties', () => {
+  const { plan, meta, series } = recording()
+  plan.entries = { XXX: 2 }
+  plan.spans.XXX = [[2, 3, c]]
+  groupReplay(meta, series, plan, (tag) => names[tag])
+  expect(changes(plan, meta)).toEqual([{ tag: 'XXX', frame: 2, from: '', side: c }])
+  expect(series.values[c][0]).toEqual([30, 50, 60, 0, 0, null, 0])
+  expect(series.values[c][1]).toEqual([60, 100, 60, 0, 4, null, 0])
+  expect(series.values[c][2]).toEqual([50, 100, 50, 12, 7, null, 0])
+})

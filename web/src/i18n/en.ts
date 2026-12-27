@@ -677,6 +677,7 @@ export const en: typeof ru = {
   selectAChangeToOpenThe: 'Select a change to open the corresponding save.',
   onceAppliedSelectADateTo: 'Once applied, select a date to open its save.',
   colour: 'Colour · ',
+  outsideCamp: 'Unaffiliated',
   separateWars: 'Separate wars · ',
   conflictingTies: 'Conflicting ties · ',
   inTheseWarsOpponentsBelongTo:

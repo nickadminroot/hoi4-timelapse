@@ -678,6 +678,7 @@ export const ru = {
   selectAChangeToOpenThe: 'Выберите переход, чтобы открыть соответствующий сейв.',
   onceAppliedSelectADateTo: 'После применения можно перейти к сейву по дате.',
   colour: 'Цвет · ',
+  outsideCamp: 'Вне лагерей',
   separateWars: 'Отдельные войны · ',
   conflictingTies: 'Противоречивые связи · ',
   inTheseWarsOpponentsBelongTo:

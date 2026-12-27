@@ -204,6 +204,40 @@ class CampaignCamps(unittest.TestCase):
                 (frame, tag, total),
             )
 
+    def test_one_delayed_entry_does_not_delay_future_allies_or_move_past_stock(self):
+        for n in range(1, 6):
+            self.add_frame(
+                n,
+                1,
+                n * 24,
+                ["ab", "xb", "yb"] if n > 2 else ["ab"],
+                {"a": n * 12, "b": n, "x": 500 if n >= 4 else n * 120, "y": n * 2},
+                {"a": "F:1", "x": "F:7", "y": "F:1" if n > 2 else "y"},
+            )
+        self.db.commit()
+        old = camps(self.path, "multi")
+        pair = camps(self.path, "a")
+        self.assertEqual(len(old["groups"]), 3)
+        rule = self.path.with_name("camp-entries.json")
+        rule.write_text('{"x":{"from":4,"with":"a"}}')
+        plan = camps(self.path, "multi")
+        self.assertEqual(
+            plan["groups"],
+            [{"leader": "a", "code": "F:M1"}, {"leader": "b", "code": "F:M2"}],
+        )
+        self.assertEqual(plan["spans"]["y"], [[1, 5, "F:M1"]])
+        self.assertEqual(plan["entries"], {"x": 4})
+        self.assertEqual(plan["spans"]["x"], [[4, 5, "F:M1"]])
+        self.assertEqual(plan["spans"]["F:7"], [[4, 5, "F:M1"]])
+        self.assertNotIn("x", at(plan, 3))
+        self.assertIn("x:4", plan["identity"])
+        self.assertEqual(camps(self.path, "a"), pair)
+        rule.write_text('{"x":{"from":4,"with":"b"}}')
+        with self.assertRaisesRegex(ValueError, "воюют"):
+            camps(self.path, "multi")
+        rule.unlink()
+        self.assertEqual(camps(self.path, "multi"), old)
+
     def test_leaders_order_and_event_dates_use_the_owners_actual_period(self):
         jan = (1936 + 5000) * 365 * 24
         feb = jan + 31 * 24

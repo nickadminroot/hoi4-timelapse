@@ -7,7 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from . import movie_stats
-from .camps import camps
+from .camps import camp_entries, camps
 from .core import packed, snapshot
 from .design_players import cache_dir, save_cache
 from .front_activity import DAMAGE_CACHE
@@ -18,7 +18,7 @@ from .loss_cost import CACHE
 def cache_path(path, root, first, last, film):
     # Only cache facts from the immutable replay. Resolve optional designer
     # graphics and stats separately, including a newly available player cache.
-    key = sha256(packed([first, last, film]))
+    key = sha256(packed([first, last, film, camp_entries(path, film.get("camps"))]))
     for p in sorted(Path(__file__).parent.glob("*.py")):
         key.update(p.read_bytes())
     # The raw ledgers can become available *after* the first export, e.g.

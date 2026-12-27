@@ -167,7 +167,9 @@ function Roster({
     const side = campAt(plan, tag, frame)
     if (side) members.get(side)?.push(tag)
   }
-  const other = plan.actors.filter((tag) => !plan.spans[tag]).sort(byName)
+  const other = plan.actors
+    .filter((tag) => !plan.spans[tag] || frame < (plan.entries?.[tag] ?? 0))
+    .sort(byName)
   const steps = useMemo(() => changes(plan, p.repo.meta), [plan, p.repo])
   function go(frame: number) {
     p.popup('')
@@ -197,14 +199,25 @@ function Roster({
               <span className="muted">{dateLabel(p.repo.meta.frames[day - 1].date, 'short')}</span>
               <HistoricalActor p={p} plan={plan} tag={tag} frame={day} />
               <span className="row camp-transfer">
-                <span className="row" style={{ color: color(p.repo, colorTag(from) ?? from, p.s) }}>
-                  <i
-                    className="camp-swatch"
-                    style={{ color: hex(pigment(p.repo, colorTag(from) ?? from, p.s)) }}
-                    title={factions[from].name}
-                  />
-                  {plan.groups && factions[from].name}
-                </span>
+                {from ? (
+                  <span
+                    className="row"
+                    style={{
+                      color: color(p.repo, colorTag(from) ?? from, p.s),
+                    }}
+                  >
+                    <i
+                      className="camp-swatch"
+                      style={{
+                        color: hex(pigment(p.repo, colorTag(from) ?? from, p.s)),
+                      }}
+                      title={factions[from].name}
+                    />
+                    {plan.groups && factions[from].name}
+                  </span>
+                ) : (
+                  <span className="muted">{msg.outsideCamp}</span>
+                )}
                 <ArrowRight size={14} />
                 <span style={{ color: color(p.repo, colorTag(side) ?? side, p.s) }}>
                   {factions[side].name}

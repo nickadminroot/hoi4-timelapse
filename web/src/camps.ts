@@ -5,6 +5,7 @@ export const camps = ['F:A', 'F:B'] as const
 export type CampPlan = {
   anchor: string
   groups?: { code: string; leader: string }[]
+  entries?: Dict<number>
   identity?: Dict<[cosmetic: string, original: string, party: string]>
   navy?: Dict<Dict<[lost: number, sunk: number, convoys: number]>>
   actors: string[]
@@ -32,6 +33,7 @@ export function changes(plan: CampPlan, meta: Meta) {
     .flatMap((tag) => {
       const spans = plan.spans[tag] || []
       return spans.flatMap(([frame, , side], j) => {
+        if (plan.entries?.[tag] === frame) return [{ tag, frame, from: '', side }]
         const prev = spans[j - 1]
         if (
           !prev ||

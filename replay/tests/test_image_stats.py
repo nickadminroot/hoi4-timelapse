@@ -54,8 +54,7 @@ class ImageStats(unittest.TestCase):
         plan = {
             "actors": ["A", "B", "C"],
             "groups": [
-                {"code": f"F:M{i}", "leader": tag}
-                for i, tag in enumerate("ABC", 1)
+                {"code": f"F:M{i}", "leader": tag} for i, tag in enumerate("ABC", 1)
             ],
             "spans": {tag: [(3, 7, f"F:M{i}")] for i, tag in enumerate("ABC", 1)},
         }
@@ -90,6 +89,11 @@ class ImageStats(unittest.TestCase):
             return image_stats.cache_path(self.path, self.root, 3, last, film)
 
         first = key(self.film)
+        multi = self.film | {"camps": "multi"}
+        unchanged = key(multi)
+        (self.root / "camp-entries.json").write_text('{"Z":{"from":4,"with":"A"}}')
+        self.assertNotEqual(unchanged, key(multi))
+        self.assertEqual(first, key(self.film))
         self.assertNotEqual(first, key(self.film, 6))
         self.assertNotEqual(first, key(self.film | {"language": "en"}))
         self.assertNotEqual(first, key(self.film | {"camps": "B"}))

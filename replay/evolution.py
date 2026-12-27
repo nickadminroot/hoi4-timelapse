@@ -7,6 +7,7 @@ import sys
 from hashlib import sha256
 from pathlib import Path
 
+from .camps import camp_entries
 from .core import packed, snapshot
 from .design_history import _shared, _stage, _title, field_links, history, lineage
 from .design_players import attendance, cache_dir, save_cache
@@ -202,6 +203,8 @@ def _cache(db, root, first, last, options):
     if options["language"] == "en":
         paths.append(root / "labels-en.gz")
     key = sha256(packed([first, last, options]))
+    if entries := camp_entries(database, options.get("camps")):
+        key.update(packed(entries))
     for path in paths:
         if path.is_file():
             st = path.stat()
