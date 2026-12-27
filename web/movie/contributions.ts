@@ -26,7 +26,7 @@ export type ContributionItem = Slice & {
 }
 export type Spread = {
   title: string
-  kind: 'countries' | 'years' | 'groups' | 'detail' | 'inflicted' | 'lost'
+  kind: 'camps' | 'countries' | 'years' | 'groups' | 'detail' | 'inflicted' | 'lost'
   unit: string
   rows: ContributionItem[]
   group?: ContributionItem

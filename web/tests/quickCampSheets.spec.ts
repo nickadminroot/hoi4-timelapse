@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { campSheets, campTotals } from '../movie/campPage'
+import { campSheets } from '../movie/campPage'
 import { Finale } from '../movie/finale'
 import type { Totals, Side } from '../movie/finaleData'
 import type { PageArt } from '../movie/pageArt'
@@ -10,6 +10,7 @@ function report(): Totals['sides'][string] {
   return {
     flags: {},
     output: {},
+    deliveries: [],
     inflicted: {},
     lost: {},
     equipment: {},
@@ -21,60 +22,67 @@ function report(): Totals['sides'][string] {
   }
 }
 
-test('multi summary takes all IC and directed losses, independent of the country shortlist', () => {
-  const row = report()
-  row.visible = ['A']
-  row.equipment = { tanks: { heavy: 13, light: 7 }, air: { fighter: 40 }, general: { other: 140 } }
-  row.lost = { A: { B: 12, C: 4 }, D: { C: 7 } }
-  row.inflicted = { D: { B: 41 }, A: { C: 6 } }
-  expect(campTotals(row)).toEqual({ output: 200, tanks: 20, air: 40, lost: 23, inflicted: 47 })
+test('alliance output follows the game clock and includes every producer and equipment type', async () => {
+  const sides: Side[] = ['F:M1', 'F:M2']
+  const first = report(),
+    second = report()
+  first.visible = ['A']
+  first.deliveries = [
+    [1, 'A', 'tanks', 'heavy', 20, 1, 0],
+    [2, 'B', 'air', 'fighter', 80, 2, 0],
+  ]
+  second.deliveries = [[1, 'C', 'general', 'other', 60, 350, 0]]
+  first.lost = { A: { B: 999 } }
+  const labels: string[] = []
+  const art = chartArt(sides, { 'F:M1': first, 'F:M2': second }, labels)
+  let time = 4.45
+  const [sheet] = campSheets(art, sides, 'Camps', { from: 2, to: 4 }, () => time)
+  await sheet.draw()
+  expect(labels).toEqual(expect.arrayContaining(['20', '60', '80', '25%', '75%']))
+  expect(labels).not.toContain('999')
+  labels.length = 0
+  time = 10
+  await sheet.draw()
+  expect(labels).toEqual(expect.arrayContaining(['100', '60', '160']))
+  expect(labels).not.toContain('999')
 })
 
-test('continued sheets keep the group order, shared scales and whole-report totals', async () => {
-  const sides = Array.from({ length: 25 }, (_, i): Side => `F:M${i + 2}`)
-  const names = Object.fromEntries(sides.map((side) => [side, `Leader ${side}`]))
-  const rows = Object.fromEntries(sides.map((side) => [side, report()]))
-  rows['F:M2'].equipment = { tanks: { light: 100 } }
-  rows['F:M26'].equipment = { air: { cas: 300 } }
-  rows['F:M2'].lost = { A: { B: 10 } }
-  rows['F:M26'].inflicted = { B: { A: 20 } }
-  const labels: string[] = [],
-    flags: string[] = [],
-    widths: number[] = []
-  const art = {
+function chartArt(sides: Side[], rows: Totals['sides'], labels: string[]) {
+  const noop = () => {}
+  return {
+    c: new Proxy({}, { get: () => noop }),
     stats: { sides: rows },
-    names,
+    names: Object.fromEntries(sides.map((side) => [side, `Leader ${side}`])),
     accent: Object.fromEntries(sides.map((side) => [side, '#123456'])),
-    repo: { meta: { factions: Object.fromEntries(sides.map((side) => [side, { leader: side }])) } },
-    flag(tag: string) {
-      flags.push(tag)
+    repo: {
+      meta: { frames: [0, 12, 24, 36].map((hours) => ({ hours: 6936 * 8760 + hours })), factions: {} },
     },
-    headingText() {},
-    glyph() {},
-    small() {},
-    line() {},
+    headingText: noop,
+    small: noop,
+    line: noop,
+    bar: noop,
     label(text: string) {
       labels.push(text)
     },
-    bar(_x: number, _y: number, w: number, h: number, color: string) {
-      expect(Number.isFinite(w)).toBe(true)
-      if (color === '#123456' && h === 6) widths.push(w)
-    },
   } as unknown as PageArt
-  const sheets = campSheets(art, sides, 'Camps')
+}
+
+test('continued sheets retain the full IC total and pool off-page alliances', async () => {
+  const sides = Array.from({ length: 25 }, (_, i): Side => `F:M${i + 2}`)
+  const rows = Object.fromEntries(sides.map((side) => [side, report()]))
+  rows['F:M2'].deliveries = [[1, 'A', 'tanks', 'light', 100, 1, 0]]
+  rows['F:M26'].deliveries = [[1, 'B', 'air', 'cas', 300, 2, 0]]
+  const labels: string[] = []
+  const sheets = campSheets(chartArt(sides, rows, labels), sides, 'Camps', { from: 1, to: 2 })
   expect(sheets.map((s) => s.key)).toEqual(['camps', 'camps-2', 'camps-3'])
-  expect(sheets.flatMap((s) => s.camps)).toEqual(Object.values(names))
-  expect(sheets[2].camps).toEqual(['Leader F:M26'])
-  for (const sheet of sheets) await sheet.draw()
-  expect(labels.filter((s) => s.startsWith('Leader '))).toEqual(Object.values(names))
-  expect(flags).toEqual(sides)
-  expect(labels.filter((s) => s === '400')).toHaveLength(3)
-  expect(labels.filter((s) => s === '25%')).toHaveLength(3)
-  expect(labels.filter((s) => s === '75%')).toHaveLength(3)
-  expect(labels.filter((s) => s === '—')).toHaveLength(46)
-  expect(widths[0]).toBeCloseTo(302 / 3)
-  expect(widths[1]).toBe(102)
-  expect(widths.at(-1)).toBe(204)
+  expect(sheets.flatMap((s) => s.camps)).toEqual(sides.map((side) => `Leader ${side}`))
+  for (const sheet of sheets) {
+    const start = labels.length
+    await sheet.draw()
+    expect(labels.slice(start)).toContain('400')
+  }
+  expect(labels.filter((s) => s === '25%')).toHaveLength(2)
+  expect(labels.filter((s) => s === '75%')).toHaveLength(2)
 })
 
 test('each camp gets its own sheet key including double-digit codes and the existing pair', () => {

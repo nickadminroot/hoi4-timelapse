@@ -232,7 +232,7 @@ export class Finale extends PageArt {
       if (this.multiSides) {
         const sides = this.multiSides,
           title = part.title
-        if (metric === 'camps') this.campPages = campSheets(this, sides, title)
+        if (metric === 'camps') this.campPages = campSheets(this, sides, title, this.plan.scene)
         else if (!metric) this.campPages = campYearSheets(this, sides, title, this.plan.scene)
         else if (metric === 'naval') this.campPages = campNavalSheets(this, sides, title)
         else if (metric === 'industry') this.campPages = campIndustrySheets(this, sides, title)
@@ -244,7 +244,7 @@ export class Finale extends PageArt {
       }
       if (metric === 'camps') {
         let time = 0
-        const sheets = campSheets(this, [...this.annualSides], part.title, () => time)
+        const sheets = campSheets(this, [...this.annualSides], part.title, this.plan.scene, () => time)
         this.section = {
           seconds: 11 * sheets.length,
           draw: (t) => {

@@ -21,15 +21,17 @@ const icTitle = tr('Выработка, IC', 'Output, IC')
 const yearColor = (i: number, count: number) => mix('#c4d2ce', '#203a4b', (i + 0.12) / count)
 const family = (p: Spread) => p.kind === 'groups' || p.kind === 'detail'
 
-function wheel(a: PageArt, side: Side, page: Spread, now: Current) {
+function wheel(a: PageArt, side: Side | undefined, page: Spread, now: Current) {
   const yearly = page.kind === 'years',
     cx = yearly ? 467 : 383,
     cy = yearly ? 603 : centerY
   if (!yearly)
     a.small(
-      page.unit === msg.metricsTroops
-        ? tr('Доля потерь', 'Share of losses')
-        : tr('Доля стоимости', 'Share by cost'),
+      page.kind === 'camps'
+        ? tr('Доля общего выпуска', 'Share of total output')
+        : page.unit === msg.metricsTroops
+          ? tr('Доля потерь', 'Share of losses')
+          : tr('Доля стоимости', 'Share by cost'),
       cx,
       top,
       'center',
@@ -66,7 +68,7 @@ function wheel(a: PageArt, side: Side, page: Spread, now: Current) {
       }
     }
     // Producer arcs follow the very same deliveries as the subtype rows.
-    if (detail) {
+    if (detail && side) {
       let at = start
       const bands = producerBands(row.parts, now.value, a.stats.sides[side].visible)
       for (const [i, b] of bands.entries()) {
@@ -118,12 +120,19 @@ function wheel(a: PageArt, side: Side, page: Spread, now: Current) {
   a.label(page.unit, cx, cy + 36, 26, 670, 'center', muted, 267, face, 1)
 }
 
-function ranking(a: PageArt, side: Side, page: Spread, now: Current, combat: boolean) {
+function ranking(a: PageArt, side: Side | undefined, page: Spread, now: Current, combat: boolean) {
   const amount = edge - 112,
     typed = family(page),
     h = Math.min(94, 624 / Math.max(1, now.rows.length))
   const size = now.rows.length > 10 ? 25 : 28
-  a.small(typed ? tr('Тип', 'Type') : tr('Страна', 'Country'), table + 15, top, 'left', muted, 155)
+  a.small(
+    page.kind === 'camps' ? tr('Альянс', 'Alliance') : typed ? tr('Тип', 'Type') : tr('Страна', 'Country'),
+    table + 15,
+    top,
+    'left',
+    muted,
+    155,
+  )
   a.small(combat ? msg.metricsTroops : typed ? unitTitle : icTitle, amount, top, 'right', muted, 140)
   a.small(tr('Доля', 'Share'), edge, top, 'right')
   const values = now.rows.map((r) => r.value),
@@ -142,7 +151,7 @@ function ranking(a: PageArt, side: Side, page: Spread, now: Current, combat: boo
       combat && row.key !== 'rest'
         ? Object.keys(row.parts).sort((a, b) => row.parts[b] - row.parts[a])[0]
         : undefined
-    const flag = opponent ? a.flag(opponent, side) : undefined
+    const flag = opponent && side ? a.flag(opponent, side) : undefined
     a.label(row.name, x, y, size, 650, 'left', ink, amount - x - (flag ? 187 : 153))
     if (flag) a.flagMark(flag, amount - 171, y, 31)
     a.label(typed ? quantityText(row.units) : fmt(row.value), amount, y, size, 680, 'right', ink, 133)
@@ -214,13 +223,15 @@ function annual(a: PageArt, page: Spread, now: Current, ticks: string[]) {
 function graph(a: PageArt, page: Spread, trend: Trends, now: Current) {
   const { lines, combat, plots } = trend
   a.small(
-    family(page)
-      ? tr('Выработка по типам, IC', 'Output by type, IC')
-      : combat
-        ? page.kind === 'inflicted'
-          ? tr('Нанесённые потери, чел.', 'Casualties inflicted')
-          : tr('Свои потери, чел.', 'Own casualties')
-        : tr('Выработка по странам, IC', 'Output by country, IC'),
+    page.kind === 'camps'
+      ? tr('Накопленный выпуск, IC', 'Cumulative output, IC')
+      : family(page)
+        ? tr('Выработка по типам, IC', 'Output by type, IC')
+        : combat
+          ? page.kind === 'inflicted'
+            ? tr('Нанесённые потери, чел.', 'Casualties inflicted')
+            : tr('Свои потери, чел.', 'Own casualties')
+          : tr('Выработка по странам, IC', 'Output by country, IC'),
     1530,
     top,
     'center',
@@ -306,7 +317,7 @@ function plot(
 
 export function drawContribution(
   a: PageArt,
-  side: Side,
+  side: Side | undefined,
   page: Spread,
   trend: Trends,
   progress: number,
@@ -317,9 +328,9 @@ export function drawContribution(
     addHours(`${Math.floor(now.hour / yearHours) - 5000}-01-01 00:00`, now.hour % yearHours),
     'numbers',
   )
-  a.label(day, right, 171, 35, 670, 'right', a.accent[side], 325, face, -0.35)
+  a.label(day, right, 171, 35, 670, 'right', side ? a.accent[side] : ink, 325, face, -0.35)
   a.line(left, 215, right, 215, hair, 1.6)
-  a.bar(left, 213, (right - left) * progress, 4, a.accent[side])
+  a.bar(left, 213, (right - left) * progress, 4, side ? a.accent[side] : ink)
   if (!page.rows.length) {
     a.label(msg.finale.noData, 960, centerY, 40, 650, 'center')
     return
