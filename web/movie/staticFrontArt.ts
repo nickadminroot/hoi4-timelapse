@@ -38,6 +38,57 @@ export function badge(c: CanvasRenderingContext2D, event: Incident, index: numbe
   c.fillText(fmt(event.count), 16, 1, 37)
   c.restore()
 }
+const flagWidth = 48,
+  flagHeight = 30,
+  flagGap = 9,
+  rowPitch = flagHeight + 8
+export const extraCountryHeight = (count: number, across: number) =>
+  Math.max(0, Math.ceil(count / across) - 1) * rowPitch
+
+// Only the first line shares space with the outcome and its date. Keep flags
+// at a fixed size and let missing flags share the remaining room as text.
+export function drawCountries(
+  c: CanvasRenderingContext2D,
+  marks: (HTMLImageElement | string)[],
+  x: number,
+  y: number,
+  width: number,
+  across: number,
+) {
+  c.save()
+  c.font = `720 21px ${sans}`
+  c.textAlign = 'left'
+  c.textBaseline = 'middle'
+  c.imageSmoothingQuality = 'high'
+  let firstWidth = 0
+  for (let i = 0; i < marks.length; i += across) {
+    const row = marks.slice(i, i + across)
+    const names = row.filter((m) => typeof m === 'string').length
+    const room = i ? width : width - 354 // Outcome including its trailing date and gap.
+    const fixed = (row.length - names) * flagWidth + (row.length - 1) * flagGap
+    const cy = y + (i / across) * rowPitch
+    let dx = 0
+    for (const mark of row) {
+      if (typeof mark === 'string') {
+        const max = (room - fixed) / names
+        c.fillStyle = muted
+        c.fillText(mark, x + dx, cy, max)
+        dx += Math.min(max, c.measureText(mark).width)
+      } else {
+        const top = cy - flagHeight / 2
+        c.fillStyle = '#16253244'
+        c.fillRect(x + dx - 1, top - 1, flagWidth + 2, flagHeight + 2)
+        c.drawImage(mark, x + dx, top, flagWidth, flagHeight)
+        dx += flagWidth
+      }
+      dx += flagGap
+    }
+    if (!i) firstWidth = dx - flagGap
+  }
+  c.restore()
+  return firstWidth
+}
+
 function stroke(c: CanvasRenderingContext2D, a: Point, b: Point, color: string, width: number) {
   c.beginPath()
   c.moveTo(a.x, a.y)

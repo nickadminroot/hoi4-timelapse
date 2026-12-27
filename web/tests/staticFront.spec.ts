@@ -1,9 +1,16 @@
 import { expect, test } from '@playwright/test'
 import { frontHistories } from '../movie/frontHistory'
-import { incidents, keyPositions, positions, type HistorySource } from '../movie/staticFrontData'
+import {
+  incidentCountries,
+  incidents,
+  keyPositions,
+  positions,
+  type HistorySource,
+} from '../movie/staticFrontData'
 import { extent, projection, shifts, smoothLine, transferred } from '../movie/staticFrontMap'
 import { staticFrontSize } from '../movie/staticFront'
-import type { Occurrence, Replay } from '../src/data'
+import { drawCountries, extraCountryHeight } from '../movie/staticFrontArt'
+import { type Occurrence, Replay } from '../src/data'
 import type { Pocket } from '../src/episodes'
 
 function replay(events: Occurrence[] = []) {
@@ -235,4 +242,124 @@ test('smooths raster stairs between fixed junctions and preserves small closed p
   )
   expect(Math.min(...loop.map((p) => p.x))).toBeLessThan(1)
   expect(Math.max(...loop.map((p) => p.y))).toBeGreaterThan(5)
+})
+
+function flagRepo(events: Occurrence[]) {
+  const repo = replay(events) as Replay
+  const fetched: number[] = []
+  Object.assign(repo, {
+    flags: {
+      flags: { OLD_red: 'early', NEW_blue: 'late', AAA: 'base', BBB: 'second', ROOT_blue: 'original' },
+    },
+    labels: { countries: { DDD: 'Deltaland', HOME: 'Homeland' } },
+    flag: Replay.prototype.flag,
+    nationalFlag: Replay.prototype.nationalFlag,
+    name: Replay.prototype.name,
+    fetch: async (i: number) => {
+      fetched.push(i)
+      if (i === 4) throw Error('Unavailable observation')
+    },
+    at: (hour: number) => {
+      if (hour === repo.clock[4]) return null
+      const early = hour === repo.clock[0]
+      const nations = {
+        AAA: ['A', 1, 0, 0, early ? 'OLD' : 'NEW', '', early ? 'red' : 'blue'],
+        CCC: ['A', 1, 0, 0, '', 'ROOT', 'blue'],
+        EEE: ['A', 1, 0, 0, '', 'HOME'],
+      }
+      return { left: { data: { nations } } }
+    },
+  })
+  const flags = new Map(Object.values(repo.flags.flags!).map((src) => [src, { src } as HTMLImageElement]))
+  return { repo, fetched, flags }
+}
+
+test('pocket flags follow the dated roster, cosmetic and ruling party, with original and name fallbacks', async () => {
+  const ring = occurrence([1, 2, 3, 4, 5, 6, 7, 8])
+  ring.episode.samples.push({ frame: 3, province: 3, count: 7, ring: true, people: 800, lost: 1 })
+  const tags = ['AAA', 'BBB', 'CCC', 'AAA', 'DDD', 'EEE', 'FFF', 'GONE']
+  ring.episode.roster.forEach((unit, i) => (unit.tag = tags[i]))
+  ring.episode.roster[7].until = 3
+  const early = occurrence([9])
+  early.episode.roster[0].tag = 'AAA'
+  const sameDate = occurrence([10], 3, 3)
+  sameDate.episode.roster[0].tag = 'AAA'
+  const { repo, fetched, flags } = flagRepo([ring, early, sameDate])
+  const row = rowOf(repo)
+  const events = incidents(repo, row, positions(row, repo))
+  const marks = await incidentCountries(repo, events, flags)
+  expect(marks.get(events[0])).toEqual([
+    flags.get('late'),
+    flags.get('second'),
+    flags.get('original'),
+    'Deltaland',
+    'Homeland',
+    'FFF',
+  ])
+  expect(marks.get(events[1])).toEqual([flags.get('early')])
+  expect(marks.get(events[2])).toEqual([flags.get('late')])
+  expect(fetched).toEqual([2, 0])
+})
+
+test('a missing snapshot or undecoded flag does not drop participants or abort a sheet', async () => {
+  const e = occurrence([], 5, 3)
+  const { repo, flags } = flagRepo([{ ...e, members: ['BBB', 'BBB', 'DDD', 'ZZZ'] }])
+  const row = rowOf(repo)
+  const events = incidents(repo, row, positions(row, repo))
+  const marks = await incidentCountries(repo, events, flags)
+  expect(marks.get(events[0])).toEqual([flags.get('second'), 'Deltaland', 'ZZZ'])
+  expect((await incidentCountries(repo, events, new Map())).get(events[0])).toEqual([
+    'BBB',
+    'Deltaland',
+    'ZZZ',
+  ])
+})
+
+test('multinational pockets wrap at gallery size and leave space for outcomes, dates and losses', () => {
+  for (const [width, across] of [
+    [600, 3],
+    [860, 5],
+  ]) {
+    const boxes: { x: number; y: number; w: number; h: number }[] = []
+    const c = {
+      save() {},
+      restore() {},
+      fillRect() {},
+      drawImage: (_image: unknown, x: number, y: number, w: number, h: number) => boxes.push({ x, y, w, h }),
+      measureText: () => ({ width: 900 }),
+      fillText: (_name: string, x: number, y: number, w: number) => boxes.push({ x, y: y - 11, w, h: 22 }),
+    } as unknown as CanvasRenderingContext2D
+    const marks = Array.from({ length: 12 }, (_, i) =>
+      i % 4 === 1 ? 'Long country name' : ({} as HTMLImageElement),
+    )
+    const used = drawCountries(c, marks, 0, 62, width, across)
+    const detail = 90 + extraCountryHeight(marks.length, across)
+    expect(boxes).toHaveLength(marks.length)
+    expect(used + 16 + 330).toBeLessThanOrEqual(width)
+    for (const [i, box] of boxes.entries()) {
+      expect(box.y).toBeGreaterThan(24 + 19)
+      expect(box.y + box.h).toBeLessThan(detail - 11)
+      expect(box.x + box.w).toBeLessThanOrEqual(i < across ? used : width)
+      if (i % across) expect(box.x).toBeGreaterThan(boxes[i - 1].x + boxes[i - 1].w)
+      else if (i) expect(box.y).toBeGreaterThan(boxes[i - 1].y + boxes[i - 1].h)
+      if (typeof marks[i] !== 'string') {
+        expect(box.w).toBeGreaterThanOrEqual(44)
+        expect(box.h).toBeGreaterThanOrEqual(28)
+      }
+    }
+  }
+})
+
+test('the taller pocket in either column sets the sheet height once for the whole row', () => {
+  const events = Array.from({ length: 16 }, () => ({ ...occurrence([]), members: ['AAA'] }))
+  const repo = replay(events),
+    row = rowOf(repo)
+  const height = () => staticFrontSize(row, repo)[1]
+  const base = height()
+  events[1].members = Array.from({ length: 11 }, (_, i) => `T${i}`)
+  expect(height()).toBe(base + extraCountryHeight(11, 5))
+  events[0].members = events[1].members.slice(0, 7)
+  expect(height()).toBe(base + extraCountryHeight(11, 5))
+  events[2].members = events[0].members
+  expect(height()).toBe(base + extraCountryHeight(11, 5) + extraCountryHeight(7, 5))
 })

@@ -113,8 +113,12 @@ def export(path, root, first, last, film, selected):
                         side["visible"] = sorted({*side["visible"], leader})
             if "frontHistory" in compare:
                 from .image_damage import front_damage
+                from .image_pockets import pocket_units
 
                 data["frontDamage"] = front_damage(db, root)
+                data["pocketUnits"] = pocket_units(
+                    db, root, first, last, film.get("pocketEvents", ())
+                )
                 if quick:
                     data["playerFronts"] = image_players.fronts(
                         db, root, first, last, periods
@@ -131,8 +135,8 @@ if __name__ == "__main__":
     path, anchor, start, stop, root, script, selected = sys.argv[1:]
     film = json.loads(Path(script).read_bytes())
     film["camps"] = anchor
-    # Map cues and camera edits do not change the numbers in a report.
-    for k in ("scene", "pocketEvents", "colors", "fps", "resolution"):
+    # Pocket supplements change the roster. Camera edits do not affect statistics.
+    for k in ("scene", "colors", "fps", "resolution"):
         film.pop(k, None)
     data = export(
         Path(path), Path(root), int(start), int(stop), film, json.loads(selected)

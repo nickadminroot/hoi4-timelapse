@@ -2,6 +2,7 @@ import { campAt } from '../src/camps'
 import type { Front, Occurrence, Replay } from '../src/data'
 import type { Pocket } from '../src/episodes'
 import type { History } from './frontHistory'
+import { pocketLosses, type PocketUnits } from './pocketLosses'
 
 export type HistorySource = Pick<
   Replay,
@@ -92,6 +93,7 @@ export type Incident = {
   out: number
   unknown: number
   parent?: number
+  estimate: ReturnType<typeof pocketLosses>
 }
 
 // Most pocket records have neither a front id nor a track. Match opponents
@@ -134,7 +136,12 @@ function belongs(repo: HistorySource, row: History, p: Position, event: Occurren
   return true
 }
 
-export function incidents(repo: HistorySource, row: History, all: Position[]): Incident[] {
+export function incidents(
+  repo: HistorySource,
+  row: History,
+  all: Position[],
+  units: PocketUnits = {},
+): Incident[] {
   const saves = new Map(all.map((p) => [p.n, p]))
   const found: { item: Incident; ids: Set<number> }[] = []
   for (const e of repo.meta.events) {
@@ -167,18 +174,20 @@ export function incidents(repo: HistorySource, row: History, all: Position[]): I
     const roster = ep.roster.filter(
       (u) => inferred || (u.first <= sample.frame && (u.until == null || u.until > sample.frame)),
     )
-    const tags = [...new Set(roster.map((u) => u.tag))]
+    const tags = roster.length ? roster.map((u) => u.tag) : e.members?.length ? e.members : [e.a]
+    const lost = complete ? ep.lost : start === e.frame ? visible.at(-1)!.lost : 0
     const item: Incident = {
       sample,
       start,
       end,
-      tags: tags.length ? tags : e.members?.length ? e.members : [e.a],
+      tags: [...new Set(tags)],
       type: inferred ? 'inferred' : sample.ring ? 'ring' : 'land',
       count: inferred ? ep.roster.length : sample.count,
       remaining: complete ? undefined : visible.at(-1)!.count,
       total: complete ? ep.roster.length : undefined,
       reason: complete ? ep.reason : ep.end != null ? 'cut' : end < row.last ? 'uncertain' : 'ongoing',
-      lost: complete ? ep.lost : start === e.frame ? visible.at(-1)!.lost : 0,
+      lost,
+      estimate: pocketLosses(units, ep, roster, sample.frame, start, end, lost, inferred),
       out: complete ? ep.out : 0,
       unknown: complete ? ep.unknown : 0,
     }
@@ -205,4 +214,44 @@ export function incidents(repo: HistorySource, row: History, all: Position[]): I
     kept.push(entry)
   }
   return kept.map(({ item }) => item)
+}
+
+// The selected observation can be later than the start of the episode and
+// earlier than the front summary. Keep only its small set of country marks,
+// not a full snapshot per date, even for a long list of pockets.
+export async function incidentCountries(
+  repo: Replay,
+  events: Incident[],
+  flags: ReadonlyMap<string, HTMLImageElement>,
+) {
+  const byFrame = new Map<number, Incident[]>()
+  for (const event of events) {
+    const n = event.sample.frame
+    if (!byFrame.has(n)) byFrame.set(n, [])
+    byFrame.get(n)!.push(event)
+  }
+  const marks = new Map<Incident, (HTMLImageElement | string)[]>()
+  for (const [n, group] of byFrame) {
+    const i = n - 1
+    const snap = await repo.fetch(i).then(
+      () => repo.at(repo.clock[i])?.left,
+      () => undefined,
+    )
+    const mark = (tag: string) => {
+      const nation = snap?.data.nations[tag]
+      const identity = repo.plan?.identity?.[`${tag}:${n}`]
+      const src =
+        snap && nation ? repo.flag(tag, snap) : repo.nationalFlag(tag, ...(identity ?? ['', '', '']))
+      const image = src && flags.get(src)
+      if (image) return image
+      const name = repo.name(tag, snap)
+      if (name && name !== tag) return name
+      const cosmetic = nation?.[4] || identity?.[0]
+      const original = nation?.[5] || identity?.[1]
+      const labels = repo.labels.countries
+      return (cosmetic && labels[cosmetic]) || (original && labels[original]) || tag
+    }
+    for (const e of group) marks.set(e, e.tags.map(mark))
+  }
+  return marks
 }

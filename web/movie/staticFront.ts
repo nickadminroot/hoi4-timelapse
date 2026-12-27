@@ -1,13 +1,32 @@
 import { clamp, dateLabel, fmt, type Replay } from '../src/data'
 import { results } from '../src/episodes'
-import { language, msg } from '../src/i18n'
+import { language, msg, plural } from '../src/i18n'
+import { divisionCount, lossText, type PocketUnits } from './pocketLosses'
 import type { History } from './frontHistory'
 import type { FrontFrame } from './frontPage'
 import { drawSummary, summaryHeight } from './staticFrontSummary'
 import { type View } from './scene'
 import { face, sans } from './sidebar'
-import { badge, colorsFor, hair, ink, mapArt, miniature, muted, paper } from './staticFrontArt'
-import { incidents, keyPositions, positions, type HistorySource, type Incident } from './staticFrontData'
+import {
+  badge,
+  colorsFor,
+  drawCountries,
+  extraCountryHeight,
+  hair,
+  ink,
+  mapArt,
+  miniature,
+  muted,
+  paper,
+} from './staticFrontArt'
+import {
+  incidentCountries,
+  incidents,
+  keyPositions,
+  positions,
+  type HistorySource,
+  type Incident,
+} from './staticFrontData'
 import { extent, projection, shifts } from './staticFrontMap'
 
 const ru = language === 'ru'
@@ -16,26 +35,34 @@ const width = 1920,
   right = width - margin,
   inside = right - margin
 const mapY = 222,
-  eventHeight = 104,
-  eventHead = 104
+  eventHeight = 148,
+  eventHead = 132
 const tr = (russian: string, english: string) => (ru ? russian : english)
 const source = (hour: string) =>
   dateLabel(hour, 'numbers') + (hour.slice(11, 16) === '00:00' ? '' : ' ' + hour.slice(11, 16))
 
-function layout(row: History, repo: HistorySource) {
+function layout(row: History, repo: HistorySource, units?: PocketUnits) {
   const all = positions(row, repo)
   const steps = keyPositions(row, all)
-  const events = incidents(repo, row, all)
+  const events = incidents(repo, row, all, units)
   const bounds = extent(repo, steps, events)
   const ratio = bounds ? bounds.w / Math.max(1, bounds.h) : 1
   const wide = ratio > 1.4 || !events.length || events.length > 15
   const columns = wide ? 2 : 1
   const mapWidth = wide ? inside : 1128
-  const rows = Math.ceil(events.length / columns)
-  const keyHeight = rows ? eventHead + eventHeight * rows : 0
+  // Sheet dimensions are fixed before loading the event saves. Allow for
+  // names as well as flags, and keep the two columns aligned on each row.
+  const acrossCountries = wide ? 5 : 3
+  const offsets: number[] = []
+  let keyHeight = events.length ? eventHead : 0
+  for (let i = 0; i < events.length; i += columns) {
+    offsets.push(keyHeight)
+    const count = Math.max(...events.slice(i, i + columns).map((e) => e.tags.length))
+    keyHeight += eventHeight + extraCountryHeight(count, acrossCountries)
+  }
   const ideal = Math.round((mapWidth - 148) / ratio + 144)
   const mapHeight = wide ? clamp(ideal, 624, 1230) : clamp(Math.max(ideal, keyHeight), 824, 1460)
-  const main = wide && rows ? mapHeight + 46 + keyHeight : Math.max(keyHeight, mapHeight)
+  const main = wide && events.length ? mapHeight + 46 + keyHeight : Math.max(keyHeight, mapHeight)
   const previews = steps.length > 1 && steps.some((s) => s.edges !== steps[0].edges)
   // The geographic frame stays fixed. Let the thumbnails occupy two rows
   // when a single row would make a winding border hard to follow.
@@ -53,6 +80,8 @@ function layout(row: History, repo: HistorySource) {
     mapWidth,
     mapHeight,
     columns,
+    offsets,
+    acrossCountries,
     wide,
     extra:
       !wide && (!previews || !side) && mapHeight - keyHeight >= 445
@@ -100,10 +129,12 @@ export async function drawStaticFront(
   repo: Replay,
   frame: FrontFrame,
   baseMap: BaseMap,
+  flags: ReadonlyMap<string, HTMLImageElement>,
+  units?: PocketUnits,
 ): Promise<void> {
   const { page } = frame,
     { row } = page
-  const sheet = layout(row, repo)
+  const sheet = layout(row, repo, units)
   const { steps, events, bounds, mapWidth, mapHeight, wide, columns, statsY } = sheet
   const colors = colorsFor(steps)
   const date = (n: number) => source(repo.meta.frames[n - 1].date)
@@ -221,6 +252,7 @@ export async function drawStaticFront(
     )
 
   if (events.length) {
+    const countries = await incidentCountries(repo, events, flags)
     const keyX = wide ? margin : margin + mapWidth + 40
     const keyY = wide ? mapY + mapHeight + 46 : mapY
     const keyWidth = right - keyX
@@ -238,8 +270,8 @@ export async function drawStaticFront(
     )
     label(
       tr(
-        'Номер  /  дивизий на дату   ·   потери оценочные',
-        'Number  /  divisions on date   ·   losses estimated',
+        'Номер  /  дивизий на дату   ·   в скобках — танковые',
+        'Number  /  divisions on date   ·   armored in parentheses',
       ),
       keyX,
       keyY + 56,
@@ -260,38 +292,60 @@ export async function drawStaticFront(
       muted,
       keyWidth,
     )
+    label(
+      tr(
+        'Потери ≈ убыль по сейвам + остаток уничтоженных дивизий',
+        'Losses ≈ observed declines + remaining strength of destroyed divisions',
+      ),
+      keyX,
+      keyY + 111,
+      21,
+      590,
+      muted,
+      keyWidth,
+    )
     for (const [i, e] of events.entries()) {
       const x = keyX + (i % columns) * (colWidth + 48),
-        y = keyY + eventHead + Math.floor(i / columns) * eventHeight
+        y = keyY + sheet.offsets[Math.floor(i / columns)]
       line(x, y, colWidth)
-      badge(c, e, i, x + 43, y + 29)
+      badge(c, e, i, x + 43, y + 24)
       const p = repo.prov[e.sample.province]
       const place =
         repo.labels.cities[e.sample.province] ?? (p && repo.labels.states[p[3]]) ?? `#${e.sample.province}`
       const symbol = { ring: '○', land: '■', inferred: '◆' }[e.type]
-      label(`${symbol}  ${place}`, x + 100, y + 29, 26, 755, ink, colWidth - 300)
-      label(date(e.sample.frame), x + colWidth, y + 29, 24, 710, ink, 187, 'right')
-      label(e.tags.join(' · '), x, y + 60, 21, 720, muted, 148)
+      label(`${symbol}  ${place}`, x + 100, y + 24, 26, 755, ink, colWidth - 300)
+      label(date(e.sample.frame), x + colWidth, y + 24, 24, 710, ink, 187, 'right')
+      const marks = countries.get(e)!
+      const used = drawCountries(c, marks, x, y + 62, colWidth, sheet.acrossCountries)
+      const dy = extraCountryHeight(marks.length, sheet.acrossCountries)
       const end = e.end === e.sample.frame ? '' : `  ·  ${date(e.end)}`
-      label(outcome(e) + end, x + colWidth, y + 60, 21, 660, muted, colWidth - 163, 'right')
-      const detail = []
-      if (e.parent) detail.push(tr(`часть №${e.parent}`, `part of #${e.parent}`))
-      if (e.total && e.total !== e.count) detail.push(tr(`всего ${fmt(e.total)}`, `${fmt(e.total)} in all`))
-      if (e.lost) detail.push(tr(`${e.lost} уничтожено`, `${e.lost} destroyed`))
-      if (e.out) detail.push(msg.escapedCount(e.out))
-      if (e.unknown) detail.push(msg.unknownCount(e.unknown))
-      if (!e.total && e.remaining != null)
-        detail.push(
+      label(outcome(e) + end, x + colWidth, y + 62, 21, 660, muted, colWidth - used - 16, 'right')
+      const about = []
+      if (e.total && e.total !== e.count) about.push(tr(`всего ${fmt(e.total)}`, `${fmt(e.total)} in all`))
+      if (e.out) about.push(msg.escapedCount(e.out))
+      if (e.unknown) about.push(msg.unknownCount(e.unknown))
+      if (e.parent) about.push(tr(`часть №${e.parent}`, `part of #${e.parent}`))
+      const kind = e.type === 'ring' ? tr('В котле', 'Encircled') : tr('В группе', 'In group')
+      const composition = `${kind}  ${divisionCount(e.count, e.estimate.tanks)}`
+      label([composition, ...about].join('   ·   '), x, y + 96 + dy, 22, 660, ink, colWidth)
+      const final = []
+      if (e.lost) {
+        const count = divisionCount(e.lost, e.estimate.lostTanks)
+        final.push(
           tr(
-            `В последнем сейве группы — ${fmt(e.remaining)} див.`,
-            `Last observation · ${fmt(e.remaining)} div.`,
+            `${plural.select(e.lost) === 'one' ? 'Уничтожена' : 'Уничтожено'}  ${count}`,
+            `${count} destroyed`,
           ),
         )
-      if (!detail.length)
-        detail.push(
-          e.reason === 'uncertain' ? tr('Нет данных о потерях', 'No loss data') : msg.noLossesDetected,
-        )
-      label(detail.join('   ·   '), x, y + 87, 21, 540, muted, colWidth)
+      }
+      if (e.remaining != null) final.push(tr(`Осталось ${fmt(e.remaining)} див.`, `${fmt(e.remaining)} left`))
+      if (!final.length && !e.unknown) final.push(tr('Все дивизии уцелели', 'All divisions survived'))
+      const losses = lossText(e.estimate)
+      const lossInk = e.estimate.people || e.estimate.ic ? '#8c3429' : muted
+      c.font = `690 21px ${sans}`
+      const room = Math.min(colWidth * (final.length ? 0.49 : 1), c.measureText(losses).width + 4)
+      label(final.join('   ·   '), x, y + 126 + dy, 21, 620, muted, colWidth - room - 14)
+      label(losses, x + colWidth, y + 126 + dy, 21, 690, lossInk, room, 'right')
     }
   }
   line(margin, statsY, inside, ink, 2.5)

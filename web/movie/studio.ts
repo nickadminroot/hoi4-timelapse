@@ -762,7 +762,7 @@ function frontSheet(row: FrontHistory): Sheet {
       const page = historyAt([row], finish)
       const frame = await lens.frame(page, true)
       sheet.title = frame.title
-      await drawStaticFront(finale!.c, repo, frame, baseMap)
+      await drawStaticFront(finale!.c, repo, frame, baseMap, flags, finale!.stats.pocketUnits)
     },
   }
   return sheet

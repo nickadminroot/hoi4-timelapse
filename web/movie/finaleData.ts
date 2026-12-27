@@ -29,6 +29,7 @@ export type Totals = {
   designs?: import('../src/designData').DesignData
   economy?: import('./economyData').EconomyData
   honours?: import('./honours').Honours
+  pocketUnits?: import('./pocketLosses').PocketUnits
   frontStock?: FrontStock
   frontCounts?: import('./frontHistory').FrontCounts
   frontDamage?: import('./frontHistory').FrontDamage
