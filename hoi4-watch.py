@@ -4,18 +4,32 @@ import argparse
 import datetime as dt
 import hashlib
 import os
-from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
+from pathlib import Path
 
 HOME = Path.home()
-DATA = Path(os.environ.get('XDG_DATA_HOME') or HOME / '.local/share')
-SOURCE = DATA / 'Paradox Interactive/Hearts of Iron IV/save games/autosave.hoi4'
 STOP = False
+
+
+def default_source():
+    if os.name == 'nt':
+        import ctypes
+        # CSIDL_PERSONAL | CSIDL_FLAG_DONT_VERIFY follows redirected Documents
+        # (including OneDrive), even before the first save exists.
+        documents = ctypes.create_unicode_buffer(260)
+        result = ctypes.windll.shell32.SHGetFolderPathW(None, 0x4005, None, 0, documents)
+        if result:
+            raise OSError('Cannot locate Documents. Pass the path to autosave.hoi4.')
+        data = Path(documents.value)
+    else:
+        data = Path(os.environ.get('XDG_DATA_HOME') or HOME / '.local/share')
+    return data / 'Paradox Interactive/Hearts of Iron IV/save games/autosave.hoi4'
 
 
 def request_stop(*_):
@@ -23,9 +37,19 @@ def request_stop(*_):
     STOP = True
 
 
+def stopping(folder):
+    if STOP or (folder / 'STOP').exists():
+        return True
+    if os.name == 'nt' and sys.stdin.isatty():
+        import msvcrt
+        return msvcrt.kbhit() and msvcrt.getwch() == '\r'
+    return False
+
+
 def compressor():
     try:
-        from compression.zstd import ZstdCompressor as Z, CompressionParameter as P
+        from compression.zstd import CompressionParameter as P
+        from compression.zstd import ZstdCompressor as Z
     except ImportError:
         try:
             import zstandard as zs
@@ -40,26 +64,74 @@ def compressor():
     return z.compress, lambda: z.flush(Z.FLUSH_BLOCK), lambda: z.flush(Z.FLUSH_FRAME)
 
 
+def save_unavailable(error):
+    # Windows may deny access while the game holds a share or byte-range lock.
+    return isinstance(error, FileNotFoundError) or getattr(error, 'winerror', None) in (32, 33)
+
+
 def stamp(path):
     try:
         s = path.stat()
         return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
-    except FileNotFoundError:
-        return None
+    except OSError as error:
+        if save_unavailable(error):
+            return None
+        raise
+
+
+def windows_handle(path, *, allow_write):
+    import _winapi
+    share = 0x1 | 0x4  # FILE_SHARE_READ | FILE_SHARE_DELETE
+    if allow_write:
+        share |= 0x2  # FILE_SHARE_WRITE
+    return _winapi.CreateFile(str(path), _winapi.GENERIC_READ, share, 0,
+                              _winapi.OPEN_EXISTING, 0, 0)
+
+
+def shared_reader(path):
+    # A plain Windows open() prevents both the game from replacing the save
+    # and a recorder from renaming its .part while --verify is reading it.
+    if os.name != 'nt':
+        return path.open('rb')
+    import _winapi
+    import msvcrt
+    handle = windows_handle(path, allow_write=True)
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        _winapi.CloseHandle(handle)
+        raise
+    return os.fdopen(fd, 'rb')
+
+
+def windows_snapshot(path):
+    import _winapi
+    # A writer allowing readers still conflicts with this short probe. Check
+    # both sides of the read because the writer might reopen the save.
+    _winapi.CloseHandle(windows_handle(path, allow_write=False))
+    with shared_reader(path) as stream:
+        data = stream.read()
+    _winapi.CloseHandle(windows_handle(path, allow_write=False))
+    return data
+
+
+def linux_snapshot(path):
+    # A direct rewrite may pause for seconds. Wait for open handles to close.
+    probe = subprocess.run(['fuser', '-s', str(path)], check=False, stderr=subprocess.PIPE)
+    if probe.stderr or probe.returncode not in (0, 1):
+        raise RuntimeError(f'fuser: {probe.stderr.decode(errors="replace")}')
+    if probe.returncode == 1:
+        return path.read_bytes()
 
 
 def snapshot(path, expected):
-    # A direct rewrite may pause for seconds. Wait for open handles to close.
-    probe = subprocess.run(['fuser', '-s', str(path)], stderr=subprocess.PIPE)
-    if probe.stderr or probe.returncode not in (0, 1):
-        raise RuntimeError(f'fuser: {probe.stderr.decode(errors="replace")}')
-    if probe.returncode == 0:
-        return None
     try:
-        data = path.read_bytes()
-    except FileNotFoundError:
-        return None
-    if len(data) == expected[2] and stamp(path) == expected:
+        data = windows_snapshot(path) if os.name == 'nt' else linux_snapshot(path)
+    except OSError as error:
+        if save_unavailable(error):
+            return None
+        raise
+    if data is not None and len(data) == expected[2] and stamp(path) == expected:
         return data
     return None
 
@@ -68,7 +140,7 @@ def watch(source, folder, initial, seeds):
     for path in seeds:
         yield path.read_bytes(), path.stat().st_mtime_ns
     last = None if seeds else initial
-    while not STOP and not (folder / 'STOP').exists():
+    while not stopping(folder):
         time.sleep(0.2)
         current = stamp(source)
         if not current or not current[2]:
@@ -96,7 +168,8 @@ def record(folder, frames, codec):
     partial = folder / 'saves.tar.zst.part'
     previous = None
     count = 0
-    with partial.open('xb') as out, (folder / 'SHA256SUMS').open('x') as sums:
+    manifest = folder / 'SHA256SUMS'
+    with partial.open('xb') as out, manifest.open('x', encoding='ascii', newline='\n') as sums:
         for data, timestamp in frames:
             digest = hashlib.sha256(data).hexdigest()
             if digest == previous:
@@ -124,12 +197,20 @@ def record(folder, frames, codec):
     print('Closed:', folder / 'saves.tar.zst', flush=True)
 
 
+def open_archive(folder):
+    # Finalization can rename the file between checking the path and opening it.
+    archive = folder / 'saves.tar.zst'
+    if not archive.exists():
+        try:
+            return shared_reader(folder / 'saves.tar.zst.part')
+        except FileNotFoundError:
+            pass
+    return shared_reader(archive)
+
+
 def read_session(folder, destination):
     # Stop at the last committed member. An active frame has no Zstd footer yet.
     checks = (folder / 'SHA256SUMS').read_text().splitlines()
-    archive = folder / 'saves.tar.zst'
-    if not archive.exists():
-        archive = folder / 'saves.tar.zst.part'
     if destination:
         destination.mkdir(parents=True, exist_ok=True)
     try:
@@ -138,7 +219,7 @@ def read_session(folder, destination):
     except ImportError:
         import zstandard
         decoder = zstandard.ZstdDecompressor(max_window_size=512 << 20).decompressobj()
-    with archive.open('rb') as stream:
+    with open_archive(folder) as stream:
         buffer = bytearray()
 
         def take(size):
@@ -169,32 +250,48 @@ def read_session(folder, destination):
 
 
 def main():
+    # A redirected Windows console uses the local code page by default, which
+    # may not represent the user's name or a custom save path.
+    if os.name == 'nt' and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('source', nargs='?', type=Path, default=SOURCE)
+    parser.add_argument('source', nargs='?', type=Path, help='Local autosave.hoi4 to watch')
     parser.add_argument('root', nargs='?', type=Path, default=HOME / 'HOI4-Timelapse')
     parser.add_argument('--prepend', nargs='+', type=Path, default=[],
                         help='Import completed snapshots in order before watching the current file')
     parser.add_argument('--verify', type=Path, metavar='SESSION', help='Check saved frames including a live session')
     parser.add_argument('--extract', type=Path, metavar='DEST', help='Also extract verified frames into a new or empty directory')
     args = parser.parse_args()
-    os.umask(0o077)
+    if os.name != 'nt':
+        os.umask(0o077)
     if args.verify:
         return read_session(args.verify, args.extract)
     if args.extract:
         parser.error('--extract requires --verify SESSION')
-    if not shutil.which('fuser'):
+    if os.name != 'nt' and not shutil.which('fuser'):
         parser.error('fuser required (psmisc)')
-    for sig in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+    extra_signal = signal.SIGBREAK if os.name == 'nt' else signal.SIGHUP
+    for sig in signal.SIGINT, signal.SIGTERM, extra_signal:
         signal.signal(sig, request_stop)
-    source = args.source.absolute()
+    source = (args.source or default_source()).absolute()
     initial = stamp(source)
     codec = compressor()
     args.root.mkdir(parents=True, exist_ok=True)
     prefix = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%SZ-')
     folder = Path(tempfile.mkdtemp(prefix=prefix, dir=args.root)).absolute()
-    print(f'Watching: {source}\nOutput: {folder}\nCtrl+C or create {folder}/STOP to finish.', flush=True)
+    keys = 'Enter, Ctrl+C' if os.name == 'nt' else 'Ctrl+C'
+    print(f'Watching: {source}\nOutput: {folder}\nWaiting for the NEXT save. '
+          f'{keys} or create {folder / "STOP"} to finish.', flush=True)
     record(folder, watch(source, folder, initial, args.prepend), codec)
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as error:
+        if os.name != 'nt' or not getattr(sys, 'frozen', False):
+            raise
+        print(f'Error: {error}', file=sys.stderr)
+        if sys.stdin.isatty() and len(sys.argv) == 1:
+            input('Press Enter to exit.')
+        sys.exit(1)

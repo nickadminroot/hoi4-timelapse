@@ -24,3 +24,6 @@ campaign.json
 .env.*
 .venv/
 /web/playwright-report/
+
+# Standalone Windows recorder (distributed via Releases)
+/hoi4-watch.exe
