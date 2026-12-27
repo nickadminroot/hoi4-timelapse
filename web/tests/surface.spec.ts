@@ -259,3 +259,112 @@ test('studio packs limited-range BT.709 with top-down luma and interleaved Cb/Cr
   ])
   expect(bytes[1]).toEqual([...Array(16).fill(16), ...Array(8).fill(128)])
 })
+
+test('4K movie keeps neighbouring events still while industry figures change', async ({ page }) => {
+  await loadRenderer(page, 'movie/studio.ts')
+  const frames = await page.evaluate(async () => {
+    // Two pins on a single dark land mass. A distant capital changes its
+    // label each frame, without any change to the camera or the events.
+    const raster = new Uint32Array(4 + 192 * 108).fill(1)
+    raster.set([192, 108, 4, 0])
+    const flag = document.createElement('canvas').getContext('2d')!
+    flag.fillStyle = '#00ff00'
+    flag.fillRect(0, 0, flag.canvas.width, flag.canvas.height)
+    const resources: Record<string, unknown> = {
+      meta: {
+        tags: ['AAA'],
+        frames: [0, 24].map((hours, i) => ({ frame: i + 1, run: 1, hours, date: `1940-01-0${i + 1} 00:00` })),
+      },
+      atlas: {
+        colors: { AAA: 0x263649 },
+        provinces: [146, 95, 97].map((x, i) => [i + 1, x, 54, 1, 0, 1, 0, 0, 'plains']),
+      },
+      labels: { cities: { 1: 'Capital' }, countries: { AAA: 'A' } },
+      flags: { flags: { AAA: flag.canvas.toDataURL() } },
+      series: {
+        fields: ['capacity_civ', 'capacity_mil', 'capacity_dock'],
+        values: {
+          AAA: [
+            [120, 40, 27],
+            [180, 40, 27],
+          ],
+        },
+        fronts: {},
+        postings: [],
+      },
+    }
+    window.fetch = async (url) => {
+      const path = String(url).split('?')[0].slice('/api/test/'.length)
+      if (path === 'raster') return new Response(raster)
+      if (path.startsWith('frame/'))
+        return Response.json({
+          frame: Number(path.slice(6)),
+          nations: { AAA: ['', 1, 0, 1] },
+          wars: [],
+          fronts: [],
+          stacks: [],
+          areas: [[1, 'AAA', 'AAA']],
+          changes: [],
+        })
+      return path in resources ? Response.json(resources[path]) : new Response(null, { status: 404 })
+    }
+    const studio = (window as any).surface
+    const events = ['West', 'East'].map((text, i) => ({
+      key: `cue-${i}`,
+      offset: [i ? 60 : -170, 50],
+      marker: { frame: 1, province: i + 2, tag: 'AAA', icon: 'division', text },
+    }))
+    await studio.open(
+      { id: 'test', count: 2, featured: 1, events: 0, scale: 1 },
+      {
+        resolution: '2160p',
+        scene: {
+          legend: { AAA: 'A' },
+          industry: true,
+          view: [96, 54, 10],
+          events,
+          from: 1,
+          to: 2,
+          seconds: 6,
+        },
+      },
+    )
+    // Software canvases don't reproduce the GPU jitter. Verify the paint
+    // order too, so drawing the shadowed counts last still fails there.
+    const proto = CanvasRenderingContext2D.prototype,
+      fill = proto.fillText
+    let ctx: CanvasRenderingContext2D
+    const order: string[] = []
+    proto.fillText = function (text, x, y, ...rest) {
+      if (x > 500) {
+        ctx = this
+        order.push(text)
+      }
+      return fill.call(this, text, x, y, ...rest)
+    }
+    async function frame(second: number) {
+      order.length = 0
+      await studio.preview(second / 6)
+      // Check actual pixels, not the arguments passed to drawImage or fillText.
+      const bounds = [1400, 2000].map((x) => {
+        const { data } = ctx.getImageData(x, 1170, 520, 110)
+        const flags: number[] = [],
+          letters: number[] = []
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 1] > 220 && data[i] < 50) flags.push((i / 4) % 520)
+          if (data[i] > 220) letters.push((i / 4) % 520)
+        }
+        return [Math.min(...flags), Math.max(...letters)]
+      })
+      return { order: [...order], bounds }
+    }
+    return [await frame(1), await frame(2), await frame(5), await frame(1)]
+  })
+  const [first, second, expired, rewind] = frames
+  expect(first.order).toEqual(['130', '40', '27', 'West', 'East'])
+  expect(second.order).toEqual(['140', '40', '27', 'West', 'East'])
+  for (const [flag, end] of first.bounds) expect(end - flag).toBeGreaterThan(100)
+  expect(second.bounds).toEqual(first.bounds)
+  expect(expired.order).toEqual(['170', '40', '27'])
+  expect(rewind).toEqual(first)
+})

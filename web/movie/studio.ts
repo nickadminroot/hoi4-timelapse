@@ -91,6 +91,7 @@ const sideCanvas = document.createElement('canvas')
 // the Pacific must not invalidate the cached full-resolution view of Europe.
 class MapLayer extends Overlay {
   readonly ground: Ground
+  readonly callouts: (() => void)[] = []
   constructor(canvas: HTMLCanvasElement, w: number, h: number, ground?: Ground) {
     super(canvas, repo, () => {})
     this.w = w
@@ -101,6 +102,7 @@ class MapLayer extends Overlay {
   begin(m: Moment, view: View, paint: boolean, track?: number[]) {
     this.cam = camera(view)
     this.marks = []
+    this.callouts.length = 0
     if (!paint) return
     const { ground, ctx, w, h, cam } = this
     const selection = track == null ? { kind: 'summary' as const } : { kind: 'front' as const, track }
@@ -112,6 +114,10 @@ class MapLayer extends Overlay {
     drawRivers(ctx, repo, cam, w, h, true)
   }
   compose() {
+    // Reserve event sites and captions first, but paint them last. In Chromium,
+    // drawing moving front figures and industry shadows over them can shift
+    // even stationary glyphs and flags by several pixels between frames.
+    for (const draw of this.callouts) draw()
     const { ctx, ground, w, h } = this
     ctx.save()
     ctx.globalAlpha = 1
@@ -323,7 +329,7 @@ function drawCities(layer: MapLayer, list: City[] | undefined, m: Moment, sec: n
       layer.marks.push({ ...dot, w: 30, h: 30 })
       const placed = layoutBadge(ctx, dot, badge, pulse, scale, layer.w, (b) => layer.fits(b, 4), sec)
       if (placed) layer.marks.push(placed.box)
-      drawBadge(ctx, dot, badge.icon, pulse, scale, flagAt(m), placed)
+      layer.callouts.push(() => drawBadge(ctx, dot, badge.icon, pulse, scale, flagAt(m), placed))
       continue
     }
     if (name === '') continue
@@ -475,7 +481,7 @@ function leader(c: CanvasRenderingContext2D, point: Point, box: Box, opacity: nu
   c.stroke()
   c.restore()
 }
-function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec: number, paint: boolean) {
+function layoutEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec: number, paint: boolean) {
   const { ctx } = layer,
     scale = H / 992
   const visible: string[] = []
@@ -523,14 +529,14 @@ function drawEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec:
         label.box = box
         layer.marks.push(box)
         if (clear && !label.small && pulse.body >= 0.5) visible.push(event.spec.key)
-        if (paint) leader(ctx, point, box, pulse.body)
+        if (paint) layer.callouts.push(() => leader(ctx, point, box, pulse.body))
       } else label = undefined
     }
     return { point, icon: badge.icon, pulse, size, label }
   })
   if (paint)
     for (const { point, icon, pulse, size, label } of fitted)
-      drawBadge(ctx, point, icon, pulse, size, flagAt(m), label)
+      layer.callouts.push(() => drawBadge(ctx, point, icon, pulse, size, flagAt(m), label))
   return visible
 }
 // A local war does not contribute to the two totals. Identify only the
@@ -579,7 +585,7 @@ async function draw(t: number, paint = true) {
   main.begin(m, scene.view, paint)
   const reserved = column.x + column.width + 13
   main.marks.push({ x: reserved / 2, y: H / 2, w: reserved, h: H })
-  const visible = drawEvents(main, timeline.events, m, sec, paint)
+  const visible = layoutEvents(main, timeline.events, m, sec, paint)
   const industryTime = { now: sec, second: timeline.second, from: scene.from }
   const active = insetAt(timeline, sec),
     secondary = insetAt(timeline, sec, 'bottom')
@@ -600,7 +606,7 @@ async function draw(t: number, paint = true) {
     const { cut, opacity } = shot,
       { spec } = cut
     layer.begin(m, spec.view, paint)
-    const badges = drawEvents(layer, cut.cues, m, sec, paint)
+    const badges = layoutEvents(layer, cut.cues, m, sec, paint)
     if (opacity >= 0.5) visible.push(...badges)
     if (paint) {
       layer.fronts(m, { kind: 'summary' }, options)
