@@ -74,7 +74,7 @@ export function outputYears(
     return `${dateLabel(start, 'mini')} – ${dateLabel(end, 'short')}`
   })
 }
-export const groups: Dict<string> = { general: text.general, air: msg.aircraft, tanks: msg.tanks }
+export const groups: Dict<string> = { general: text.general, air: msg.aircraft, tanks: msg.lossesArmour }
 export const equipmentName: Dict<string> = {
   infantry: msg.infantry,
   support: msg.supportEquipment,

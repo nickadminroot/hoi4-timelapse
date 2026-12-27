@@ -83,7 +83,7 @@ type Page = { time: number; spread: Spread; trend?: Trends }
 const titles = {
   production: msg.movieProduction,
   aircraftProduction: tr('Выпуск самолётов', 'Aircraft built'),
-  tankProduction: tr('Выпуск танков', 'Tanks built'),
+  tankProduction: tr('Выпуск бронетехники', 'Armoured vehicles built'),
   equipmentProduction: tr('Прочее снаряжение', 'Other equipment built'),
   navalProduction: tr('Корабли и конвои', 'Ships and convoys'),
   navalLoss: tr('Потери кораблей', 'Ships lost'),

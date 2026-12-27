@@ -9,22 +9,23 @@ from .clashes import _branches
 from .core import store
 from .forces import is_artillery
 from .loss_cost import SCALE
+from .movie_stats import family
 from .postings import DEFAULT_RADIUS
 from .prices import Prices
 
 # Each pair holds replacement IC followed by the quantity without a price.
-_GROUND, _ARTILLERY, _TANKS, _PLANES = 0, 2, 4, 6
+_GROUND, _ARTILLERY, _ARMOUR, _PLANES = 0, 2, 4, 6
 
 
 def inventory(db, rules, scale, fronts_at):
-    # Match the front's physical counts. The broader groups in Prices also
-    # include tank destroyers, anti-tank and anti-air equipment.
+    # Use the annual production families. Self-propelled artillery belongs
+    # to armour only. Count the same models for labels and IC bars.
     groups = {}
     for revision, category, name in db.execute(
         "SELECT revision,category,type FROM designs"
     ):
-        if category == "tank":
-            groups[revision] = _TANKS
+        if family(category, name)[0] == "tanks":
+            groups[revision] = _ARMOUR
         elif is_artillery(category, name):
             groups[revision] = _ARTILLERY
 
@@ -45,7 +46,7 @@ def inventory(db, rules, scale, fronts_at):
             active = {}
             for f in fronts_at(frame):
                 # Preserve actual zeroes, including the side with no divisions.
-                sides = {side: [0.0, 0] * 4 for side in (f["a"], f["b"])}
+                sides = {side: [0.0, 0] * 4 + [0, 0] for side in (f["a"], f["b"])}
                 active[f["id"]] = sides
                 result.setdefault(f["track"], {})[frame] = sides
             if not active:
@@ -64,7 +65,9 @@ def inventory(db, rules, scale, fronts_at):
                 else:
                     values[_GROUND + slot] += amount
                     if revision in groups:
-                        values[groups[revision] + slot] += amount
+                        group = groups[revision]
+                        values[group + slot] += amount
+                        values[8 if group == _ARTILLERY else 9] += raw
             for sides in active.values():
                 for values in sides.values():
                     values[:] = [round(n / SCALE, 5) for n in values]
@@ -77,7 +80,7 @@ def front_stock(db, folder: Path):
         with gzip.open(path) as stream:
             return json.load(stream)
 
-    cache = folder / f"front-stock-{DEFAULT_RADIUS}-v2.gz"
+    cache = folder / f"front-stock-{DEFAULT_RADIUS}-v3.gz"
     if cache.is_file():
         return read(cache)
     rules = folder / "rules.gz"

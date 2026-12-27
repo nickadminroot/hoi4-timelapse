@@ -33,7 +33,8 @@ const unpriced: Record<string, string> = {
 }
 // Track → save → original combat side. Older reports only priced the ground total.
 type Price = [ic: number, unpricedUnits: number]
-type Stock = Price | [...Price, ...Price, ...Price, ...Price]
+type Inventory = [...Price, ...Price, ...Price, ...Price]
+type Stock = Price | Inventory | [...Inventory, guns: number, armour: number]
 export type FrontStock = Record<number, Record<number, Record<string, Stock>>>
 type Quantities = [issued: number | null, lost: number | null, week: number | null]
 export type FrontCounts = Record<number, Record<number, Record<string, Quantities>>>
@@ -171,9 +172,13 @@ function history(
       return aligned
     }
     const pieces = align(counts?.[n])
+    const issued = align(stock?.[n])
     const sides = codes.map((k) => {
-      const issued = pieces.get(k)?.[0]
-      return issued == null ? totals[k] : { ...totals[k], issued_units: issued }
+      const units = pieces.get(k)?.[0]
+      const inventory = issued.get(k)
+      const side = units == null ? totals[k] : { ...totals[k], issued_units: units }
+      if (inventory?.length === 10) return { ...side, field_artillery: inventory[8], tanks: inventory[9] }
+      return side
     })
     const period = periods?.find((p) => n >= p.from && n <= p.to)
     previous = codes
@@ -202,7 +207,6 @@ function history(
     const before = start && last ? clock[n - 2] : hours.at(-1)
     playHours.push((playHours.at(-1) ?? 0) + (hour - (before ?? hour)))
     hours.push(hour)
-    const issued = align(stock?.[n])
     values.issued_units = sides.map((s) => current(s, 'issued_units'))
     for (const [index, key] of stockKeys.entries())
       values[chartKey(key)] = codes.map((code, j) =>

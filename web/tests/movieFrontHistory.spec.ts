@@ -646,3 +646,17 @@ test('a group aligns opposite slot orders, combines flags and frames the paths o
   expect(participants(units, row).map((group) => group.map((v) => v.tag))).toEqual([['AA'], ['BB']])
   expect(theatre(units, row, []).view[0]).toBe(225)
 })
+
+test('armour and gun labels follow the same revision inventory as the IC bars', () => {
+  const narrow = side(0, { tanks: 4, field_artillery: 7 })
+  const r = repo({ 1: track(line(2, narrow, side())) })
+  const [row] = frontHistories(r, scene, [[1, 'Front']], {
+    1: { 2: { 'F:A': [200, 1, 20, 0, 150, 1, 0, 0, 5, 12] } },
+  })
+  const { values } = historyAt([row], finish)
+  expect(values.tanks[0].value).toBe(12)
+  expect(values.tanks_ic[0]).toEqual({ value: 150, sign: '≥' })
+  expect(values.field_artillery[0].value).toBe(5)
+  expect(values.field_artillery_ic[0].value).toBe(20)
+  expect(narrow.tanks).toBe(4)
+})

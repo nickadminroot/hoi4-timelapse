@@ -38,7 +38,7 @@ export const rows: Record<string, [Sign, string]> = {
   soldiers: ['soldier', msg.manpower],
   issued_ic: ['crate', msg.equipmentIc],
   field_artillery: ['gun', msg.companiesGuns],
-  tanks: ['tank', msg.tanks],
+  tanks: ['tank', msg.lossesArmour],
   planes: ['plane', msg.aircraft],
   org_damage: ['battle', text.toOrg],
   str_damage: ['shield', text.toStrength],
@@ -47,8 +47,8 @@ for (const { key, title, cost } of lossRows)
   rows[key] = [lossIcons[key], cost ? title + ' · ' + msg.lossesUnits : title]
 export const byCost = tr('по IC', 'by IC')
 export const equipmentNote = tr(
-  'Техника и её потери в IC. Орудия, танки и самолёты в штуках. Сравнение по IC.',
-  'Equipment and its losses in IC. Guns, tanks and aircraft in units. Comparisons by IC.',
+  'Техника и её потери в IC. Орудия, бронетехника и самолёты в штуках. Сравнение по IC.',
+  'Equipment and its losses in IC. Guns, armoured vehicles and aircraft in units. Comparisons by IC.',
 )
 export function amount({ value, sign }: Reading, digits = 0) {
   if (value == null) return '—'

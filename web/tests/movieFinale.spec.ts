@@ -282,7 +282,7 @@ for (const [lang, { messages }] of Object.entries(languages)) {
         messages.finale.recentLosses,
         messages.finale.frontLosses,
         messages.companiesGuns,
-        messages.tanks,
+        messages.lossesArmour,
         messages.lossesManpower,
         '75%',
         '25%',

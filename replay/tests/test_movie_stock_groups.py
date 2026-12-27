@@ -43,7 +43,7 @@ class MovieStockGroups(unittest.TestCase):
             [(kind, unit, seq, m, n) for seq, (m, n) in enumerate(stock.items())],
         )
 
-    def test_only_front_guns_and_tanks_form_subsets_of_ground_ic(self):
+    def test_only_front_guns_and_armour_form_subsets_of_ground_ic(self):
         self.model(1, "artillery_equipment_1", "other", 5)
         self.model(2, "spg", "tank_artillery", 19)
         self.model(3, "motorized_rocket_equipment_1", "other", 4)
@@ -61,9 +61,19 @@ class MovieStockGroups(unittest.TestCase):
         self.unit("D", 2, 500.01, stock)
         result = inventory(self.db, {}, 2, lambda _: self.fronts)
         self.assertEqual(
-            result[42][1]["east"], [77.125, 1.5, 23.125, 0.25, 36, 0.75, 0, 0]
+            result[42][1]["east"],
+            [77.125, 1.5, 13.625, 0.25, 58.5, 0.75, 0, 0, 3.375, 6.25],
         )
-        self.assertEqual(result[42][1]["west"], [0] * 8)
+        self.assertEqual(result[42][1]["west"], [0] * 10)
+
+    def test_special_chassis_and_uncategorised_mod_variants(self):
+        self.model(1, "flame", "tank_flame", 10)
+        self.model(2, "floating", "tank_amphibious", 12)
+        self.model(3, "custom_tank_chassis_2", "other", 15)
+        self.model(4, "motorized_equipment_1", "other", 3)
+        self.unit("D", 1, 0, {m: 100000 for m in range(1, 5)})
+        values = inventory(self.db, {}, 2, lambda _: self.fronts)
+        self.assertEqual(values[42][1]["east"], [40, 0, 0, 0, 37, 0, 0, 0, 0, 3])
 
     def test_distant_wings_use_actual_stock_and_owner_prices_in_a_new_cache(self):
         self.model(1, "airframe", "aircraft", 40)
@@ -79,10 +89,10 @@ class MovieStockGroups(unittest.TestCase):
             store(folder / "meta.gz", {"scale": 2})
             (folder / "frames").mkdir()
             store(folder / "frames/1.gz", {"fronts": self.fronts})
-            legacy = folder / f"front-stock-{DEFAULT_RADIUS}-v1.gz"
+            legacy = folder / f"front-stock-{DEFAULT_RADIUS}-v2.gz"
             store(legacy, {42: {1: {"east": [0, 0], "west": [0, 0]}}})
             before = legacy.read_bytes()
-            expected = {"east": [0, 0, 0, 0, 0, 0, 80, 1.25], "west": [0] * 8}
+            expected = {"east": [0, 0, 0, 0, 0, 0, 80, 1.25, 0, 0], "west": [0] * 10}
             self.assertEqual(front_stock(self.db, folder)[42][1], expected)
             self.assertEqual(front_stock(None, folder)["42"]["1"], expected)
             self.assertEqual(legacy.read_bytes(), before)

@@ -107,13 +107,14 @@ class LossTest(unittest.TestCase):
         )
         self.assertNotIn(1, values[41])
         self.assertEqual(
-            values[41][2], {"west": [0] * 8, "east": [39.62, 0, 0, 0, 37.5, 0, 40, 0]}
+            values[41][2],
+            {"west": [0] * 10, "east": [39.62, 0, 0, 0, 37.5, 0, 40, 0, 0, 2.5]},
         )
         self.assertEqual(
-            values[42][2], {"west": [0, 0.25, 0, 0, 0, 0, 0, 0], "east": [0] * 8}
+            values[42][2], {"west": [0, 0.25, 0, 0, 0, 0, 0, 0, 0, 0], "east": [0] * 10}
         )
         # The tank design has no price yet on the new timeline.
-        self.assertEqual(values[41][5]["east"], [0, 1, 0, 0, 0, 1, 0, 0])
+        self.assertEqual(values[41][5]["east"], [0, 1, 0, 0, 0, 1, 0, 0, 0, 1])
 
     def test_movie_front_stock_uses_archived_rules_and_caches_the_original_sides(self):
         db = self.db
@@ -137,7 +138,9 @@ class LossTest(unittest.TestCase):
             for i in range(1, 6):
                 store(folder / "frames" / f"{i}.gz", frame(i))
             original = json.loads(json.dumps(front_stock(db, folder)))
-            self.assertEqual(original["41"]["2"]["east"], [2.4, 0, 0, 0, 0, 0, 0, 0])
+            self.assertEqual(
+                original["41"]["2"]["east"], [2.4, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            )
             self.assertEqual(front_stock(None, folder), original)
 
     def test_report_duplicates_equipment_log_and_unique_opponent(self):
