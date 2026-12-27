@@ -66,8 +66,12 @@ function fixture(count: number) {
   const accent = Object.fromEntries(sides.map((s, i) => [s, `#34567${i}`]))
   const labels: string[] = [],
     glyphs: string[] = [],
+    marks: string[] = [],
+    rules: number[] = [],
     flags: string[] = []
-  const bars: { x: number; y: number; h: number; color: string }[] = []
+  const bars: { x: number; y: number; w: number; h: number; color: string }[] = []
+  const icons: { x: number; y: number }[] = [],
+    numbers: { x: number; y: number; text: string }[] = []
   const a = {
     c: { measureText: (text: string) => ({ width: text.length * 10 }) },
     stats,
@@ -76,37 +80,62 @@ function fixture(count: number) {
     repo: { meta: { frames } },
     headingText() {},
     small() {},
-    line() {},
+    line(_x: number, _y: number, _x2: number, _y2: number, color: string, width: number) {
+      if (color === '#203642') rules.push(width)
+    },
     flag(tag: string, side: Side) {
       return `${tag}/${side}`
     },
     flagMark(image: string) {
       flags.push(image)
     },
-    glyph(key: string) {
+    glyph(key: string, x: number, y: number, _size: number, _color: string, lost?: boolean) {
+      if (lost) marks.push(key)
+      if (y > 300) icons.push({ x, y })
       glyphs.push(key)
     },
     label(text: string, x: number, y: number) {
       if (!Number.isFinite(x + y)) throw Error(`Invalid position for ${text}`)
+      if (y > 300) numbers.push({ x, y, text })
       labels.push(text)
     },
     bar(x: number, y: number, w: number, h: number, color: string) {
       if (!Number.isFinite(x + y + w + h)) throw Error('Invalid bar geometry')
-      if (w > 100 && color !== '#22354008') bars.push({ x, y, h, color })
+      if (w > 64 && !['#22354008', '#9c32220b'].includes(color)) bars.push({ x, y, w, h, color })
     },
   } as unknown as PageArt
   function sheets() {
     return campYearSheets(a, sides, scene.title, scene)
   }
   async function draw(key: string) {
-    labels.length = glyphs.length = flags.length = bars.length = 0
+    rules.length = marks.length = labels.length = glyphs.length = flags.length = bars.length = 0
+    icons.length = numbers.length = 0
     const sheet = sheets().find((s) => s.key === key)!
     await sheet.draw()
+    if (key !== 'casualties') {
+      expect(labels.filter((s) => s.includes(units))).toHaveLength(1)
+      expect(labels.some((s) => /\d\s*(шт\.|units|IC)/.test(s))).toBe(false)
+    }
     expect(bars.every(({ x, y, h }) => x > 0 && x < sheet.width && y + h > 0 && y + h < sheet.height)).toBe(
       true,
     )
   }
-  return { stats, sides, names, accent, sheets, draw, labels, glyphs, bars, flags }
+  return {
+    stats,
+    sides,
+    names,
+    accent,
+    sheets,
+    draw,
+    labels,
+    glyphs,
+    icons,
+    numbers,
+    bars,
+    flags,
+    marks,
+    rules,
+  }
 }
 
 test('six annual sheets preserve the selected scene, camp order, IC geometry and unit labels', async () => {
@@ -133,13 +162,33 @@ test('six annual sheets preserve the selected scene, camp order, IC geometry and
   expect(fourth.h).toBeLessThan(0)
   expect(fourth.h / loss.h).toBeCloseTo(-2)
   expect(balance.h).toBeCloseTo(-loss.h)
-  expect(f.labels).toEqual(expect.arrayContaining([`6 ${units}`, `+5 ${units}`, `0 ${units}`, '—']))
+  expect(f.labels).toEqual(expect.arrayContaining(['6', '+5', '0', '—']))
   expect(f.glyphs).toContain('light')
+  expect(f.marks).toEqual(Array(4).fill('light'))
+  expect(f.rules).toEqual([6])
+  expect(loss.y - fourth.y).toBe(12)
   await f.draw('production')
-  expect(f.labels).toEqual(
-    expect.arrayContaining(['400 IC', '200 IC', '+200 IC', `6 ${units}`, `+5 ${units}`]),
-  )
+  expect(f.labels).toEqual(expect.arrayContaining(['IC', '400', '200', '+200', '6', '+5']))
   expect(f.glyphs).toContain('tanks')
+})
+
+test('seven years and three camps keep icons above figures, including small callouts', async () => {
+  const f = fixture(3)
+  f.stats.years = [1936, 1937, 1938, 1939, 1940, 1941, 1942]
+  f.stats.ends = f.stats.years.map(() => 3)
+  f.stats.partial = []
+  const side = f.stats.sides[f.sides[2]]
+  side.production.tanks[1940] = 30000
+  side.productionTypes!.tanks = { light: { 1940: 29997 }, heavy: { 1940: 1 }, flame: { 1940: 2 } }
+  side.units!.productionTypes!.tanks = { light: { 1940: 4 }, heavy: { 1940: 1 }, flame: { 1940: 2 } }
+  for (const sheet of f.sheets()) expect(sheet.width).toBeLessThan(2800)
+  await f.draw('tank-production')
+  expect(f.bars.length).toBeGreaterThan(9)
+  expect(f.bars.every(({ w }) => w <= 105)).toBe(true)
+  expect(f.icons).toHaveLength(f.bars.length)
+  for (const icon of f.icons) {
+    expect(f.numbers.some(({ x, y }) => x === icon.x && y > icon.y + 17 && y < icon.y + 30)).toBe(true)
+  }
 })
 
 test('continuations use one scale, preserve small components and show every camp once', async () => {
@@ -180,9 +229,7 @@ test('naval balance separates IC gains and deficits, with signed counts and no f
   await f.draw('naval-production')
   expect(f.glyphs).toEqual(expect.arrayContaining(['submarine', 'convoy']))
   expect(f.glyphs).not.toContain('capitalShip')
-  expect(f.labels).toEqual(
-    expect.arrayContaining([`1 ${units}`, `5 ${units}`, `−4 ${units}`, `−1 ${units}`, `−3 ${units}`]),
-  )
+  expect(f.labels).toEqual(expect.arrayContaining(['1', '5', '−4', '−1', '−3', tr('морской IC', 'naval IC')]))
   expect(f.bars).toHaveLength(5)
   expect(f.bars[3].h / f.bars[0].h).toBeCloseTo(75 / 120)
   expect(f.bars[4].h / f.bars[0].h).toBeCloseTo(-30 / 120)
@@ -193,8 +240,11 @@ test('casualties use country flags and distinguish a recorded zero from an uncov
   f.stats.sides[f.sides[0]].casualties = {}
   f.stats.ends[1] = null
   await f.draw('casualties')
+  expect(f.marks).toEqual([])
+  expect(f.rules).toEqual([])
   expect(f.flags).toEqual(['TAG2/F:M8', 'TAG3/F:M9', 'TAG4/F:M10'])
-  expect(f.labels).toContain(tr('0 чел.', '0 people'))
+  expect(f.labels).toContain(tr('чел.', 'people'))
+  expect(f.labels.filter((s) => s === '0')).toHaveLength(2) // axis and one observed zero
   expect(f.labels.filter((s) => s === '—')).toHaveLength(5)
   expect(f.labels.some((s) => s.includes(units))).toBe(false)
   expect(f.bars.map((b) => b.color)).toEqual(f.sides.slice(1).map((s) => f.accent[s]))
@@ -215,8 +265,9 @@ test('aircraft roles and mod equipment keep their own counts, unknown prices lea
   first.aircraftICGaps = [1940]
   await f.draw('aircraft-production')
   expect(f.glyphs).toContain('heavy_fighter')
+  expect(f.marks).toEqual(['heavy_fighter'])
   expect(f.glyphs).not.toContain('fighter')
-  expect(f.labels).toContain(`+1 ${units}`)
+  expect(f.labels).toContain('+1')
   expect(f.bars).toHaveLength(3)
   expect(f.bars[0].color).toBe(f.accent[f.sides[3]])
   expect(f.bars[0].h / f.bars[1].h).toBeCloseTo(-1.5)
@@ -227,6 +278,6 @@ test('aircraft roles and mod equipment keep their own counts, unknown prices lea
   last.units!.productionTypes!.general = { mod_type: { 1940: 73 } }
   await f.draw('equipment-production')
   expect(f.glyphs).toContain('other')
-  expect(f.labels).toEqual(expect.arrayContaining([`73 ${units}`, `+73 ${units}`]))
+  expect(f.labels).toEqual(expect.arrayContaining(['73', '+73']))
   expect(f.bars).toHaveLength(2)
 })

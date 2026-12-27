@@ -3,9 +3,10 @@ import { fmt } from '../src/data'
 import { msg } from '../src/i18n'
 import { absoluteAxis } from './absoluteAxis'
 import { annualBalance, annualGeometry, balanceText, reading, signed } from './annualBalance'
+import { annualGuide, bandHeight, bandLabel } from './bandLabels'
 import { yearTick } from './contributionPage'
 import { equipmentName, families, groups, outputYears, type Band, type Column, type Side } from './finaleData'
-import { hair, ink, mix, muted, tr, type PageArt } from './pageArt'
+import { hair, ink, lossAxis, lossGap, mix, muted, tr, type PageArt } from './pageArt'
 import { quantityText } from './quantities'
 import { comparisons, type Scene } from './scene'
 import { contrast } from './sectorLabel'
@@ -33,23 +34,24 @@ const names: Record<string, string> = {
   misc_air: tr('Другие роли', 'Other roles'),
   rest: msg.finale.otherCountries,
 }
-const pieces = tr('шт.', 'units')
 const perPage = 4,
-  lineHeight = 30
+  lineHeight = 52
 
-// Small segments have their own compact key beyond the total, in the same
-// order as the stack. Reserve only the part that extends past the tallest bar.
-function extent(rows: Column[], scale: number, span: number) {
-  return Math.max(
-    span,
-    ...rows.map((row) => {
-      const height = (row.value ?? 0) * scale
-      if (!height) return 0
-      const sum = row.bands.reduce((n, b) => n + b.amount, 0)
-      const small = row.bands.filter((b) => (height * b.amount) / sum < lineHeight).length
-      return height + small * lineHeight
-    }),
-  )
+// Short counts can share a row. Keep large counts on their own so the
+// thousands separator never looks like the gap between adjacent labels.
+function calloutRows(bands: Band[], text: (b: Band) => string) {
+  const rows: Band[][] = []
+  for (const band of bands) {
+    const last = rows.at(-1)
+    if (
+      bands.length > 2 &&
+      last?.length === 1 &&
+      [last[0], band].every((b) => text(b).replace(/\s/g, '').length <= 5)
+    )
+      last.push(band)
+    else rows.push([band])
+  }
+  return rows
 }
 
 function sheets(
@@ -63,13 +65,14 @@ function sheets(
   const chart = annualBalance(a.repo, scene, a.stats, metric, sides)
   const { columns, totals, losses } = chart
   const people = metric === 'casualties'
-  const unit = people ? tr('чел.', 'people') : metric === 'production' ? 'IC' : pieces
-  const axis = people ? unit : metric === 'navalProduction' ? tr('морской IC', 'naval IC') : 'IC'
-  const value = (s: string, suffix = unit) => (s === '—' ? s : `${s} ${suffix}`)
+  const axis = people
+    ? tr('чел.', 'people')
+    : metric === 'navalProduction'
+      ? tr('морской IC', 'naval IC')
+      : 'IC'
   type Measure = Omit<Column, 'bands'>
-  const amount = (r: Measure) => value(quantityText(reading(r, metric)))
-  const balance = (made: Measure, lost: Measure) =>
-    value(balanceText(reading(made, metric), reading(lost, metric)))
+  const amount = (r: Measure) => quantityText(reading(r, metric))
+  const balance = (made: Measure, lost: Measure) => balanceText(reading(made, metric), reading(lost, metric))
   const rows = columns.flat(),
     debts = losses?.columns.flat() ?? []
   const records = [...rows, ...debts]
@@ -85,37 +88,54 @@ function sheets(
   }
   // Set extrema, tints and scale once across all continuations. Both signs
   // of a mixed balance need room, including when its net is exactly zero.
-  const height = records.some((r) => r.value) ? (losses ? 1380 : 930) : 200
+  const height = records.some((r) => r.value) ? (losses ? 1200 : 930) : 200
   const layout = annualGeometry(chart, 0, height, 0)
   const { scale, changes } = layout
-  const left = 162,
-    right = 88
-  const width = Math.max(2440, left + right + columns.length * (Math.min(perPage, sides.length) * 158 + 30))
+  const left = 150,
+    right = 60
+  const gap = 22
+  const width = Math.max(1920, left + right + columns.length * (Math.min(perPage, sides.length) * 108 + gap))
   const span = width - left - right,
     space = span / columns.length
   const perLine = Math.floor(span / 300),
     legendRows = Math.ceil(keys.length / perLine)
-  const top = 346 + legendRows * 50
+  const top = 366 + legendRows * 50
   const below = layout.divider - layout.base
   const up = layout.balanceBase - layout.divider,
     down = layout.bottom - layout.balanceBase
-  const base = top + extent(rows, scale, layout.base)
-  const divider = base + extent(debts, scale, below) + 84
+  const detail = (b: Band, net: boolean) =>
+    people ? fmt(b.amount) : net ? signed(b.units?.value ?? null) : quantityText(b.units ?? { value: null })
+  // Reserve exactly the same lines that will be drawn, across all pages.
+  function extent(rows: Column[], span: number, net = false) {
+    return Math.max(
+      span,
+      ...rows.map((row) => {
+        const height = (row.value ?? 0) * scale
+        if (!height) return 0
+        const sum = row.bands.reduce((n, b) => n + b.amount, 0)
+        const small = row.bands.filter((b) => (height * b.amount) / sum < bandHeight)
+        return height + calloutRows(small, (b) => detail(b, net)).length * lineHeight
+      }),
+    )
+  }
+  const base = top + extent(rows, layout.base)
+  const gutter = losses ? lossGap : 0
+  const divider = base + extent(debts, below) + 84 + gutter
   const balances = changes.flat()
   const zero =
     divider +
     172 +
     extent(
       balances.map((r) => r.gain),
-      scale,
       up,
+      true,
     )
   const end = losses
     ? zero +
       extent(
         balances.map((r) => r.deficit),
-        scale,
         down,
+        true,
       ) +
       66
     : divider
@@ -148,12 +168,13 @@ function sheets(
     for (const dir of [-1, 1]) {
       const h = dir < 0 ? above : below
       for (let n = step; n * scale <= h + 0.01; n += step) {
-        const y = origin + dir * n * scale
+        const y = origin + dir * (n * scale + (net ? 0 : gutter))
         a.line(left, y, left + span, y, hair)
         barLabel(a, net ? signed(-dir * n) : fmt(n), left - 14, y, 21, 560, 'right', muted, left - 32)
       }
     }
-    a.line(left, origin, left + span, origin, '#263d47c9', 2.3)
+    if (losses && !net) lossAxis(a, left, origin, left + span)
+    else a.line(left, origin, left + span, origin, '#263d47c9', 2.3)
     a.label('0', left - 14, origin, 23, 710, 'right', muted)
   }
 
@@ -177,37 +198,38 @@ function sheets(
       a.bar(x - w / 2, origin, w, dir * height, a.accent[side])
       return
     }
-    let y = origin,
-      outside = 0
+    let y = origin
+    const outside: Band[] = []
     const marker = (band: Band, cx: number, cy: number, size: number, fg: string) => {
       if (people && band.key !== 'rest') {
         const image = a.flag(band.key, side)
         if (image) a.flagMark(image, cx - size / 2, cy, size)
         else a.label(band.key, cx, cy, 18, 750, 'center', fg, size)
-      } else a.glyph(band.key, cx, cy, size, fg)
+      } else a.glyph(band.key, cx, cy, size, fg, dir > 0 && !net && !people)
     }
     for (const [i, b] of row.bands.entries()) {
       const h = (height * b.amount) / sum,
-        gap = i ? Math.min(1.5, h * 0.1) : 0
+        gap = i ? Math.min(dir > 0 && !net ? 2.5 : 1.5, h * 0.1) : 0
       const center = y + (dir * (h + gap)) / 2
       const fill = tone(side, b.key, i),
         fg = contrast(fill, 135)
       a.bar(x - w / 2, y + dir * gap, w, dir * (h - gap), fill)
       y += dir * h
-      const text = people
-        ? fmt(b.amount)
-        : value(net ? signed(b.units?.value ?? null) : quantityText(b.units ?? { value: null }), pieces)
-      if (h >= 61) {
-        marker(b, x, center - 13, 43, fg)
-        barLabel(a, text, x, center + 14, 22, 710, 'center', fg, w - 8)
-      } else if (h >= lineHeight) {
-        marker(b, x - w / 2 + 21, center, 33, fg)
-        barLabel(a, text, x + 19, center, 21, 700, 'center', fg, w - 45)
-      } else {
-        const cy = tip + dir * ((label ? 56 : 23) + outside++ * lineHeight)
-        a.bar(x - w / 2, cy - 12, 39, 24, fill)
-        marker(b, x - w / 2 + 19.5, cy, 32, fg)
-        barLabel(a, text, x + 21, cy, 21, 670, 'center', color, w - 43)
+      if (h >= bandHeight) {
+        const { iconY, textY, size } = bandLabel(center, h)
+        marker(b, x, iconY, size, fg)
+        barLabel(a, detail(b, net), x, textY, 22, 710, 'center', fg, w - 6)
+      } else outside.push(b)
+    }
+    for (const [i, line] of calloutRows(outside, (b) => detail(b, net)).entries()) {
+      const cy = tip + dir * ((label ? 46 : 8) + (i + 0.5) * lineHeight)
+      const dx = w / line.length
+      for (const [j, b] of line.entries()) {
+        const cx = x + (j - (line.length - 1) / 2) * dx
+        const fill = tone(side, b.key, row.bands.indexOf(b))
+        a.bar(cx - 18, cy - 22, 36, 21, fill)
+        marker(b, cx, cy - 11.5, 30, contrast(fill, 135))
+        barLabel(a, detail(b, net), cx, cy + 11, 20, 680, 'center', color, dx - 10)
       }
     }
   }
@@ -216,7 +238,7 @@ function sheets(
     const start = p * perPage,
       page = sides.slice(start, start + perPage)
     const label = pages === 1 ? titles[metric] : `${titles[metric]} · ${p + 1}/${pages}`
-    const stride = Math.min(190, (space - 30) / page.length),
+    const stride = Math.min(116, (space - gap) / page.length),
       w = stride - 12
     return {
       key: p ? `${key}-${p + 1}` : key,
@@ -227,12 +249,7 @@ function sheets(
       draw: () => {
         a.headingText(label, left, 76, span * 0.37)
         a.small(title, left + span, 52, 'right', muted, span * 0.37)
-        const guide = people
-          ? tr('Потери по странам', 'Casualties by country')
-          : metric === 'production'
-            ? tr('Итоги в IC · внутри столбцов — шт.', 'Totals in IC · components in units')
-            : tr(`В штуках · высота по стоимости в ${axis}`, `Units · height by cost in ${axis}`)
-        a.label(guide, left + span, 96, 27, 620, 'right', muted, span * 0.37)
+        a.label(annualGuide(metric), left + span, 96, 27, 620, 'right', muted, span * 0.37)
         for (const [i, k] of keys.entries()) {
           const row = Math.floor(i / perLine),
             n = Math.min(perLine, keys.length - row * perLine)
@@ -245,7 +262,7 @@ function sheets(
           a.glyph(k, x + 32, y, 52, contrast(tone(page[0], k), 135))
           a.label(names[k], x + 77, y, 25, 620, 'left', ink, dx - 88)
         }
-        const head = top - 161,
+        const head = top - 181,
           slot = span / page.length
         a.line(left, head - 34, left + span, head - 34)
         a.label(tr('За весь период', 'Full period'), left - 14, head + 46, 20, 620, 'right', muted, left - 32)
@@ -274,14 +291,15 @@ function sheets(
             span * 0.23,
           )
         }
-        a.label(axis, left - 14, top - 64, 23, 710, 'right', muted, left - 32)
-        if (losses) a.label(axis, left - 14, divider + 100, 23, 710, 'right', muted, left - 32)
+        a.label(axis, left - 14, top - 84, 23, 710, 'right', muted, left - 32)
+        if (losses) a.label(axis, left - 14, divider + 84, 23, 710, 'right', muted, left - 32)
         for (const i of columns.keys()) {
           const x = left + space * i
-          if (i % 2 === 0) a.bar(x, top - 80, space, end - top + 80, '#22354008')
-          yearTick(a, ticks, i, x + space / 2, top - 64, space)
-          if (losses) yearTick(a, ticks, i, x + space / 2, divider + 100, space)
+          if (i % 2 === 0) a.bar(x, top - 100, space, end - top + 100, '#22354008')
+          yearTick(a, ticks, i, x + space / 2, top - 84, space)
+          if (losses) yearTick(a, ticks, i, x + space / 2, divider + 84, space)
         }
+        if (losses) a.bar(left, base + gutter, span, divider - base - gutter, '#9c32220b')
         grid(base, layout.base, below)
         if (losses) grid(zero, up, down, true)
         for (const [i, year] of columns.entries()) {
@@ -290,13 +308,13 @@ function sheets(
             const k = start + j,
               made = year[k]
             // A short swatch keeps zero and missing columns identifiable.
-            a.line(x - 23, top - 45, x + 23, top - 45, a.accent[side], 4)
-            stack(made, side, base, x, w, -1, amount(made))
+            a.line(x - 23, top - 65, x + 23, top - 65, a.accent[side], 4)
+            stack(made, side, base - gutter, x, w, -1, amount(made))
             if (!losses) continue
-            a.line(x - 23, divider + 122, x + 23, divider + 122, a.accent[side], 4)
+            a.line(x - 23, divider + 106, x + 23, divider + 106, a.accent[side], 4)
             const lost = losses.columns[i][k],
               { net, gain, deficit } = changes[i][k]
-            stack(lost, side, base, x, w, 1, amount(lost))
+            stack(lost, side, base + gutter, x, w, 1, amount(lost))
             const delta = balance(made, lost),
               negative = (net ?? 0) < 0
             stack(gain, side, zero, x, w, -1, negative ? undefined : delta, true)
