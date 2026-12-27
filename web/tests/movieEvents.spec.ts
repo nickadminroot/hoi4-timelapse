@@ -196,3 +196,31 @@ test('the studio shows tank subsets at the observation and each outcome without 
   expect(read(2).small).toEqual([{ flags: ['A'] }, '2 див.'])
   expect(incidentBadge(repo, moment(1), e, spec)!.badge.rows[0][1]).toBe('2 див.')
 })
+
+test('an unresolved pocket reports only losses already observed and keeps the surviving force visible', () => {
+  const e = {
+    frame: 2,
+    province: 14,
+    a: 'A',
+    episode: {
+      type: 'pocket',
+      end: null,
+      lost: 2,
+      roster: [
+        { id: 1, tag: 'A', first: 2, until: 3, status: 'lost' },
+        { id: 2, tag: 'A', first: 2, until: 4, status: 'lost' },
+        { id: 3, tag: 'A', first: 2, until: null, status: 'inside' },
+      ],
+      samples: [2, 3, 4].map((frame) => ({ frame, province: 14, ring: true, count: 5 - frame, people: 20 })),
+    },
+  } as Occurrence
+  const read = (i: number) =>
+    incidentBadge(repo, moment(i), e, spec, { samples: {}, lostAt: [4] })!.badge.rows
+  expect(read(1)).toHaveLength(1)
+  expect(read(2)[1]).toEqual([{ icon: 'lost' }, 'Потери ≈1 див.'])
+  expect(read(3)).toEqual([
+    [{ flags: ['A'] }, '1 див.', { icon: 'soldier' }, '20'],
+    [{ icon: 'lost' }, 'Потери ≈2 (1 танк.) див.'],
+  ])
+  expect(read(1)).toHaveLength(1)
+})

@@ -519,3 +519,32 @@ test('parallel insets have independent timelines and reserve each event exactly 
     }),
   ).toThrow(/begins after/)
 })
+
+test('two left theatre windows can run next to both chart slots and switch on the same save', () => {
+  const upper = {
+    view,
+    from: 4,
+    to: 5,
+    slot: 'upperLeft' as const,
+    clip: true,
+    events: [{ key: 'sea-8-44-3', hold: 8 }],
+  }
+  const next = { view, from: 5, to: 9, slot: 'upperLeft' as const, clip: true }
+  const lower = { view, from: 1, to: 9, slot: 'lowerLeft' as const, clip: true }
+  const t = schedule(repo, {
+    ...scene,
+    pace: [[0.75, 9]],
+    insets: [upper, next, lower, { track: 15, view }, { from: 1, to: 5, view, slot: 'bottom' }],
+  })
+  const during = t.second(4) + 1
+  expect(insetAt(t, during, 'upperLeft')?.cut.spec).toBe(upper)
+  expect(insetAt(t, during, 'lowerLeft')?.cut.spec).toBe(lower)
+  expect(insetAt(t, during)?.opacity).toBe(1)
+  expect(insetAt(t, during, 'bottom')?.opacity).toBe(1)
+  expect(insetAt(t, t.second(5), 'upperLeft')?.cut.spec).toBe(next)
+  expect(insetAt(t, 27, 'upperLeft')?.opacity).toBe(1)
+  expect(insetAt(t, 27, 'lowerLeft')?.opacity).toBe(1)
+  expect(() => schedule(repo, { ...scene, insets: [upper, { ...next, from: 4 }] })).toThrow(/Overlapping/)
+  expect(() => schedule(repo, { ...scene, insets: [{ ...upper, from: 7, to: 8 }] })).toThrow(/outside/)
+  expect(() => schedule(repo, { ...scene, insets: [{ ...upper, from: 1, to: 2 }] })).toThrow(/outside/)
+})

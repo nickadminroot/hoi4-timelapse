@@ -63,7 +63,21 @@ def pocket_armor(db, root, events, first, last):
             if len(inside) == count:
                 samples[n] = sum(tank(n, unit) for unit in inside)
         counts = Counter()
-        if ep["end"] is not None and first <= ep["end"] <= last:
+        partial = {}
+        if ep["end"] is None:
+            # A pocket still present on the last save can already have losses.
+            # Keep one date per lost tank division, including simultaneous losses.
+            dates = sorted(
+                u["until"]
+                for unit, u in roster.items()
+                if u["status"] == "lost"
+                and u["until"] is not None
+                and u["until"] <= last
+                and tank(u["until"] - 1, unit)
+            )
+            if dates:
+                partial["lostAt"] = dates
+        elif first <= ep["end"] <= last:
             for unit, u in roster.items():
                 status, until = u["status"], u["until"]
                 if until is None or until > ep["end"]:
@@ -73,7 +87,7 @@ def pocket_armor(db, root, events, first, last):
                 n = until if status == "out" else until - 1
                 if tank(n, unit):
                     counts[status] += 1
-        result[name] = {"samples": samples, **counts}
+        result[name] = {"samples": samples, **counts, **partial}
     return result
 
 

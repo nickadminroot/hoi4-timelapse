@@ -252,7 +252,20 @@ def coverage(plan, manifest):
                 continue
             spec = scene["insets"][int(place.split(":")[1])]
             anchor = rows.get(spec.get("event"), {})
-            if spec.get("from", anchor.get("frame", 0)) > rows[k]["frame"]:
+            # A clipped shot may cut to an ongoing pocket. The outcome
+            # still has to fall in the shot and pass the frame audit.
+            if spec.get("clip") and "from" in spec and "to" in spec:
+                last = rows[k].get("end") or max(
+                    (
+                        v["until"]
+                        for v in rows[k]["losses"]
+                        if v.get("until") is not None and v["until"] <= manifest["to"]
+                    ),
+                    default=manifest["to"],
+                )
+                if not spec["from"] <= last <= spec["to"]:
+                    conflicts.append(f"{k} outcome outside its inset")
+            elif spec.get("from", anchor.get("frame", 0)) > rows[k]["frame"]:
                 conflicts.append(f"{k} starts before its inset")
     missing = [k for k in expected if k not in placed]
     return {

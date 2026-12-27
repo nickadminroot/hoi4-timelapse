@@ -53,3 +53,18 @@ test('an unmatched journal uses all confirmed sinkings and preserves incomplete 
     sunk: 8,
   })
 })
+
+test('paired bars preserve observed live and sunk IC when hulls disappear between saves', () => {
+  const data = navy()
+  data.output.unitsLower = true
+  data.owned.classes.destroyer = 4000
+  data.lost.classes.destroyer = 1100
+  data.output.classUnits!.carrier = { unitsLower: true }
+  const { rows, totals } = fleetRows(data, ['destroyer', 'carrier', 'battleship'], false, true)
+  expect(rows[0]).toMatchObject({ total: 32, extra: 5, sunk: 8, liveIC: 4000, lostIC: 1100 })
+  expect(rows[1]).toMatchObject({ made: null, lower: true })
+  expect(rows[2]).toMatchObject({ made: 0, total: 0, sunk: 0, liveIC: 0, lostIC: 0 })
+  expect(totals).toMatchObject({ made: null, extra: 5, lower: true, liveIC: 4000, lostIC: 1100 })
+  delete data.owned.classes.destroyer
+  expect(fleetRows(data, ['destroyer'], false, true).totals.liveIC).toBeNull()
+})

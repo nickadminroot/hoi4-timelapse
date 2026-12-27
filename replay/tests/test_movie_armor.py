@@ -65,7 +65,16 @@ class MovieArmor(unittest.TestCase):
         self.assertEqual(self.counts(3, 4), {"samples": {3: 1}, "lost": 1, "out": 1})
         self.assertEqual(self.counts(1, 3), {"samples": {1: 1, 2: 1, 3: 1}})
         self.ep["end"] = None
-        self.assertEqual(self.counts(), {"samples": {1: 1, 2: 1, 3: 1}})
+        self.assertEqual(self.counts(), {"samples": {1: 1, 2: 1, 3: 1}, "lostAt": [4]})
+
+    def test_open_pocket_counts_only_lost_tanks_by_observation(self):
+        self.ep["end"] = None
+        self.ep["roster"][1].update(status="lost")  # Tank in the last save before exit
+        self.ep["roster"][2].update(status="inside", until=None)
+        self.assertNotIn("lostAt", self.counts(last=2))
+        self.assertEqual(self.counts(last=3)["lostAt"], [3])
+        self.assertEqual(self.counts(first=4)["lostAt"], [3, 4])
+        self.assertNotIn("lost", self.counts())
 
     def test_escape_uses_the_first_save_outside_even_when_templates_change(self):
         self.db.execute(

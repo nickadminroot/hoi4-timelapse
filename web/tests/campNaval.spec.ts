@@ -3,7 +3,7 @@ import { Finale } from '../movie/finale'
 import type { Side, Totals } from '../movie/finaleData'
 import type { NavalData, NavalMetric } from '../movie/navalData'
 import { navalPair } from '../movie/navalPage'
-import type { Plan } from '../movie/scene'
+import type { NavalSides, Plan } from '../movie/scene'
 import type { Replay } from '../src/data'
 
 function metric(fields: Partial<NavalMetric> = {}): NavalMetric {
@@ -31,7 +31,7 @@ function fleet(): NavalData[Side] {
   }
 }
 
-function renderer(n: number) {
+function renderer(n: number, navalSides?: NavalSides) {
   const sides = Array.from({ length: n }, (_, i): Side => `F:M${i + 1}`)
   const naval: NavalData = Object.fromEntries(sides.map((s) => [s, fleet()]))
   const legend = Object.fromEntries(sides.map((s) => [s, `Лагерь ${s}`]))
@@ -52,13 +52,13 @@ function renderer(n: number) {
   const frames = [1939, 1940].map((year) => ({ date: `${year}-01-01 00:00`, hours: (year + 5000) * 8760 }))
   const movie = new Finale(
     new Proxy({}, { get: () => () => ({ addColorStop() {} }) }) as CanvasRenderingContext2D,
-    { meta: { frames } } as Replay,
+    { meta: { frames, factions: {} } } as Replay,
     {
       scene: { from: 1, to: 2, legend },
       finale: [
         ...sides.map((side) => ({ side, title: side })),
         { compare: 'camps', title: 'Лагеря' },
-        { compare: 'naval', title: 'Флот' },
+        { compare: 'naval', title: 'Флот', navalSides },
       ],
     } as Plan,
     { naval, sides: Object.fromEntries(sides.map((s) => [s, empty])), years: [1939], ends: [2], partial: [] },
@@ -149,4 +149,62 @@ test('per-camp pages keep just annual output and equipment mix even with a naval
     expect(sheets).toHaveLength(1)
     expect(sheets[0].width * sheets[0].height).toBe(1920 * 1080 * 2)
   }
+})
+
+test('a directed fleet comparison has one left fleet and two independent right rows on one IC scale', async () => {
+  const selected: NavalSides = ['F:M2', 'F:M1', 'F:M4']
+  const { movie, sides, naval, labels, bars, chapter } = renderer(4, selected)
+  const [a, b, c, d] = sides
+  for (const [i, side] of sides.entries()) {
+    const value = [100, 200, 900, 40][i]
+    const units = [12, 25, 85, 5][i]
+    naval[side].owned = metric({
+      value,
+      units,
+      classes: { destroyer: value },
+      classUnits: { destroyer: { units } },
+    })
+    naval[side].output = metric({ classUnits: { destroyer: { units: 4 }, convoy: { units: 975 } } })
+    naval[side].lost = metric({
+      value: 20,
+      units: 2,
+      classes: { destroyer: 20 },
+      classUnits: { destroyer: { units: 2 } },
+    })
+    naval[side].fleet = {
+      matched: false,
+      classes: { destroyer: { start: units - 2 + (side === d ? 1 : 0), extra: 0 } },
+      arrivals: {},
+    }
+  }
+  expect(() => navalPair(movie, sides, [a, b, b])).toThrow(/navalSides/)
+  expect(() => navalPair(movie, sides, [a, b, 'F:ABSENT'])).toThrow(/navalSides/)
+  const sheets = chapter(5)
+  expect(sheets).toHaveLength(1)
+  expect(sheets[0].camps).toEqual(selected.map((s) => movie.names[s]))
+  const old = globalThis.Path2D
+  Reflect.set(globalThis, 'Path2D', class {})
+  try {
+    await sheets[0].draw()
+    const all = labels.map((label) => label.text)
+    expect(all).toEqual(expect.arrayContaining(['25', '12', '5', 'Разница −1']))
+    expect(all).not.toContain(movie.names[c])
+    expect(all).not.toContain('975')
+    const [left, upper, lower] = selected.map((side) =>
+      bars.find((bar) => bar.color === movie.accent[side] && bar.height === (side === b ? 28 : 19))!,
+    )
+    expect(upper.x).toBe(lower.x)
+    expect(upper.y).toBeLessThan(left.y)
+    expect(lower.y).toBeGreaterThan(left.y)
+    expect(upper.width).toBeCloseTo(-left.width / 2)
+    expect(lower.width).toBeCloseTo(-left.width / 5)
+    labels.length = 0
+    movie.draw(0.9)
+    expect(labels.map((l) => l.text)).toEqual(expect.arrayContaining(['25', '12', '5', 'Разница −1']))
+  } finally {
+    if (old) globalThis.Path2D = old
+    else Reflect.deleteProperty(globalThis, 'Path2D')
+  }
+  // This selection belongs to the navy page only.
+  expect(chapter(4)[0].camps).toEqual(sides.map((s) => movie.names[s]))
 })

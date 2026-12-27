@@ -406,6 +406,15 @@ class Pockets(unittest.TestCase):
         self.assertFalse(coverage(plan, result)["ok"])
         plan["scene"]["insets"][0]["from"] = 2
         self.assertTrue(coverage(plan, result)["ok"])
+        cut = plan["scene"]["insets"][0]
+        cut.update({"clip": True, "from": 3})
+        self.assertTrue(coverage(plan, result)["ok"])
+        cut.update({"from": 1, "to": 2})
+        self.assertIn(f"{k} outcome outside its inset", coverage(plan, result)["conflicts"])
+        result["events"][0]["end"] = None
+        self.assertFalse(coverage(plan, result)["ok"])
+        cut["to"] = 3
+        self.assertTrue(coverage(plan, result)["ok"])
         plan["playerPeriods"] = {"AAA": [[1, 1]]}
         self.assertFalse(coverage(plan, result)["ok"])
 

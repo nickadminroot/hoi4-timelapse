@@ -32,7 +32,7 @@ import {
   type Options,
   type Snapshot,
 } from '../src/data'
-import { incidentBadge, freeCaption, withPockets, type PocketArmor } from './events'
+import { incidentBadge, freeCaption, observedLosses, withPockets, type PocketArmor } from './events'
 import { eventPulse, placeEvent, type Point, type Box } from '../src/eventPulse'
 import { cityBadge, drawBadge, layoutBadge } from '../src/eventBadge'
 import { drawRivers } from '../src/rivers'
@@ -51,8 +51,8 @@ import {
   H,
   camera,
   column,
-  insetHeight,
-  lowerInset,
+  insetSlots,
+  type InsetSlot,
   insetAt,
   schedule,
   type Schedule,
@@ -75,7 +75,8 @@ const flagAt = (m: Moment) => (tag: string) => flags.get(repo.flag(tag, m.left) 
 let repo: Replay, scene: Scene, timeline: Schedule, sidebar: Sidebar, plan: Plan
 let finale: Finale | undefined
 let output: HTMLCanvasElement
-let main: MapLayer, inset: MapLayer | undefined, lower: MapLayer | undefined
+let main: MapLayer
+const layers = new Map<InsetSlot, MapLayer>()
 // Keep cameras, collision tests and layout in 1920 × 1080 coordinates. Only
 // the backing stores (including the WebGL viewport) use physical pixels.
 let density = 1
@@ -86,8 +87,7 @@ function sizeCanvas(c: CanvasRenderingContext2D, w: number, h: number) {
 }
 const video = document.createElement('canvas'),
   ctx = video.getContext('2d', { willReadFrequently: true })!
-const sideCanvas = document.createElement('canvas')
-// Keep the two WebGL drawing buffers independent. A small moving front in
+// Keep the WebGL drawing buffers independent. A small moving front in
 // the Pacific must not invalidate the cached full-resolution view of Europe.
 class MapLayer extends Overlay {
   readonly ground: Ground
@@ -199,8 +199,8 @@ export async function open(c: Campaign, p: Plan, scale = 0, armor: Record<string
     return scene.title
   }
   const codes = Object.keys(scene.legend)
-  if (!codes.length || codes.length > 3 || (scene.plot?.length ?? 0) > 3)
-    throw Error('Choose one to three sides in legend')
+  if (!codes.length || codes.length > 4 || (scene.plot?.length ?? 0) > 3)
+    throw Error('Choose one to four sides in legend and up to three area series')
   for (const k of codes) if (!repo.index[k]) throw Error('Unknown alliance or country: ' + k)
   for (const k of scene.plot ?? []) {
     if (faction(k)) throw Error('Use country tags for the area chart: ' + k)
@@ -215,12 +215,12 @@ export async function open(c: Campaign, p: Plan, scale = 0, armor: Record<string
     ),
   )
   main = new MapLayer(video, W, H)
-  inset = timeline.insets.some((c) => c.spec.slot !== 'bottom')
-    ? new MapLayer(sideCanvas, column.width, insetHeight)
-    : undefined
-  lower = timeline.insets.some((c) => c.spec.slot === 'bottom')
-    ? new MapLayer(document.createElement('canvas'), column.width, lowerInset.height)
-    : undefined
+  layers.clear()
+  for (const { spec } of timeline.insets) {
+    const slot = spec.slot ?? 'top'
+    const { width, height } = insetSlots[slot]
+    if (!layers.has(slot)) layers.set(slot, new MapLayer(document.createElement('canvas'), width, height))
+  }
   sidebar = new Sidebar(ctx, repo, scene, timeline, ink)
   const gl = main.ground.gl
   console.log(
@@ -585,6 +585,12 @@ async function draw(t: number, paint = true) {
   main.begin(m, scene.view, paint)
   const reserved = column.x + column.width + 13
   main.marks.push({ x: reserved / 2, y: H / 2, w: reserved, h: H })
+  const shots = Array.from(layers, ([slot, layer]) => {
+    const shot = insetAt(timeline, sec, slot)
+    const { x, y, width: w, height: h } = insetSlots[slot]
+    if (shot && x > reserved) main.marks.push({ x: x + w / 2, y: y + h / 2, w, h })
+    return { shot, layer, x, y }
+  })
   const visible = layoutEvents(main, timeline.events, m, sec, paint)
   const industryTime = { now: sec, second: timeline.second, from: scene.from }
   const active = insetAt(timeline, sec),
@@ -598,11 +604,8 @@ async function draw(t: number, paint = true) {
     localWar(m.left)
     sidebar.draw(m, sec, active?.opacity ?? 0, summary, trends, regional, secondary?.opacity)
   }
-  for (const [shot, layer, top] of [
-    [active, inset, column.top],
-    [secondary, lower, lowerInset.top],
-  ] as const) {
-    if (!shot || !layer) continue
+  for (const { shot, layer, x, y } of shots) {
+    if (!shot) continue
     const { cut, opacity } = shot,
       { spec } = cut
     layer.begin(m, spec.view, paint)
@@ -615,7 +618,16 @@ async function draw(t: number, paint = true) {
       layer.compose()
       ctx.save()
       ctx.globalAlpha = opacity
-      ctx.drawImage(layer.canvas, column.x - 16 * (1 - opacity), top, column.width, layer.h)
+      if (x > reserved) {
+        // A soft edge separates two seas with the same colour.
+        ctx.shadowColor = '#0b243856'
+        ctx.shadowBlur = density * 12
+        ctx.shadowOffsetY = density * 2
+        ctx.fillStyle = '#d7e5ef'
+        ctx.fillRect(x - 16 * (1 - opacity), y, layer.w, layer.h)
+        ctx.shadowColor = 'transparent'
+      }
+      ctx.drawImage(layer.canvas, x - 16 * (1 - opacity), y, layer.w, layer.h)
       ctx.restore()
     }
   }
@@ -640,10 +652,19 @@ export async function audit(count: number) {
   const frames = (spans: number[][]) => spans.reduce((n, [a, b]) => n + b - a, 0)
   return all.map(({ spec: { key }, e, end }) => {
     const spans = ranges.get(key)!
-    const result: { resultFrames?: number; resultSpans?: number[][] } = {}
+    const result: { resultFrames?: number; resultSpans?: number[][]; observedUntil?: number } = {}
     // Reading an opening is not evidence that the final loss was seen.
-    if (e?.episode?.end && e.episode.end <= scene.to) {
-      const start = Math.ceil((end * (count - 1)) / scene.seconds)
+    const ep = e?.episode
+    let since = end
+    if (ep?.type === 'pocket' && !ep.end && ep.lost) {
+      const lost = observedLosses(ep, scene.to)
+      if (lost.length) {
+        result.observedUntil = Math.max(...lost)
+        since = timeline.second(result.observedUntil)
+      }
+    }
+    if ((ep?.end && ep.end <= scene.to) || result.observedUntil) {
+      const start = Math.ceil((since * (count - 1)) / scene.seconds)
       result.resultSpans = spans.filter(([, b]) => b > start).map(([a, b]) => [Math.max(start, a), b])
       result.resultFrames = frames(result.resultSpans)
     }

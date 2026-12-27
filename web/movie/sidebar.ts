@@ -128,6 +128,19 @@ export class Sidebar {
   private legend(names: string[], colors: string[], y: number) {
     const slot = width / names.length
     const c = this.ctx
+    if (names.length === 4) {
+      c.font = `720 18px ${sans}`
+      const widths = names.map((name) => c.measureText(name).width)
+      const scale = (width - 4 * 17) / widths.reduce((a, b) => a + b)
+      let x = left
+      for (const [i, name] of names.entries()) {
+        const w = widths[i] * scale
+        this.line(x, y + 3, 5, colors[i], 16)
+        this.label(name, x + 9, y + 3, 18, 720, 'left', w, colors[i])
+        x += w + 17
+      }
+      return
+    }
     c.font = `680 20px ${sans}`
     const stacked = names.some((s) => c.measureText(s).width > slot - 36)
     for (const [i, name] of names.entries()) {
@@ -206,7 +219,8 @@ export class Sidebar {
         m,
         lines.map((line) => line.end),
       )
-    const labels = chartLabels(points, y - 6, y + h + 5)
+    const four = points.length === 4
+    const labels = four ? chartLabels(points, y - 6, y + h + 10, 18) : chartLabels(points, y - 6, y + h + 5)
     for (const [rank, label] of labels.entries()) {
       const { point, index } = label
       const value = lines[index].end
@@ -230,7 +244,7 @@ export class Sidebar {
         c.stroke()
         c.restore()
       }
-      this.label(text, tx, label.y + 1.5, 21, 690, 'left', right - tx, color)
+      this.label(text, tx, label.y + 1.5, four ? 18 : 21, 690, 'left', right - tx, color)
     }
   }
   private row(title: string, plot: Plot, m: Moment, colors: string[], y: number) {

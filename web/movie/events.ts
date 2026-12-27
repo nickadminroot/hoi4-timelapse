@@ -1,6 +1,6 @@
 import { clamp, fmt, type Moment, type Occurrence, type Replay } from '../src/data'
 import { language, msg } from '../src/i18n'
-import { episodeKey, lastFrame, stage } from '../src/episodes'
+import { episodeKey, lastFrame, stage, type Pocket } from '../src/episodes'
 import { episodeBadge, type Badge } from '../src/eventBadge'
 import { signs, type Sign } from '../src/symbols'
 import type { Box, Point, Placement, Size } from '../src/eventPulse'
@@ -85,8 +85,22 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
     return { spec, e, frame: e.frame, start, end, until, placement: undefined as Placement | undefined }
   })
 }
-export type PocketArmor = { samples: Record<number, number>; lost?: number; out?: number; unknown?: number }
+export type PocketArmor = {
+  samples: Record<number, number>
+  lost?: number
+  lostAt?: number[]
+  out?: number
+  unknown?: number
+}
 const tankCount = (n = 0) => (n > 0 ? ` (${fmt(n)} ${language === 'ru' ? 'танк.' : 'arm.'})` : '')
+
+// Unresolved pockets may still contain divisions when the recording ends.
+// Use the same cut-off for the on-map tally and its visibility audit.
+export function observedLosses(ep: Pocket, frame: number) {
+  return ep.roster.flatMap((u) =>
+    u.status === 'lost' && u.until != null && u.until <= frame ? [u.until] : [],
+  )
+}
 
 export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature, armor?: PocketArmor) {
   // Film seconds, including a custom hold, decide how long to keep a result.
@@ -123,6 +137,15 @@ export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature
       fmt(ep.out) + tankCount(armor.out),
       fmt(ep.roster.length) + tankCount(total),
     )
+  }
+  // The recording can end before relief or destruction. Keep the active
+  // force visible and report only actual losses up to the current save.
+  if (ep.type === 'pocket' && !ep.end) {
+    const lost = observedLosses(ep, m.left.i + 1)
+    if (lost.length) {
+      const tanks = tankCount(armor?.lostAt?.filter((at) => at <= m.left.i + 1).length)
+      badge.rows.push([{ icon: 'lost' }, msg.divisionOutcome(msg.losses, '≈' + fmt(lost.length) + tanks)])
+    }
   }
   if ('ships' in v && v.ships) badge.title = ''
   return { id: v.province, badge }

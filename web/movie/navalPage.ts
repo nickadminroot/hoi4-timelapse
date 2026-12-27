@@ -3,7 +3,7 @@ import { msg } from '../src/i18n'
 import type { Side } from './finaleData'
 import type { NavalData, NavalMetric } from './navalData'
 import { enter, hair, ink, mix, muted, tr, type PageArt, type Section } from './pageArt'
-import { H, W } from './scene'
+import { H, W, type NavalSides } from './scene'
 import { face, sans } from './sidebar'
 import { profile } from './shipProfiles'
 
@@ -28,11 +28,15 @@ const heading = tr('Боевые флоты', 'Battle fleets')
 type Navy = NavalData[Side]
 
 // Select once for the entire page. The ranking never changes the order in
-// the replay. A film author may explicitly choose the two participants.
-export function navalPair(a: PageArt, sides: readonly Side[], pair?: [Side, Side]) {
+// the replay. A third selection shares the right column with the second.
+export function navalPair(a: PageArt, sides: readonly Side[], pair?: NavalSides) {
   if (pair) {
-    if (pair.length !== 2 || pair[0] === pair[1] || !pair.every((side) => sides.includes(side)))
-      throw Error('navalSides requires two distinct participating camps')
+    if (
+      ![2, 3].includes(pair.length) ||
+      new Set(pair).size !== pair.length ||
+      !pair.every((side) => sides.includes(side))
+    )
+      throw Error('navalSides requires two or three distinct participating camps')
     return pair
   }
   if (sides.length <= 2) return sides
@@ -60,18 +64,32 @@ function sum(values: (number | null | undefined)[]) {
   }
   return total
 }
-export function fleetRows(data: Navy, kinds: string[], matched: boolean) {
+export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple = false) {
+  // An incomplete log cannot assign a loss to a particular cohort. Use all
+  // observed live and sunk ships for both the bars and counts in that case.
+  const full = triple && !matched
+  const cost = (metric: NavalMetric, kind: string) =>
+    metric.classes[kind] ?? (quantity(metric, kind) === 0 ? 0 : null)
   const rows = kinds.map((key) => {
     const stock = data.fleet?.classes[key]
     const start = data.fleet ? (stock?.start ?? 0) : null
-    const made = quantity(data.output, key)
     const count = data.output.classUnits?.[key]
+    // Missing convoy counts can flag the entire output metric. With a hull
+    // ledger, keep zero observed deliveries of unrelated classes distinct
+    // from an order with a missing delivery count.
+    const zero = triple && data.fleet && data.output.classUnits && !count && !data.output.classes[key]
+    const made = zero ? 0 : quantity(data.output, key)
     const remaining = quantity(data.owned, key)
     const sunk = matched ? (stock?.sunk ?? 0) : quantity(data.lost, key)
-    const liveIC = !matched ? null : stock ? (stock.liveIC ?? null) : 0
-    const lostIC = !matched ? null : stock ? (stock.lostIC ?? null) : 0
+    const cohort = (field: 'liveIC' | 'lostIC') => {
+      if (!matched) return null
+      return stock ? (stock[field] ?? null) : 0
+    }
+    const liveIC = full ? cost(data.owned, key) : cohort('liveIC')
+    const lostIC = full ? cost(data.lost, key) : cohort('lostIC')
     return {
       start,
+      extra: stock?.extra ?? 0,
       remaining,
       made,
       total: sum([start, made]),
@@ -84,6 +102,7 @@ export function fleetRows(data: Navy, kinds: string[], matched: boolean) {
   })
   const totals = {
     start: sum(rows.map((r) => r.start)),
+    extra: rows.reduce((n, row) => n + row.extra, 0),
     remaining: sum(rows.map((r) => r.remaining)),
     made: sum(rows.map((r) => r.made)),
     total: sum(rows.map((r) => r.total)),
@@ -109,7 +128,18 @@ function hatch(a: PageArt, left: number, y: number, width: number, height: numbe
   c.restore()
 }
 
-function sideArt(a: PageArt, side: Side, right: boolean, matched: boolean) {
+function sideArt(
+  a: PageArt,
+  side: Side,
+  index: number,
+  matched: boolean,
+  triple: boolean,
+  rowOffset: number,
+) {
+  const fullLedger = triple && !matched
+  const right = index !== 0
+  const paired = triple && right
+  const shift = index === 1 ? -1 : 1
   const data = a.stats.naval![side],
     tone = a.accent[side]
   const color = mix(tone, ink, 0.18)
@@ -126,31 +156,65 @@ function sideArt(a: PageArt, side: Side, right: boolean, matched: boolean) {
     const width = Math.min(58, 262 / Math.max(1, flags.length) - 6)
     const size = width + 6
     const q = enter(t, 0, 0.62)
-    a.bar(x(edge), 39, 616 * dir * q, 6, tone)
-    a.label(a.names[side], x(edge), 87, 55, 820, align, color, 587 - size * flags.length, face, -1.5)
-    flags.forEach((image, j) =>
-      a.layer(enter(t, 0.08 + 0.055 * j, 0.47), 0, 0, () => {
-        const at = x(690 - j * size)
-        a.flagMark(image, right ? at : at - width, 89, width)
-      }),
-    )
+    if (paired) {
+      const y = index === 1 ? 57 : 109
+      a.bar(x(edge), y - 17, -7, 34, tone)
+      a.label(a.names[side], x(edge + 23), y, 36, 820, 'right', color, 286, face, -0.7)
+      flags.forEach((image, j) => a.flagMark(image, x(690 - j * size), y, width))
+      if (index === 2) return
+    } else {
+      a.bar(x(edge), 39, 616 * dir * q, 6, tone)
+      a.label(a.names[side], x(edge), 87, 55, 820, align, color, 587 - size * flags.length, face, -1.5)
+      flags.forEach((image, j) =>
+        a.layer(enter(t, 0.08 + 0.055 * j, 0.47), 0, 0, () => {
+          const at = x(690 - j * size)
+          a.flagMark(image, right ? at : at - width, 89, width)
+        }),
+      )
+    }
     const headers: [string, number, number, string][] = [
       [tr('Старт', 'Start'), 122, 94, muted],
       [tr('Построено', 'Built'), 251, 110, muted],
       [tr('Всего', 'Total'), 384, 105, color],
-      [matched ? tr('Потоплено', 'Sunk') : tr('Все потери', 'All sunk'), 498, 111, red],
+      [matched || triple ? tr('Потоплено', 'Sunk') : tr('Все потери', 'All sunk'), 498, 111, red],
       [tr('Морской IC', 'Naval IC'), axis - span / 2, span, muted],
     ]
-    if (!matched) headers[4][0] = tr('К концу партии', 'At game end')
+    if (!matched && !triple) headers[4][0] = tr('К концу партии', 'At game end')
     for (const [text, pos, w, paint] of headers)
       a.label(text.toUpperCase(), x(pos), 163, 21, 720, 'center', paint, w, sans, 0.8)
   }
   function numbers(row: Row, y: number, summary: boolean) {
-    const regular = summary ? paper : ink
+    const regular = summary ? paper : paired ? color : ink
+    if (paired) {
+      y += shift * (summary ? 19 : rowOffset)
+      a.bar(x(edge), y - 10, -6, 20, tone)
+    }
     const display = (value: number | null, pos: number, size: number, color: string, weight: number) => {
       const tint = !summary && !value ? '#879393' : color
-      a.label(fmt(value), x(pos), y, size + (summary ? 5 : 0), weight, 'center', tint, 102)
+      a.label(
+        fmt(value),
+        x(pos),
+        y,
+        paired ? Math.min(size - 7, summary ? 31 : 29) : size + (summary ? 5 : 0),
+        weight,
+        'center',
+        tint,
+        102,
+      )
     }
+    // Outside arrivals are excluded from the Start + Built subtotal. A
+    // separate annotation also explains losses in a zero-start class.
+    if (!paired && fullLedger && !summary && row.extra)
+      a.label(
+        tr('Извне +', 'Other +') + fmt(row.extra),
+        x(384),
+        y + 0.52 * rowOffset + 22,
+        20,
+        650,
+        'center',
+        color,
+        125,
+      )
     display(row.start, 122, 32, regular, 570)
     display(row.made, 251, 34, regular, 670)
     display(row.total, 384, 43, summary ? paper : color, 820)
@@ -158,13 +222,16 @@ function sideArt(a: PageArt, side: Side, right: boolean, matched: boolean) {
     for (const [i, mark] of ['+', '='].entries())
       a.label(mark, x(182 + 134 * i), y, 26, 550, 'center', summary ? '#ffffffa8' : '#5a6d767f', 26)
     if (summary) {
-      if (!matched) a.label(fmt(row.remaining), x(axis - span / 2), y, 37, 720, 'center', paper, span)
+      if (!matched && !triple)
+        a.label(fmt(row.remaining), x(axis - span / 2), y, 37, 720, 'center', paper, span)
       const cost = sum([row.liveIC, row.lostIC])
-      if (cost != null) a.label(fmt(cost) + ' IC', x(axis - 15), y, 29, 670, inside, paper, span - 16)
+      if (cost != null)
+        a.label(fmt(cost) + ' IC', x(axis - 15), y, paired ? 24 : 29, 670, inside, paper, span - 16)
     }
   }
   function bar(row: Row, y: number, max: number, progress: number) {
-    if (!matched) {
+    if (paired) y += shift * rowOffset
+    if (!matched && !triple) {
       a.label(fmt(row.remaining), x(axis - span / 2), y, 34, 720, 'center', color, span)
       return
     }
@@ -175,14 +242,35 @@ function sideArt(a: PageArt, side: Side, right: boolean, matched: boolean) {
     const unit = (span / max) * progress
     const live = row.liveIC * unit,
       lost = row.lostIC * unit
-    a.bar(x(axis), y - 14, -dir * span, 28, tone + '10')
-    a.bar(x(axis), y - 14, -dir * live, 28, tone)
-    if (lost > 0) hatch(a, x(axis - live) - (right ? 0 : lost), y - 14, lost, 28)
+    const h = paired ? 19 : 28
+    a.bar(x(axis), y - h / 2, -dir * span, h, tone + '10')
+    a.bar(x(axis), y - h / 2, -dir * live, h, tone)
+    if (lost > 0) hatch(a, x(axis - live) - (right ? 0 : lost), y - h / 2, lost, h)
   }
   function extra(row: Row) {
     const arrivals = Object.entries(data.fleet?.arrivals ?? {}),
       added = arrivals.reduce((n, [, v]) => n + v, 0)
     const sunk = row.sunk == null || data.lost.units == null ? null : data.lost.units - row.sunk
+    if (triple) {
+      const y = right ? 939 + shift * 26 : 939
+      a.bar(x(edge), y - 13, dir * 6, 26, tone)
+      a.label(a.names[side], x(edge + 19), y, 25, 770, align, color, 160)
+      const change =
+        row.remaining != null && row.total != null && row.sunk != null && !matched
+          ? row.remaining + row.sunk - row.total - added
+          : 0
+      const adjustments = []
+      if (added)
+        adjustments.push(tr('Извне +', 'Other +') + fmt(added) + (matched && sunk ? '  −' + fmt(sunk) : ''))
+      if (change)
+        adjustments.push(tr('Разница ', 'Balance ') + (change > 0 ? '+' : '−') + fmt(Math.abs(change)))
+      a.label(adjustments.join(' · '), x(317), y, 23, 650, 'center', ink, 232)
+      a.label(tr('В строю', 'In service'), x(498), y, 22, 590, 'center', muted, 100)
+      a.label(fmt(data.owned.units), x(578), y, 29, 800, 'center', color, 70)
+      a.label(tr('Потоплено', 'Sunk'), x(670), y, 22, 590, 'center', muted, 113)
+      a.label(fmt(data.lost.units), x(769), y, 29, 800, 'center', red, 76)
+      return
+    }
     if (matched && added) {
       const short: Dict<string> = {
         heavy_cruiser: tr('Тяж. крейсеры', 'Hvy cruisers'),
@@ -229,7 +317,7 @@ function sideArt(a: PageArt, side: Side, right: boolean, matched: boolean) {
   return { title, numbers, bar, extra, tone }
 }
 
-export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, Side]): Section {
+export function navalSection(a: PageArt, sides: readonly Side[], pair?: NavalSides): Section {
   const selected = navalPair(a, sides, pair)
   const fleets = selected.every((side) => a.stats.naval?.[side])
     ? selected.map((side) => a.stats.naval![side])
@@ -244,7 +332,7 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
         ),
     ),
   )
-  // Keep one order and scale across both fleets, even when leaders differ by class.
+  // Keep one order and scale across all fleets, even when leaders differ by class.
   const weight = (kind: string) =>
     fleets.reduce((total, data) => {
       const item = data.fleet?.classes[kind]
@@ -256,18 +344,19 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
       )
     }, 0)
   kinds.sort((left, right) => weight(right) - weight(left))
+  const height = 608 / Math.max(1, kinds.length)
+  const triple = selected.length === 3
   const columns = fleets.map((data, i) => ({
-    ...fleetRows(data, kinds, matched),
-    ...sideArt(a, selected[i], !!i, matched),
+    ...fleetRows(data, kinds, matched, triple),
+    ...sideArt(a, selected[i], i, matched, triple, Math.min(21, height * 0.238)),
   }))
   const max = Math.max(1, ...columns.flatMap((c) => c.rows.map((row) => sum([row.liveIC, row.lostIC]) ?? 0)))
   const partial = columns.some((col) => col.totals.estimated || col.totals.lower)
   const additions = matched && fleets.some((f) => Object.keys(f.fleet!.arrivals).length)
-  const height = 608 / Math.max(1, kinds.length)
   function draw(t: number, print = false) {
     a.label(heading, center, 68, 52, 820, 'center', ink, 501, face, -1.7)
     a.label(tr('За всю партию · шт.', 'Entire game · ships'), center, 115, 26, 570, 'center', muted, 470)
-    if (!kinds.length || columns.length !== 2) {
+    if (!kinds.length || columns.length < 2) {
       a.label(msg.finale.noData, center, H / 2, 38, 650, 'center')
       return
     }
@@ -298,20 +387,24 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
       for (const col of columns) col.numbers(col.totals, 839, true)
     })
     a.layer(enter(t, 1.45, 0.7), 0, 0, () => {
-      if (additions) a.small(tr('Пополнения', 'Other arrivals'), center, 918, 'center', ink, 278)
-      a.label(
-        additions ? tr('С пополнениями', 'Including arrivals') : tr('Итог', 'Final'),
-        center,
-        967,
-        24,
-        630,
-        'center',
-        muted,
-        270,
-      )
+      if (triple) {
+        a.label(tr('Итог', 'Final'), center, 939, 28, 720, 'center', ink)
+      } else {
+        if (additions) a.small(tr('Пополнения', 'Other arrivals'), center, 918, 'center', ink, 278)
+        a.label(
+          additions ? tr('С пополнениями', 'Including arrivals') : tr('Итог', 'Final'),
+          center,
+          967,
+          24,
+          630,
+          'center',
+          muted,
+          270,
+        )
+      }
       for (const col of columns) col.extra(col.totals)
       a.line(edge, 999, W - edge, 999, hair, 1.7)
-      if (matched) {
+      if (matched || triple) {
         a.label(
           print && partial
             ? tr('Часть выпуска восстановлена по сейвам', 'Some builds inferred from saves')
@@ -336,8 +429,8 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
           muted,
           538,
         )
-        a.bar(1194, 1022, 26, 18, columns[0].tone)
-        a.bar(1220, 1022, 26, 18, columns[1].tone)
+        const swatch = 52 / columns.length
+        columns.forEach((col, i) => a.bar(1194 + i * swatch, 1022, swatch, 18, col.tone))
         a.label(tr('Уцелели', 'Survived'), 1260, 1032, 24, 620, 'left', muted, 164)
         hatch(a, 1492, 1022, 52, 18)
         a.label(tr('Потоплены', 'Sunk'), 1559, 1032, 24, 620, 'left', muted, 200)

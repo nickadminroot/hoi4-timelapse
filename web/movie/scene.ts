@@ -6,8 +6,10 @@ import { incidents, shotTime, type Cut, type Feature } from './events'
 
 export type View = [x: number, y: number, scale: number]
 export type City = [province: number, title?: string, dx?: number, dy?: number]
-export type Inset = { slot?: 'top' | 'bottom'; view: View; cities?: City[]; events?: Feature[] } & (
-  { from: number; to: number } | { track: number } | { event: string }
+export type Inset = { slot?: InsetSlot; view: View; cities?: City[]; events?: Feature[] } & (
+  | { from: number; to: number; clip?: boolean }
+  | { track: number; clip?: never }
+  | { event: string; clip?: never }
 )
 export type Scene = Cut & {
   title: string
@@ -48,12 +50,13 @@ export function frontSelection(choice: FrontChoice[0]): { tracks: number[]; thea
   if (Array.isArray(choice)) return { tracks: choice }
   return { tracks: choice.tracks, theatre: choice }
 }
+export type NavalSides = [Side, Side] | [Side, Side, Side]
 export type FinalePart = { title: string; seconds: number } & (
   | { side: Side }
   | ({
       side?: never
       category?: keyof typeof productionCharts
-      navalSides?: [Side, Side]
+      navalSides?: NavalSides
       series?: string[]
     } & (
       | { compare: 'frontHistory'; fronts?: FrontChoice[] }
@@ -93,6 +96,15 @@ export const europe: View = [3014, 591, 1.565]
 export const column = { x: 21, width: 308, top: 248, step: 91 }
 export const insetHeight = 5 * column.step - 8
 export const lowerInset = { height: 4 * column.step - 8, top: column.top + 5 * column.step }
+// The theatre column leaves both halves of the charts visible. Short
+// off-map encounters can still use either of the original chart slots.
+export const insetSlots = {
+  top: { x: column.x, y: column.top, width: column.width, height: insetHeight },
+  bottom: { x: column.x, y: lowerInset.top, width: column.width, height: lowerInset.height },
+  upperLeft: { x: 351, y: 18, width: 384, height: 556 },
+  lowerLeft: { x: 351, y: 588, width: 384, height: 474 },
+} as const
+export type InsetSlot = keyof typeof insetSlots
 export const camera = ([x, y, scale]: View) => ({ x, y, scale })
 export const smooth = (v: number) => {
   const t = clamp(v, 0, 1)
@@ -132,6 +144,7 @@ export function schedule(repo: Replay, scene: Scene) {
         hasEnd = 'to' in spec
       if (timing.length !== 1 || hasStart !== hasEnd)
         throw Error('Choose an event, a track, or a save range for each inset')
+      if (spec.clip && !hasStart) throw Error('Clipping requires an explicit inset interval')
       let start: number, end: number
       let cues = features(spec.events)
       if ('event' in spec) {
@@ -160,18 +173,24 @@ export function schedule(repo: Replay, scene: Scene) {
         end = second(to)
       }
       // Leave enough time to read a battle result even if its front disappeared.
-      const until = Math.min(scene.seconds, Math.max(start + 3, end, ...cues.map((c) => c.until)))
+      // A director cut has an explicit boundary. A hold on the final save
+      // belongs to the last shot, including when playback lands on it by seeking.
+      let until = Math.min(scene.seconds, Math.max(start + 3, end, ...cues.map((c) => c.until)))
+      if (spec.clip) until = spec.to === scene.to ? scene.seconds : end
       return { spec, cues, start, until }
     })
     .sort((a, b) => a.start - b.start)
-  const ends = { top: 0, bottom: 0 }
+  const ends = new Map<InsetSlot, number>()
   for (const cut of insets) {
     const slot = cut.spec.slot ?? 'top'
-    if (!Object.hasOwn(ends, slot)) throw Error('Invalid inset slot')
+    if (!Object.hasOwn(insetSlots, slot)) throw Error('Invalid inset slot')
     if (cut.start >= cut.until) throw Error('Inset starts at the end of the scene')
-    if (cut.start < ends[slot]) throw Error(`Overlapping insets at ${cut.start.toFixed(2)} s`)
-    ends[slot] = cut.until
-    if (cut.cues.some((c) => c.start < cut.start)) throw Error('Inset begins after its event')
+    if (cut.start < (ends.get(slot) ?? 0)) throw Error(`Overlapping insets at ${cut.start.toFixed(2)} s`)
+    ends.set(slot, cut.until)
+    if (cut.spec.clip) {
+      if (cut.cues.some((c) => c.start >= cut.until || c.until <= cut.start))
+        throw Error('Event outside inset interval')
+    } else if (cut.cues.some((c) => c.start < cut.start)) throw Error('Inset begins after its event')
   }
   const keys = new Set<string>()
   for (const { spec } of [...events, ...insets.flatMap((c) => c.cues)]) {
@@ -199,7 +218,7 @@ export function schedule(repo: Replay, scene: Scene) {
   return { clockAt, second, events, insets, captions }
 }
 export type Schedule = ReturnType<typeof schedule>
-export function insetAt({ insets }: Pick<Schedule, 'insets'>, sec: number, slot: 'top' | 'bottom' = 'top') {
+export function insetAt({ insets }: Pick<Schedule, 'insets'>, sec: number, slot: InsetSlot = 'top') {
   const cut = insets.find((c) => (c.spec.slot ?? 'top') === slot && c.start <= sec && sec < c.until)
   if (!cut) return
   const opacity = smooth(Math.min(sec - cut.start, cut.until - sec) / 0.48)
