@@ -155,11 +155,15 @@ def restrict(plan, periods):
             continue
         original = part["fronts"]
         kept = []
-        for tracks, title in original:
+        for spec, title in original:
+            tracks = spec["tracks"] if isinstance(spec, dict) else spec
             if isinstance(tracks, list):
                 tracks = [track for track in tracks if track in periods]
                 if tracks:
-                    kept.append([tracks, title])
+                    selection = (
+                        dict(spec, tracks=tracks) if isinstance(spec, dict) else tracks
+                    )
+                    kept.append([selection, title])
             elif tracks in periods:
                 kept.append([tracks, title])
         if not kept and part.get("compare") in ("frontHistory", "fronts"):

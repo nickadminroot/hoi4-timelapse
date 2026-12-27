@@ -354,12 +354,20 @@ def report(db, path, plan, first, last, root, film, *, images=False, quick=False
 
         data["frontStock"] = front_stock(db, root)
         data["frontCounts"] = front_counts(db, root)
-        if not images and any(
-            isinstance(tracks, list)
+        selections = [
+            spec
             for part in parts
             if part.get("compare") == "frontHistory"
-            for tracks, _ in part.get("fronts", ())
-        ):
+            for spec, _ in part.get("fronts", ())
+        ]
+        theatres = [spec for spec in selections if isinstance(spec, dict)]
+        if theatres:
+            from .movie_theatres import assignments
+
+            data["deployments"] = assignments(
+                db, path, root, plan, theatres, first, last, film.get("playerFronts")
+            )
+        if not images and any(isinstance(spec, (list, dict)) for spec in selections):
             # A closed line can still contribute to the group's trailing week.
             from .image_damage import front_damage
 

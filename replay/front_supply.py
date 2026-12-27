@@ -77,15 +77,11 @@ def _demand(rules, names):
     return round(max(minimum, total * max(0, factor)) * SCALE)
 
 
-def _rows(db, rules, frames, postings, scale, regions, tracks):
-    """Flat pairs of fixed-point [demand, met] per posting, in frame order.
-
-    Constant runs keep one pair. Negative demand denotes incomplete coverage.
-    The posting already owns the date, side, tag, district, track and radius.
-    """
+def division_supply(db, rules):
+    """Prepare a reader shared by geographic theatres and ordinary postings."""
     grace = rules["defines"]["NDefines.NMilitary.SUPPLY_GRACE"]["value"]
     if not isinstance(grace, (int, float)) or grace <= 0:
-        return []
+        return None
     identities = {
         u: (typ, num)
         for u, typ, num in db.execute("SELECT unit,id_type,raw_id FROM division_ids")
@@ -102,6 +98,36 @@ def _rows(db, rules, frames, postings, scale, regions, tracks):
             return None
         return _demand(rules, (*templates[revision], *extra))
 
+    def reader(frame, raw):
+        additions, status = _units(raw)
+        weights = {
+            t: weight(rev, additions.get(t))
+            for t, rev in db.execute(
+                "SELECT template,revision FROM division_templates WHERE frame=?",
+                (frame,),
+            )
+        }
+
+        def supply(uid, template):
+            need = weights.get(template)
+            have = status.get(identities.get(uid))
+            if need is not None and have is not None:
+                return need, need * min(SCALE, int(have // grace))
+
+        return supply
+
+    return reader
+
+
+def _rows(db, rules, frames, postings, scale, regions, tracks):
+    """Flat pairs of fixed-point [demand, met] per posting, in frame order.
+
+    Constant runs keep one pair. Negative demand denotes incomplete coverage.
+    The posting already owns the date, side, tag, district, track and radius.
+    """
+    reader = division_supply(db, rules)
+    if not reader:
+        return []
     result = []
     starts = defaultdict(list)
     for j, posting in enumerate(postings):
@@ -111,14 +137,7 @@ def _rows(db, rules, frames, postings, scale, regions, tracks):
     for i, raw in enumerate(frames):
         for j in starts.pop(i, ()):
             active[tuple(postings[j][2:7])] = j
-        additions, status = _units(raw)
-        weights = {
-            t: weight(rev, additions.get(t))
-            for t, rev in db.execute(
-                "SELECT template,revision FROM division_templates WHERE frame=?",
-                (i + 1,),
-            )
-        }
+        supply = reader(i + 1, raw)
         local = tracks(i + 1)
         sums = defaultdict(lambda: [0, 0, 0])
         for uid, tag, side, province, front, px, template in db.execute(
@@ -132,13 +151,12 @@ def _rows(db, rules, frames, postings, scale, regions, tracks):
                 local.get(front, 0),
                 range_km(px, scale),
             )
-            need = weights.get(template)
-            have = status.get(identities.get(uid))
-            if need is None or have is None:
+            pair = supply(uid, template)
+            if pair is None:
                 continue
             row = sums[key]
-            row[0] += need
-            row[1] += need * min(SCALE, int(have // grace))
+            row[0] += pair[0]
+            row[1] += pair[1]
             row[2] += 1
         for key, j in list(active.items()):
             need, met, count = sums.get(key, (0, 0, 0))

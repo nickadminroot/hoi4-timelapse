@@ -54,7 +54,7 @@ function dated(s: DesignSeries) {
 }
 type StatRow = { label: string; values: string[] }
 export type StatGroup = { heading: string; rows: StatRow[] }
-function formationStats(s: DesignSeries): StatGroup[] {
+function formationStats(s: DesignSeries, qualifier: string): StatGroup[] {
   function stat(key: keyof Formation['stats'], label: string, places = 1) {
     return { label, values: s.stages.map((d) => fmt(d.formation?.stats[key], places)) }
   }
@@ -71,8 +71,8 @@ function formationStats(s: DesignSeries): StatGroup[] {
     },
     {
       heading: dated(s)
-        ? tr('Снаряжение и бонусы · оценка', 'Equipment and modifiers · estimate')
-        : tr('По снаряжению · оценка', 'Equipped · estimate'),
+        ? tr('Снаряжение и бонусы', 'Equipment and modifiers') + qualifier
+        : tr('По снаряжению', 'Equipped') + qualifier,
       rows: [
         stat('softAttack', tr('Против пехоты', 'Soft attack')),
         stat('hardAttack', tr('Против бронетехники', 'Hard attack')),
@@ -84,9 +84,10 @@ function formationStats(s: DesignSeries): StatGroup[] {
     },
   ]
 }
-export function statGroups(s: DesignSeries): StatGroup[] {
+export function statGroups(s: DesignSeries, video = false): StatGroup[] {
+  const qualifier = video ? '' : tr(' · оценка', ' · estimate')
   if (s.kind === 'division')
-    return formationStats(s)
+    return formationStats(s, qualifier)
       .map((g) => ({ ...g, rows: g.rows.filter((r) => r.values.some((v) => v !== '—')) }))
       .filter((g) => g.rows.length)
   const keys = new Map(s.stages.flatMap((d) => (d.stats ?? []).map((stat) => [stat.key, stat] as const)))
@@ -101,8 +102,10 @@ export function statGroups(s: DesignSeries): StatGroup[] {
     ? [
         {
           heading: dated(s)
-            ? tr('С учётом бонусов · оценка', 'With modifiers · estimate')
-            : tr('Характеристики · оценка', 'Estimated stats'),
+            ? tr('С учётом бонусов', 'With modifiers') + qualifier
+            : video
+              ? tr('Характеристики', 'Stats')
+              : tr('Характеристики · оценка', 'Estimated stats'),
           rows,
         },
       ]

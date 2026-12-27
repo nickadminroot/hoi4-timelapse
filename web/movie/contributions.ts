@@ -4,7 +4,7 @@ import { clamp, lerp, locate, type Dict } from '../src/data'
 import { subtypeName, type Slice } from './finaleData'
 import { combine, type Quantity } from './quantities'
 import { crossings, ranksAt } from './ranking'
-import { absoluteAxis, yearTicks } from './absoluteAxis'
+import { absoluteAxis, firstActivity, yearTicks } from './absoluteAxis'
 
 export type ContributionLog = {
   deliveries: [
@@ -46,8 +46,8 @@ export function moment(clock: number[], progress: number) {
 }
 
 export function contributions(log: ContributionLog, clock: number[], page: Spread) {
-  const n = clock.length,
-    combat = page.kind === 'lost' || page.kind === 'inflicted'
+  let n = clock.length
+  const combat = page.kind === 'lost' || page.kind === 'inflicted'
   const byType = page.kind === 'groups' || page.kind === 'detail'
   const tracks = new Map(
     page.rows.map((row) => [
@@ -87,6 +87,17 @@ export function contributions(log: ContributionLog, clock: number[], page: Sprea
     cumulative(units)
     for (let i = 1; i < n; i++) flags[i] |= flags[i - 1]
     for (const part of partners.values()) cumulative(part)
+  }
+  if (combat) {
+    const start = firstActivity(Array.from(tracks.values(), (t) => t.weight))
+    clock = clock.slice(start)
+    n = clock.length
+    for (const track of tracks.values()) {
+      track.weight = track.weight.subarray(start)
+      track.units = track.units.subarray(start)
+      track.flags = track.flags.subarray(start)
+      for (const [key, line] of track.partners) track.partners.set(key, line.subarray(start))
+    }
   }
   // Lines, sectors and ranks all follow the same cost (or manpower) ledger.
   // Deliveries in pieces are labels only. This includes pooled subtypes.

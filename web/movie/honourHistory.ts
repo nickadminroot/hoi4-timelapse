@@ -1,6 +1,6 @@
 import { addHours, clamp, dateLabel, locate } from '../src/data'
 import { crossings, ranksAt } from './ranking'
-import { absoluteAxis, yearHours, yearTicks } from './absoluteAxis'
+import { absoluteAxis, firstActivity, yearHours, yearTicks } from './absoluteAxis'
 
 export type Contribution = {
   tag: string
@@ -48,18 +48,24 @@ export function contributionHistory(
   air = false,
 ) {
   const dated = hours && hours.length > 1 && hours.at(-1)! > hours[0] && rows.every((r) => r.increments)
-  const clock = dated ? hours : Array.from({ length: years.length + 1 }, (_, i) => i)
+  const observations = dated ? hours : Array.from({ length: years.length + 1 }, (_, i) => i)
+  const metric = air ? 'icEvents' : 'events'
+  const observed = dated ? countryTotals(rows, observations.length, metric) : []
+  // Accumulate before clipping. The impact and aircraft count may include
+  // earlier events even when the first priced loss comes later.
+  const start = firstActivity(observed)
+  const visible = (line: Float64Array) => line.subarray(start)
+  const clock = observations.slice(start)
   const from = clock[0],
     span = clock.at(-1)! - from || 1
   const x = clock.map((h) => (h - from) / span)
-  const curves = cumulativeImpact(rows, clock, dated)
-  const metric = air ? 'icEvents' : 'events'
-  const lines = dated ? countryTotals(rows, clock.length, metric) : []
-  const minorLines = dated ? countryTotals(minors, clock.length, metric) : []
-  const labels = dated && air ? countryTotals(rows, clock.length, 'events') : lines
+  const curves = cumulativeImpact(rows, observations, dated).map(visible)
+  const lines = observed.map(visible)
+  const minorLines = dated ? countryTotals(minors, observations.length, metric).map(visible) : []
+  const labels = dated && air ? countryTotals(rows, observations.length, 'events').map(visible) : lines
   const peak = Math.max(0, ...lines.map((line) => line.at(-1)!))
   const axis = absoluteAxis(peak)
-  const ticks = dated ? yearTicks(from, clock.at(-1)!) : []
+  const ticks = dated ? yearTicks(from, clock.at(-1)!, 0.096) : []
   const changes = crossings(
     curves,
     x,
@@ -107,7 +113,7 @@ export function contributionAt(history: ContributionHistory, time: number) {
   const interpolated = fraction > 1e-8 && fraction < 1 - 1e-8
   return {
     i,
-    edge: dated ? progress : x[i],
+    edge: dated && clock.at(-1) !== clock[0] ? progress : x[i],
     amounts: history.lines.map(read),
     counts: history.labels.map(read),
     minorValues: history.minorLines.map(read),

@@ -18,6 +18,7 @@ import {
 import { smooth } from './scene'
 
 export type FrontFrame = {
+  contacts?: import('./frontContacts').Contacts
   page: FrontPage
   map: HTMLCanvasElement
   title: string
@@ -201,6 +202,27 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   {
     label(title, margin, 65, 51, 810, ink, 'left', mapWidth, face)
     c.drawImage(map, margin, 113, mapWidth, mapHeight)
+    if (frame.contacts) {
+      const { line, rings, cutOff } = frame.contacts
+      bar(margin, 110, mapWidth, 36, paper)
+      if (line) {
+        label(tr('На линии, див.', 'In contact, div.'), margin, 127, 22, 620, muted, 'left', 151)
+        label(fmt(line[0]), margin + 209, 127, 24, 750, sides[0].color, 'right', 52)
+        label('∶', margin + 221, 127, 21, 650, muted)
+        label(fmt(line[1]), margin + 233, 127, 24, 750, sides[1].color, 'left', 52)
+      } else
+        label(tr('Нет сухопутного контакта', 'No ground contact'), margin, 127, 22, 620, muted, 'left', 285)
+      label(
+        tr(`Котлы ${rings}   ·   Отсечения ${cutOff}`, `Pockets ${rings}   ·   Cut-offs ${cutOff}`),
+        mapRight,
+        127,
+        22,
+        650,
+        ink,
+        'right',
+        340,
+      )
+    }
     label(date(hour), margin, 536, 32, 740, ink, 'left')
     if (page.battles != null) {
       icon('battle', mapRight - 163, 536, 29)
@@ -233,7 +255,17 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
       c.restore()
     }
   }
-  label(text.strength, middle, 67, 31, 750, ink, 'center', 285, face)
+  label(
+    row.area ? tr('Силы на ТВД', 'Theatre forces') : text.strength,
+    middle,
+    67,
+    31,
+    750,
+    ink,
+    'center',
+    285,
+    face,
+  )
   line(left, 100, right, 100)
   caption('soldiers', middle, 133, 28)
   const men = values.soldiers,
@@ -241,6 +273,19 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   for (let j = 0; j < 2; j++) {
     const x = j ? right : left,
       align = j ? 'right' : 'left'
+    // Compare whole formations on the same save as the map's contact count.
+    const total = row.samples[page.i].values.divisions?.[j].value
+    if (total != null && frame.contacts)
+      label(
+        fmt(total) + tr(' див.', ' div.'),
+        middle + (j ? 178 : -178),
+        133,
+        23,
+        680,
+        sides[j].color,
+        'center',
+        95,
+      )
     label(amount(men[j]), x, 147, 54, 790, sides[j].color, align, 272)
     label(
       share == null ? '—' : fmt(100 * (j ? 1 - share : share), 1) + '%',
@@ -417,20 +462,6 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
       label(date(last), x + width, 1018, 22, 550, muted, 'right')
     }
   }
-  label(
-    equipmentNote +
-      ' ' +
-      tr(
-        'Часть потерь и стоимость снаряжения восстановлены по сейвам.',
-        'Some losses and equipment costs estimated from saves.',
-      ),
-    960,
-    1057,
-    19,
-    520,
-    muted,
-    'center',
-    1750,
-  )
+  label(equipmentNote, 960, 1057, 19, 520, muted, 'center', 1750)
   c.restore()
 }

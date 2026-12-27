@@ -153,7 +153,8 @@ function battle(d: DesignStage) {
   if (stats.breakthrough_factor) lines.push(tr('Прорыв ', 'Breakthrough ') + sign(stats.breakthrough_factor))
   return lines
 }
-function impact(a: PageArt, s: DesignSeries, d: DesignStage, color: string, battles?: number) {
+function impact(a: PageArt, s: DesignSeries, d: DesignStage, color: string, print?: { battles?: number }) {
+  const battles = print?.battles
   const rows = facts(s, d)
   const factsWidth = battles != null && rows.length === 2 ? 510 : 400
   a.line(left, 928, left + width, 928, color + '72', 1.8)
@@ -171,7 +172,7 @@ function impact(a: PageArt, s: DesignSeries, d: DesignStage, color: string, batt
         a.label(line, x, bonuses.length === 1 ? 980 : 960 + i * 38, 27, 625, 'left', ink, left + width - x)
     if (rows[1]) rows[1][0] = tr('Сменили состав', 'Changed template')
   }
-  if (rows.some(([, value]) => /^[≈≥≤]/.test(value)))
+  if (print && rows.some(([, value]) => /^[≈≥≤]/.test(value)))
     a.label(
       d.estimatedProduction
         ? tr('Стоимость и выпуск восстановлены по сейвам.', 'Cost and output estimated from saves.')
@@ -567,7 +568,7 @@ export function designSection(a: PageArt, ids?: string[], quick = false): Sectio
     seconds += duration(s)
     const windows = s.stages.map((_, i) => {
       const { part, index } = designWindow(s, i)
-      return { part, index, groups: statGroups(part) }
+      return { part, index, groups: statGroups(part, true) }
     })
     return {
       s,
@@ -633,7 +634,7 @@ function printBlock(a: PageArt, { series: s, first }: PrintBlock, quick: boolean
       a.bar(left, 212, width, 4, color)
       if (s.kind === 'division') divisions(a, d, before, color, 10)
       else equipment(a, s, d, before, color, 10)
-      impact(a, s, d, color, quick && s.kind === 'division' ? d.battles : undefined)
+      impact(a, s, d, color, { battles: quick && s.kind === 'division' ? d.battles : undefined })
     })
   }
   const part = { ...s, stages }

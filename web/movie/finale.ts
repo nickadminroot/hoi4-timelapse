@@ -19,7 +19,15 @@ import { contributions, type ContributionItem as Item, type Spread, type Trends 
 import { drawContribution, yearTick } from './contributionPage'
 import { quantityText, rowQuantities } from './quantities'
 import { contrast } from './sectorLabel'
-import { annualBalance, annualGeometry, balanceText, reading, signed, type Annual } from './annualBalance'
+import {
+  annualBalance,
+  annualGeometry,
+  activeYears,
+  balanceText,
+  reading,
+  signed,
+  type Annual,
+} from './annualBalance'
 import { annualGuide, bandHeight, bandLabel, callout, type Component, type LabelBox } from './bandLabels'
 import { panels, type Sheet } from './sheets'
 import { designSheets, designSection } from './designPage'
@@ -293,6 +301,7 @@ export class Finale extends PageArt {
           this.stats.playerFronts != null && !(this.map && part.fronts),
           this.stats.frontDamage,
           this.stats.frontCounts,
+          this.stats.deployments,
         )
         if (!this.histories.length && this.map) throw Error('No major fronts in the selected scene')
         return
@@ -441,7 +450,7 @@ export class Finale extends PageArt {
         page.spread,
       )
     }
-    drawContribution(this, side, page.spread, page.trend, progress, this.ticks)
+    drawContribution(this, side, page.spread, page.trend, progress, this.ticks, !this.map)
   }
   private report(t: number) {
     for (const [i, page] of this.pages.entries()) {
@@ -720,7 +729,8 @@ export class Finale extends PageArt {
     }
     this.components(t - 2.72, labels, blocked)
   }
-  private compareYears(t: number, chart: Annual, extra = 0) {
+  private compareYears(t: number, full: Annual, extra = 0) {
+    const { chart, offset } = activeYears(full)
     const { columns, totals, metric, losses } = chart
     const sides = this.annualSides,
       n = sides.length
@@ -755,7 +765,7 @@ export class Finale extends PageArt {
       const x = margin + i * space
       if (i % 2 === 0)
         this.bar(x, top - 45, space, (losses ? 1000 + extra : bottom + 45) - top + 45, '#22354008')
-      yearTick(this, this.ticks, i, x + space / 2, bottom + 68, space)
+      yearTick(this, this.ticks, i + offset, x + space / 2, bottom + 68, space)
     }
     const gutter = losses ? lossGap : 0
     if (losses) this.bar(margin, base + gutter, right - margin, bottom - base + 35, '#9c32220b')
@@ -809,6 +819,7 @@ export class Finale extends PageArt {
     this.components(t, labels, blocked)
     if (losses) {
       this.balances(t, chart, center, barW, layout, step)
+      if (this.map) return
       this.layer(enter(t, 9.45, 0.8), 0, 0, () => {
         this.line(margin, 1008 + extra, right, 1008 + extra)
         const partial = (r: Omit<Column, 'bands'>) => r.lower || r.units?.lower
@@ -846,7 +857,7 @@ export class Finale extends PageArt {
     this.comparisonTitle('F:A', margin, 284, 'left')
     this.comparisonTitle('F:B', right, 284, 'right')
     this.line(margin, 326, right, 326)
-    if (rows.some((r) => r.estimated?.some(Boolean)))
+    if (!this.map && rows.some((r) => r.estimated?.some(Boolean)))
       this.label(
         tr(
           'Часть потерь восстановлена по наблюдениям за боями.',

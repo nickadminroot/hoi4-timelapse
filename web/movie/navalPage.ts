@@ -264,7 +264,7 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
   const partial = columns.some((col) => col.totals.estimated || col.totals.lower)
   const additions = matched && fleets.some((f) => Object.keys(f.fleet!.arrivals).length)
   const height = 608 / Math.max(1, kinds.length)
-  function draw(t: number) {
+  function draw(t: number, print = false) {
     a.label(heading, center, 68, 52, 820, 'center', ink, 501, face, -1.7)
     a.label(tr('За всю партию · шт.', 'Entire game · ships'), center, 115, 26, 570, 'center', muted, 470)
     if (!kinds.length || columns.length !== 2) {
@@ -313,7 +313,7 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
       a.line(edge, 999, W - edge, 999, hair, 1.7)
       if (matched) {
         a.label(
-          partial
+          print && partial
             ? tr('Часть выпуска восстановлена по сейвам', 'Some builds inferred from saves')
             : tr('Без конвоев и переоборудований', 'Excludes convoys and refits'),
           edge,
@@ -325,7 +325,9 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
           415,
         )
         a.label(
-          tr('Длина полосы — оценка стоимости в морском IC', 'Bar length shows estimated naval IC'),
+          print
+            ? tr('Длина полосы — оценка стоимости в морском IC', 'Bar length shows estimated naval IC')
+            : tr('Длина полосы — стоимость в морском IC', 'Bar length shows naval IC'),
           550,
           1032,
           24,
@@ -339,7 +341,7 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
         a.label(tr('Уцелели', 'Survived'), 1260, 1032, 24, 620, 'left', muted, 164)
         hatch(a, 1492, 1022, 52, 18)
         a.label(tr('Потоплены', 'Sunk'), 1559, 1032, 24, 620, 'left', muted, 200)
-      } else
+      } else if (print)
         a.label(
           tr(
             'Показаны все подтверждённые потери. Часть данных о составе флота недоступна.',
@@ -364,7 +366,7 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: [Side, S
         camps: selected.map((side) => a.names[side]),
         width: W,
         height: H,
-        draw: () => draw(Infinity),
+        draw: () => draw(Infinity, true),
       },
     ],
   }

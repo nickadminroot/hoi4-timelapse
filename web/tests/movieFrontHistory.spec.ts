@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test'
+import { contactUnits } from '../movie/frontContacts'
+import type { Deployments } from '../movie/theatreForces'
+import type { Snapshot } from '../src/data'
 import { fronts } from '../movie/finaleData'
 import { amount, drawFrontPage, lossTotal, type FrontFrame } from '../movie/frontPage'
 import { drawSummary } from '../movie/staticFrontSummary'
@@ -659,4 +662,98 @@ test('armour and gun labels follow the same revision inventory as the IC bars', 
   expect(values.field_artillery[0].value).toBe(5)
   expect(values.field_artillery_ic[0].value).toBe(20)
   expect(narrow.tanks).toBe(4)
+})
+
+test('theatre has its own dates, changing reserves and a continuous ledger between short lines', () => {
+  const a = (soldiers: number) => ({
+    soldiers,
+    divisions: 1,
+    supply_need: 100,
+    supply_met: 50,
+    supply_gap: 0,
+    tags: { AA: soldiers },
+    stock: [10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3],
+  })
+  const pair = (men: number) => ({ 'F:A': a(men), 'F:B': a(40) })
+  const deployments = Object.fromEntries(
+    [1, 2, 3, 4, 5].map((n) => [
+      n,
+      {
+        areas: { 7: pair(n * 100) },
+        lines: n === 2 ? { 7: pair(7) } : n === 4 ? { 8: pair(8), 9: pair(9) } : {},
+      },
+    ]),
+  ) as Deployments
+  const fighting = (n: number) => line(n, side(n, { front_battles: 1 }), side(0, { front_battles: 1 }))
+  const r = repo({ 7: track(fighting(2)), 8: track(fighting(4)), 9: track(fighting(4)) })
+  const area = { tracks: [7, 8, 9], regions: [3], from: 1, to: 5 }
+  const rows = frontHistories(
+    r,
+    scene,
+    [[area, 'Coast']],
+    undefined,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    deployments,
+  )
+  const row = rows[0]
+  expect(row.hours).toEqual([0, 24, 72, 168, 192])
+  expect(row.playHours).toEqual(row.hours)
+  expect(row.active).toBe(true)
+  expect(row.samples.map((s) => s.tracks)).toEqual([[], [7], [], [8, 9], []])
+  expect(row.samples.map((s) => s.values.soldiers[0].value)).toEqual([100, 207, 300, 417, 500])
+  expect(row.samples.map((s) => s.values.tanks[0].value)).toEqual([1, 2, 1, 3, 1])
+  expect(row.samples.map((s) => s.values.divisions[0].value)).toEqual([1, 2, 1, 3, 1])
+  expect(row.samples.map((s) => s.values.front_losses[0].value)).toEqual([0, 2, 2, 10, 10])
+  expect(row.samples.map((s) => s.values.week_casualties[0].value)).toEqual([0, 2, 2, 10, 8])
+  expect(row.samples.map((s) => s.battles)).toEqual([0, 1, 1, 3, 3])
+  expect(() => frontHistories(r, scene, [[area, 'Coast']])).toThrow(/Missing deployment/)
+  // A visible line closes before the parser retires its id. Its assigned
+  // troops stay in the theatre without adding any hidden battles.
+  deployments[3].lines[7] = deployments[2].lines[7]
+  const filtered = frontHistories(
+    r,
+    scene,
+    [[area, 'Coast']],
+    undefined,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    deployments,
+  )[0]
+  expect(filtered.samples[2].values.soldiers[0].value).toBe(307)
+  expect(filtered.samples[2].tracks).toEqual([])
+  expect(filtered.samples[2].battles).toBe(1)
+})
+
+test('the contact counter includes each border stack once across adjacent sections and hides closed lines', () => {
+  const snap = {
+    tracks: new Map([
+      [
+        7,
+        {
+          id: 50,
+          edges: [
+            [10, 1, 2],
+            [11, 1, 3],
+          ],
+        },
+      ],
+      [8, { id: 51, edges: [[12, 1, 4]] }],
+    ]),
+    data: {
+      stacks: [
+        [1, 'AA', 'A', 50, 3],
+        [2, 'BB', 'B', 50, 5],
+        [4, 'BB', 'B', 51, 1],
+        [5, 'AA', 'A', 50, 90],
+        [2, 'BB', 'B', 52, 17],
+      ],
+    },
+  } as unknown as Snapshot
+  expect(contactUnits(snap, [7, 8], ['A', 'B']).line).toEqual([3, 6])
+  expect(contactUnits(snap, [], ['A', 'B']).line).toBeNull()
 })

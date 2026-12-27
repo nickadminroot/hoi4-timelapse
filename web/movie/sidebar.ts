@@ -1,4 +1,4 @@
-import { msg, language } from '../src/i18n'
+import { msg } from '../src/i18n'
 import { abbreviated, clamp, type Moment, type Replay, type Snapshot } from '../src/data'
 import { chartAxis, chartLines, chartScale, chartWindow, type ChartScale } from '../src/chartWindow'
 import { mainCurves, curveTitles } from '../src/losses'
@@ -329,14 +329,6 @@ export class Sidebar {
         if (i === 0 && regional) area(y)
         else this.row(movieTitles[plot.key], plot, m, colors, y)
       }
-      if (this.plots.some((p) => p.overview?.counts.some((row) => row[m.left.i]?.lower)))
-        this.label(
-          language === 'ru' ? 'Учтена часть техники и потерь' : 'Partial equipment and loss records',
-          left,
-          1068,
-          16,
-          550,
-        )
     }
     c.restore()
   }

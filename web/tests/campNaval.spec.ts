@@ -130,7 +130,11 @@ test('the film and quick export share one facing pair and exclude the Comintern 
     )
     expect(lengths[1]).toBeCloseTo(lengths[0] * 2)
     movie.draw(0.9)
-    expect(labels.map((l) => l.text)).toEqual(all)
+    const legend = 'Длина полосы — оценка стоимости в морском IC'
+    expect(all).toContain(legend)
+    expect(labels.map((l) => l.text)).toEqual(
+      all.map((label) => (label === legend ? 'Длина полосы — стоимость в морском IC' : label)),
+    )
   } finally {
     if (old) globalThis.Path2D = old
     else Reflect.deleteProperty(globalThis, 'Path2D')

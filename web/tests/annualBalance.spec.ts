@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import {
+  activeYears,
   annualBalance,
   annualGeometry,
   balanceBands,
@@ -279,4 +280,51 @@ test('one export density for both dimensions with a cap on large panels', () => 
   expect(paper.height).toBeLessThanOrEqual(16000)
   expect(paper.width / paper.height).toBeCloseTo(3840 / 10800, 3)
   expect(paper.width * paper.height).toBeLessThan(48_020_000)
+})
+
+test('clip leading empty years only, keeping both halves of the balance on the same calendar', () => {
+  const empty = column(),
+    lost = column(['air', 81, 4]),
+    made = column(['air', 100, 5])
+  const full = chart(made, lost)
+  full.columns = [
+    [empty, empty],
+    [empty, empty],
+    [empty, empty],
+    [made, empty],
+  ]
+  full.losses!.columns = [
+    [empty, empty],
+    [empty, lost],
+    [empty, empty],
+    [empty, empty],
+  ]
+  const reduced = activeYears(full)
+  expect(reduced.offset).toBe(1)
+  expect(reduced.chart.columns).toEqual(full.columns.slice(1))
+  expect(reduced.chart.losses!.columns).toEqual(full.losses!.columns.slice(1))
+  expect(reduced.chart.totals).toBe(full.totals)
+  expect(activeYears(chart(empty, empty)).offset).toBe(0)
+})
+
+test('first loss on this chart determines its start, even if an unrelated country lost men earlier', () => {
+  const page = { kind: 'lost', rows: ['AA', 'BB'].map((key) => ({ key })) } as Spread
+  const trend = contributions(
+    {
+      deliveries: [],
+      battles: [
+        [1, 'lost', 'CC', 'EE', 90],
+        [2, 'lost', 'BB', 'CC', 3],
+        [3, 'lost', 'AA', 'DD', 2],
+        [5, 'lost', 'AA', 'CC', 10],
+      ],
+    },
+    [0, 10, 20, 20, 30, 40],
+    page,
+  )
+  expect(trend.clock).toEqual([20, 20, 30, 40])
+  expect(trend.at(0).value).toBe(5)
+  expect(trend.at(0.5).value).toBe(5)
+  expect(trend.at(1).rows[0].parts).toEqual({ CC: 10, DD: 2 })
+  expect(trend.at(1).value).toBe(15)
 })

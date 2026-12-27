@@ -7,7 +7,8 @@ import { pocketLosses, type PocketUnits } from './pocketLosses'
 export type HistorySource = Pick<
   Replay,
   'series' | 'meta' | 'clock' | 'plan' | 'frontLines' | 'atlas' | 'prov'
->
+> &
+  Partial<Pick<Replay, 'labels'>>
 
 export type Position = {
   n: number
@@ -20,6 +21,22 @@ export const deltaX = (x: number, base: number, w: number) => x - base - w * Mat
 // Geometry is sparse, including at the start of a player period. Only the
 // observed saves are eligible for the key, never the intervening changes.
 export function positions(row: History, repo: HistorySource) {
+  if (row.members) {
+    // Merge contacts, not provinces across time. A quiet theatre has no edges.
+    const edges = new Map<number, Front['edges']>()
+    for (const member of row.members)
+      for (const step of positions(member, repo)) {
+        if (!edges.has(step.n)) edges.set(step.n, [])
+        edges.get(step.n)!.push(...step.edges)
+      }
+    let span = 0
+    return row.samples.map(({ n, gap }, i) => ({
+      n,
+      i,
+      span: gap ? ++span : span,
+      edges: edges.get(n) ?? [],
+    }))
+  }
   const changes = repo.frontLines[row.track] ?? []
   let span = 0,
     cursor = -1
@@ -81,6 +98,8 @@ export function keyPositions(row: History, all: Position[], limit = 6) {
 type Observation = Pocket['samples'][number]
 export type Incident = {
   sample: Observation
+  origin?: number
+  ringStart?: number
   type: 'ring' | 'land' | 'inferred'
   count: number
   tags: string[]
@@ -118,16 +137,24 @@ function distance(repo: HistorySource, province: number, edges: Front['edges']) 
   return nearest
 }
 function belongs(repo: HistorySource, row: History, p: Position, event: Occurrence, province: number) {
-  if (event.track != null) return event.track === row.track
+  const member = (id: number) => (row.members ? row.members.some((m) => m.track === id) : row.track === id)
+  if (event.track != null) return member(event.track)
   const codes = row.samples[p.i].codes
   const sides = [event.a, event.b].map((code) =>
     repo.plan && !codes.includes(code) ? (campAt(repo.plan, code, event.frame) ?? code) : code,
   )
   if (!codes.every((code) => sides.includes(code))) return false
+  // A liquidation may first be observed after the last contact has closed.
+  if (
+    row.area &&
+    (row.area.states?.includes(repo.prov[province]?.[3]) ||
+      row.area.regions?.includes(repo.labels?.zone?.[province] ?? 0))
+  )
+    return true
   const here = distance(repo, province, p.edges)
   if (!Number.isFinite(here)) return false
   for (const [key, track] of Object.entries(repo.series.fronts)) {
-    if (+key === row.track) continue
+    if (member(+key)) continue
     const point = track.points.find(([n]) => n === p.n)
     if (!point || !codes.every((code) => Object.hasOwn(point[2], code))) continue
     const line = repo.frontLines[key]?.findLast(([n]) => n <= p.n)
@@ -178,6 +205,8 @@ export function incidents(
     const lost = complete ? ep.lost : start === e.frame ? visible.at(-1)!.lost : 0
     const item: Incident = {
       sample,
+      origin: first.province,
+      ringStart: visible.find((s) => s.ring)?.frame,
       start,
       end,
       tags: [...new Set(tags)],

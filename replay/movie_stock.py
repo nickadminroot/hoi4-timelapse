@@ -17,7 +17,7 @@ from .prices import Prices
 _GROUND, _ARTILLERY, _ARMOUR, _PLANES = 0, 2, 4, 6
 
 
-def inventory(db, rules, scale, fronts_at):
+def _groups(db):
     # Use the annual production families. Self-propelled artillery belongs
     # to armour only. Count the same models for labels and IC bars.
     groups = {}
@@ -29,6 +29,26 @@ def inventory(db, rules, scale, fronts_at):
         elif is_artillery(category, name):
             groups[revision] = _ARTILLERY
 
+    return groups
+
+
+def _add(values, prices, groups, tag, kind, model, raw):
+    revision = prices.models.get(model)
+    price = prices.price(revision, tag)
+    slot = 0 if price else 1
+    amount = raw * price if price else raw
+    if kind == "W":
+        values[_PLANES + slot] += amount
+    else:
+        values[_GROUND + slot] += amount
+        if revision in groups:
+            group = groups[revision]
+            values[group + slot] += amount
+            values[8 if group == _ARTILLERY else 9] += raw
+
+
+def inventory(db, rules, scale, fronts_at):
+    groups = _groups(db)
     # Only divisions have a distance cutoff. Wings follow their assigned
     # front even when based abroad or on a carrier far from the line.
     query = """
@@ -56,30 +76,20 @@ def inventory(db, rules, scale, fronts_at):
             ):
                 # Price at the unit owner's rate, credit its combat side.
                 values = active[local][side]
-                revision = prices.models.get(model)
-                price = prices.price(revision, tag)
-                slot = 0 if price else 1
-                amount = raw * price if price else raw
-                if kind == "W":
-                    values[_PLANES + slot] += amount
-                else:
-                    values[_GROUND + slot] += amount
-                    if revision in groups:
-                        group = groups[revision]
-                        values[group + slot] += amount
-                        values[8 if group == _ARTILLERY else 9] += raw
+                _add(values, prices, groups, tag, kind, model, raw)
             for sides in active.values():
                 for values in sides.values():
                     values[:] = [round(n / SCALE, 5) for n in values]
     return result
 
 
+def read(path):
+    with gzip.open(path) as stream:
+        return json.load(stream)
+
+
 def front_stock(db, folder: Path):
     # The cache is independent of the selected camps and movie interval.
-    def read(path):
-        with gzip.open(path) as stream:
-            return json.load(stream)
-
     cache = folder / f"front-stock-{DEFAULT_RADIUS}-v3.gz"
     if cache.is_file():
         return read(cache)

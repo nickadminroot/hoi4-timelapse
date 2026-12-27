@@ -17,6 +17,24 @@ import type { AnnualMetric, Scene } from './scene'
 export type Annual = Comparison & { losses?: Pick<Comparison, 'columns' | 'totals'> }
 type Measure = Omit<Column, 'bands'>
 
+// Production and losses share a calendar. Keep both halves and their balance
+// together, including zeroes after the first activity and the full totals.
+export function activeYears(full: Annual) {
+  const offset = full.columns.findIndex((rows, i) =>
+    [...rows, ...(full.losses?.columns[i] ?? [])].some((r) => r.value || r.units?.value),
+  )
+  if (offset <= 0) return { chart: full, offset: 0 }
+  const { losses } = full
+  return {
+    offset,
+    chart: {
+      ...full,
+      columns: full.columns.slice(offset),
+      losses: losses && { ...losses, columns: losses.columns.slice(offset) },
+    },
+  }
+}
+
 export function reading(row: Measure, metric: AnnualMetric): Quantity {
   return metric === 'production' || metric === 'casualties' ? row : (row.units ?? { value: null })
 }

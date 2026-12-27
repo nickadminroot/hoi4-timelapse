@@ -34,7 +34,20 @@ export const productionCharts = {
 export const comparisons = [...Object.values(productionCharts), 'navalProduction', 'casualties'] as const
 export type AnnualMetric = (typeof comparisons)[number] | 'equipment' | 'aircraft' | 'navalLoss'
 export type EconomyMetric = 'industry' | 'construction' | 'fuel' | 'resources'
-export type FrontChoice = [track: number | number[], title: string]
+export type FrontTheatre = {
+  tracks: number[]
+  regions?: number[]
+  states?: number[]
+  radius?: number
+  from?: number
+  to?: number
+}
+export type FrontChoice = [track: number | number[] | FrontTheatre, title: string]
+export function frontSelection(choice: FrontChoice[0]): { tracks: number[]; theatre?: FrontTheatre } {
+  if (typeof choice === 'number') return { tracks: [choice] }
+  if (Array.isArray(choice)) return { tracks: choice }
+  return { tracks: choice.tracks, theatre: choice }
+}
 export type FinalePart = { title: string; seconds: number } & (
   | { side: Side }
   | ({

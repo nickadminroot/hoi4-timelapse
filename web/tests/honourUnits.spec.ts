@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { drawHonours, honoursPages, type HonourPage, type Honours } from '../movie/honours'
 import { msg } from '../src/i18n'
-import { contributionAt } from '../movie/honourHistory'
+import { contributionAt, contributionHistory } from '../movie/honourHistory'
 
 function country(tag: string, values: Record<string, number>, score = 100) {
   return {
@@ -75,7 +75,8 @@ test('old IC-only rows, missing values, lower bounds and explicit zeros stay dis
   const [legacy] = page([country('A', { days: 2, icDays: 4000, ic: 500, icLost: 99, men: 0 })])
   expect(labels(legacy).cells).toEqual(['—', '—', '0', '500', '—', '99'])
   const [partial] = page([country('A', { icLost: 12.99, unpricedLoss: 1, menLost: 17, ic: 0.1 })])
-  expect(labels(partial).text.join(' ')).toContain('В журналах есть пропуски.')
+  expect(labels(partial).text.join(' ')).not.toContain('В журналах есть пропуски.')
+  expect(labels(partial, 0).text.join(' ')).toContain('В журналах есть пропуски.')
   expect(labels(partial).cells).toEqual(['—', '—', '—', '0,1', '17', '12'])
   const [incompleteArmy] = page([country('A', { unitDays: 33, days: 2, unitDaysGap: 1 })])
   expect(labels(incompleteArmy).cells[1]).toBe('16')
@@ -229,8 +230,46 @@ test('air lines plot replacement IC and reject legacy counts, including hidden c
   const page = graph([row('A', 210), row('B', 50)])
   expect(contributionAt(page.trend!, Infinity).amounts).toEqual([210, 50])
   expect(contributionAt(page.trend!, Infinity).counts).toEqual([9, 9])
-  expect(contributionAt(page.trend!, at(0.5)).counts).toEqual([4.5, 4.5])
-  expect(contributionAt(page.trend!, at(0.5)).amounts).toEqual([105, 25])
+  expect(page.trend!.clock).toEqual([hour + 24])
+  expect(contributionAt(page.trend!, at(0.5)).counts).toEqual([9, 9])
+  expect(contributionAt(page.trend!, at(0.5)).amounts).toEqual([210, 50])
   expect(labels(page, 0).text).toContain('СБИТО САМОЛЁТОВ, IC')
   expect(graph([row('A'), row('B')]).trend!.peak).toBe(0)
+})
+
+test('air chart clips at first priced loss while carrying earlier contributions and aircraft counts', () => {
+  const values = contributionHistory(
+    [
+      {
+        tag: 'A',
+        impact: 1,
+        history: [1],
+        player: true,
+        increments: [
+          [1, 0.25],
+          [4, 0.75],
+        ],
+        events: [
+          [1, 2],
+          [2, 4],
+          [4, 10],
+        ],
+        icEvents: [
+          [2, 100],
+          [4, 300],
+        ],
+      },
+    ],
+    [1940],
+    [hour, hour + 24, hour + 48, hour + 72, hour + 96],
+    [],
+    true,
+  )
+  expect(values.clock).toEqual([hour + 48, hour + 72, hour + 96])
+  const start = contributionAt(values, 0)
+  expect(start.values).toEqual([0.25])
+  expect(start.counts).toEqual([6])
+  expect(start.amounts).toEqual([100])
+  expect(contributionAt(values, at(0.5)).amounts).toEqual([100])
+  expect(contributionAt(values, Infinity).amounts).toEqual([400])
 })

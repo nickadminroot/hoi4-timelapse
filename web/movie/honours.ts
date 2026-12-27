@@ -246,7 +246,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
   const foot = [note, incomplete ? tr('В журналах есть пропуски.', 'Some records are missing.') : '']
     .filter(Boolean)
     .join(' ')
-  if (foot) text(foot, 960, 1043, 21, 1704, 'center', muted, 530)
+  if (legend != null && foot) text(foot, 960, 1043, 21, 1704, 'center', muted, 530)
   if (mode === 'impact') {
     const trend = page.trend ?? contributionHistory(rows, years, undefined, [], air)
     const current = contributionAt(trend, legend == null ? time : Infinity)
@@ -336,7 +336,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
     }
     for (const tick of trend.ticks) {
       const x = x0 + tick.x * w
-      text(tick.label, x, y0 + 38, 24, 70, 'center', muted)
+      text(tick.label, x, y0 + 38, 23, 49, 'center', muted)
       rect(x, y0 - h, 1, h, '#1a344714')
     }
     const edge = x0 + current.edge * w
@@ -350,8 +350,8 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
     function curvePath(curve: Float64Array, amount: number, color: string, width: number, marker: boolean) {
       if (!(amount > 0)) return
       c.beginPath()
-      c.moveTo(x0, y0)
-      for (let i = 0; i <= current.i; i++) {
+      c.moveTo(x0, y(curve[0]))
+      for (let i = 1; i <= current.i; i++) {
         // Skip the interiors of observed plateaus, keeping their two endpoints.
         if (curve[i - 1] !== curve[i] || curve[i + 1] !== curve[i]) c.lineTo(x0 + trend.x[i] * w, y(curve[i]))
       }

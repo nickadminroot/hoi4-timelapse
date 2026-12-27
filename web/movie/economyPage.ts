@@ -218,9 +218,9 @@ function overview(
     lines(t)
     if (!compact)
       a.small(
-        metric === 'construction'
-          ? tr('Выработка за партию · оценка', 'Gross output · estimate')
-          : tr('За партию · оценка', 'Over the game · estimate'),
+        (metric === 'construction'
+          ? tr('Выработка за партию', 'Gross output')
+          : tr('За партию', 'Over the game')) + (t === Infinity ? tr(' · оценка', ' · estimate') : ''),
         panel,
         214,
       )

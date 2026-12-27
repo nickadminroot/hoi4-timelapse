@@ -31,6 +31,7 @@ export type Totals = {
   honours?: import('./honours').Honours
   pocketUnits?: import('./pocketLosses').PocketUnits
   frontStock?: FrontStock
+  deployments?: import('./theatreForces').Deployments
   frontCounts?: import('./frontHistory').FrontCounts
   frontDamage?: import('./frontHistory').FrontDamage
   playerFronts?: Plan['playerFronts']

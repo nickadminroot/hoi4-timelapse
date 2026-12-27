@@ -291,7 +291,7 @@ function plot(
     c.strokeStyle = row.color
     c.lineWidth = 4.5
     c.beginPath()
-    c.moveTo(left, base)
+    c.moveTo(left, y(path[0]))
     for (let i = 1; i <= now.i; i++) c.lineTo(x(clock[i]), y(path[i]))
     c.lineTo(end, y(v))
     c.stroke()
@@ -323,6 +323,7 @@ export function drawContribution(
   trend: Trends,
   progress: number,
   ticks: string[],
+  print = false,
 ) {
   const now = trend.at(progress)
   const day = dateLabel(
@@ -340,7 +341,7 @@ export function drawContribution(
   if (page.kind === 'years') return annual(a, page, now, ticks)
   ranking(a, side, page, now, trend.combat)
   graph(a, page, trend, now)
-  if (family(page) && (now.amount.lower || now.amount.estimated)) {
+  if (print && family(page) && (now.amount.lower || now.amount.estimated)) {
     const note = now.amount.lower
       ? tr('Часть выпуска не попала в отчёты.', 'Some deliveries are missing from the records.')
       : tr('Часть выпуска восстановлена по сейвам.', 'Some deliveries estimated from saves.')

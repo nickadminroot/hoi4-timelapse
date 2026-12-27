@@ -2,7 +2,7 @@ import { barLabel } from './barNumber'
 import { fmt } from '../src/data'
 import { msg } from '../src/i18n'
 import { absoluteAxis } from './absoluteAxis'
-import { annualBalance, annualGeometry, balanceText, reading, signed } from './annualBalance'
+import { activeYears, annualBalance, annualGeometry, balanceText, reading, signed } from './annualBalance'
 import { annualGuide, bandHeight, bandLabel } from './bandLabels'
 import { yearTick } from './contributionPage'
 import { equipmentName, families, groups, outputYears, type Band, type Column, type Side } from './finaleData'
@@ -62,7 +62,7 @@ function sheets(
   metric: Metric,
   scene: Scene,
 ): Sheet[] {
-  const chart = annualBalance(a.repo, scene, a.stats, metric, sides)
+  const { chart, offset } = activeYears(annualBalance(a.repo, scene, a.stats, metric, sides))
   const { columns, totals, losses } = chart
   const people = metric === 'casualties'
   const axis = people
@@ -296,8 +296,8 @@ function sheets(
         for (const i of columns.keys()) {
           const x = left + space * i
           if (i % 2 === 0) a.bar(x, top - 100, space, end - top + 100, '#22354008')
-          yearTick(a, ticks, i, x + space / 2, top - 84, space)
-          if (losses) yearTick(a, ticks, i, x + space / 2, divider + 84, space)
+          yearTick(a, ticks, i + offset, x + space / 2, top - 84, space)
+          if (losses) yearTick(a, ticks, i + offset, x + space / 2, divider + 84, space)
         }
         if (losses) a.bar(left, base + gutter, span, divider - base - gutter, '#9c32220b')
         grid(base, layout.base, below)
