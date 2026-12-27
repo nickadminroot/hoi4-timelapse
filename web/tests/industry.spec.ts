@@ -130,8 +130,9 @@ test('industry keeps a nine-pixel gap even when a blended total gains a digit', 
   expect(paint(0.25, {}, other)?.w).toBe(58)
   expect(text).toEqual(['108'])
   other.x--
-  expect(paint(0.25, {}, other)).toBeUndefined()
-  expect(text).toEqual([])
+  const shifted = paint(0.25, {}, other)!
+  expect(other.x - shifted.x).toBeGreaterThanOrEqual((other.w + shifted.w) / 2 + 9)
+  expect(text).toEqual(['108'])
   expect(paint(0, {}, other)).toEqual(start)
 })
 
@@ -148,12 +149,18 @@ test('figures and icons use black on paper and white on blue, including when see
   expect(inks).toEqual(Array(6).fill('#000'))
 })
 
-test('front numbers and events displace industry only while present', () => {
+test('figures sidestep events and fronts, then return to the same anchor', () => {
   const { paint, icons } = map()
   const first = paint()!
   for (const type of ['front', 'event']) {
-    expect(paint(0, {}, { x: first.x, y: first.y, w: 20, h: 20, type })).toBeUndefined()
+    const block = { x: first.x, y: first.y, w: 20, h: 20, type }
+    const second = paint(0, {}, block)!
+    expect(second).toMatchObject({ mode: 'row', tag: 'AAA' })
+    expect(icons).toHaveLength(3)
+    expect(Math.abs(second.y - block.y)).toBeGreaterThanOrEqual((second.h + block.h) / 2 + 9)
+    expect(paint(0, {}, { ...block, w: 350, h: 250 })).toBeUndefined()
     expect(icons).toHaveLength(0)
+    expect(paint(0, {}, block)).toEqual(second)
     expect(paint()).toEqual(first)
   }
 })

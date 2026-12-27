@@ -322,7 +322,9 @@ const server = createServer(async (req, res) => {
     const flags = path === `/api/${c.id}/flags`
     const lines = path === `/api/${c.id}/front-lines`
     if (images && lines && !useSupply) return res.end('{}')
-    if (camps || supply || naval || costs || flags || lines || path === `/api/${c.id}/clashes`) {
+    const conversions = path === `/api/${c.id}/factory-conversions`
+    const journal = conversions || path === `/api/${c.id}/clashes`
+    if (camps || supply || naval || costs || flags || lines || journal) {
       const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
       const args = supply
         ? ['replay.front_supply', resolve(repo), db]
@@ -336,7 +338,7 @@ const server = createServer(async (req, res) => {
                 ? ['replay.loss_cost', resolve(repo), db]
                 : camps
                   ? ['replay.camps', db, c.camps]
-                  : ['replay.clashes', db]
+                  : [conversions ? 'replay.factory_conversions' : 'replay.clashes', db]
       const { stdout } = await promisify(execFile)(process.env.PYTHON || 'python3', ['-B', '-m', ...args], {
         cwd: resolve(root, '..'),
         encoding: 'buffer',

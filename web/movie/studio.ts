@@ -199,7 +199,13 @@ export async function open(c: Campaign, p: Plan, scale = 0, armor: Record<string
     if (!scene.legend[k]) throw Error('Missing legend: ' + k)
   }
   for (const [id] of cities()) if (!repo.prov[id]) throw Error(`No province ${id}`)
-  if (repo.plan || timeline.events.length || timeline.insets.some((c) => c.cues.length) || cities().length)
+  if (
+    repo.plan ||
+    (options.industry && repo.conversions.length) ||
+    timeline.events.length ||
+    timeline.insets.some((c) => c.cues.length) ||
+    cities().length
+  )
     await loadFlags()
   await Promise.all(
     [sans, face].flatMap((family) =>
@@ -578,6 +584,7 @@ async function draw(t: number, paint = true) {
   const reserved = column.x + column.width + 13
   main.marks.push({ x: reserved / 2, y: H / 2, w: reserved, h: H })
   const visible = drawEvents(main, timeline.events, m, sec, paint)
+  const industryTime = { now: sec, second: timeline.second, from: scene.from, flag: flagAt(m) }
   const active = insetAt(timeline, sec),
     secondary = insetAt(timeline, sec, 'bottom')
   if (paint) {
@@ -585,7 +592,7 @@ async function draw(t: number, paint = true) {
     if (summary) drawStrength(scene, summary, scene.view, m)
     else main.fronts(m, { kind: 'summary' }, options)
     drawCities(main, scene.cities, m, sec)
-    drawIndustry(main, main.ground, m, options)
+    drawIndustry(main, main.ground, m, options, industryTime)
     localWar(m.left)
     sidebar.draw(m, sec, active?.opacity ?? 0, summary, trends, regional, secondary?.opacity)
   }
@@ -602,7 +609,7 @@ async function draw(t: number, paint = true) {
     if (paint) {
       layer.fronts(m, { kind: 'summary' }, options)
       drawCities(layer, spec.cities, m, sec)
-      drawIndustry(layer, layer.ground, m, options)
+      drawIndustry(layer, layer.ground, m, options, industryTime)
       layer.compose()
       ctx.save()
       ctx.globalAlpha = opacity

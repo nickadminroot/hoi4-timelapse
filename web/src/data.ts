@@ -638,6 +638,7 @@ export class Snapshot {
   }
 }
 
+export type FactoryConversion = { tag: string; end: number; points: [frame: number, total: number][] }
 type ClashData = [frame: number, province: number, elapsed: number][]
 const noClashes: readonly [number, number][] = []
 
@@ -747,6 +748,7 @@ export class Replay {
     costs?: LossData,
     readonly frontLines: FrontLines = {},
     navy?: NavalLedger,
+    readonly conversions: FactoryConversion[] = [],
   ) {
     addFrontLosses(meta, series, costs)
     if (plan) groupReplay(meta, series, plan, (tag) => this.name(tag), c.campNames?.[plan.anchor])
@@ -823,6 +825,10 @@ export class Replay {
         get<NavalLedger>('naval?v=1').catch(() => {
           signal.throwIfAborted()
           return undefined
+        }),
+        get<FactoryConversion[]>('factory-conversions?v=1').catch(() => {
+          signal.throwIfAborted()
+          return []
         }),
       ])),
     )

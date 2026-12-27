@@ -65,6 +65,7 @@ export const en: typeof ru = {
   airForce: 'Air force',
   navy: 'Navy',
   losses: 'Losses',
+  factoryConversion: 'Converted',
   industry: 'Industry',
   output: 'Output',
   produced: 'Produced',

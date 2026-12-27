@@ -15,6 +15,7 @@ from .camps import camps
 from .clashes import clashes
 from .core import packed, snapshot
 from .details import detail
+from .factory_conversions import factory_conversions
 from .flags import display_flags
 from .front_lines import front_lines
 from .front_supply import front_supply
@@ -256,6 +257,10 @@ class Player(BaseHTTPRequestHandler):
                         branch = bounds(db, param("frame", True) or c.item["featured"])
                         anchor = choose_anchor(db, c.folder, *branch)
                 return self.send_json(camps(c.database, anchor))
+        if len(parts) == 2 and what == "factory-conversions":
+            with self.server.slots:
+                data = factory_conversions(c.database)
+            return self.send_json(data, cache=CACHE)
         if len(parts) == 2 and what == "clashes":
             with self.server.slots:
                 data = clashes(c.database)
