@@ -284,11 +284,11 @@ def report(db, path, plan, first, last, root, film, *, images=False, quick=False
     camps_shown = bool(film and any(p.get("side") for p in film.get("finale", ())))
     data = breakdown(db, plan, first, last, trends=camps_shown)
     history = root is not None and film is None
+    parts = film.get("finale", []) if film else []
     if film is not None:
         from .honours import prepare
 
         prepare(db, data, first, last, root, path, film)
-        parts = film.get("finale", [])
         compare = {p.get("compare") for p in parts if not p.get("side")}
         history = "frontHistory" in compare
         if camps_shown or compare & {None, "production", "aircraft", "equipment"}:
@@ -354,6 +354,16 @@ def report(db, path, plan, first, last, root, film, *, images=False, quick=False
 
         data["frontStock"] = front_stock(db, root)
         data["frontCounts"] = front_counts(db, root)
+        if not images and any(
+            isinstance(tracks, list)
+            for part in parts
+            if part.get("compare") == "frontHistory"
+            for tracks, _ in part.get("fronts", ())
+        ):
+            # A closed line can still contribute to the group's trailing week.
+            from .image_damage import front_damage
+
+            data["frontDamage"] = front_damage(db, root)
     return data
 
 

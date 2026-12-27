@@ -96,7 +96,7 @@ class MapLayer extends Overlay {
     sizeCanvas(this.ctx, w, h)
     this.ground = ground ?? new Ground(document.createElement('canvas'), repo, true)
   }
-  begin(m: Moment, view: View, paint: boolean, track?: number) {
+  begin(m: Moment, view: View, paint: boolean, track?: number[]) {
     this.cam = camera(view)
     this.marks = []
     if (!paint) return
@@ -709,7 +709,7 @@ class FrontMap extends MapLayer {
     })
     if (overview)
       return { page, title: place.title || sides.map((s) => s.name).join(' · '), map: this.canvas, sides }
-    this.begin(m, place.view, true, row.track)
+    this.begin(m, place.view, true, row.samples[page.i].tracks ?? [row.track])
     for (const id of repo.cities) {
       const { x, y } = this.project(id)
       if (

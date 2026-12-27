@@ -149,7 +149,7 @@ class Production(unittest.TestCase):
             "title": "Fronts",
             "compare": "frontHistory",
             "seconds": 4.125,
-            "fronts": [[8, "A"], [10, "B"], [3, "C"]],
+            "fronts": [[8, "A"], [[10, 11], "B"], [3, "C"]],
         }
         plan = {"scene": {"seconds": 2}, "fps": 24, "finale": [shot]}
         self.assertEqual(timing(plan), 6.125)

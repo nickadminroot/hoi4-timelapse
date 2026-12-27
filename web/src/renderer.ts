@@ -2,9 +2,9 @@ import { msg } from './i18n'
 import { controlNet, provinceAt, wrap } from './contours'
 import { timeline, windows, phaseTime, handover, momentum, activeReports, battleLight } from './flow'
 import { Advance, type Rect } from './advance'
-import { type Camera, type Moment, type Options, type Replay, type Selection, type Snapshot } from './data'
+import { type Camera, type Moment, type Options, type Replay, type Snapshot } from './data'
 import { excursion, pressureSites } from './frontPressure'
-import { fields, maxima } from './style'
+import { fields, maxima, type MapSelection } from './style'
 import { visibleRects } from './damage'
 import fragment from './atlas.frag?raw'
 
@@ -31,7 +31,7 @@ export function screenProgram(gl: WebGL2RenderingContext, fragmentSource: string
   gl.useProgram(p)
   return p
 }
-export function selectionId(s: Selection) {
+export function selectionId(s: MapSelection) {
   return s.kind === 'country' ? s.code : s.kind === 'province' ? s.id : -1
 }
 export const worldX = wrap
@@ -166,7 +166,7 @@ export class Ground {
     for (const t of this.textures) this.gl.deleteTexture(t)
     this.gl.deleteProgram(this.p)
   }
-  #prepare(m: Moment, o: Options, sel: Selection) {
+  #prepare(m: Moment, o: Options, sel: MapSelection) {
     const [a, l, r, b] = timeline(this.repo, m),
       { gl, repo, pal, war, movement } = this,
       { w } = repo.raster
@@ -313,7 +313,7 @@ export class Ground {
     w: number,
     h: number,
     o: Options,
-    sel: Selection,
+    sel: MapSelection,
     hover: number,
     dpr: number,
   ) {

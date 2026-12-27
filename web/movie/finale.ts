@@ -287,8 +287,10 @@ export class Finale extends PageArt {
           this.plan.scene,
           part.fronts,
           this.stats.frontStock,
-          this.stats.playerFronts ?? this.plan.playerFronts,
-          this.stats.playerFronts != null,
+          this.map
+            ? (this.plan.playerFronts ?? this.stats.playerFronts)
+            : (this.stats.playerFronts ?? this.plan.playerFronts),
+          this.stats.playerFronts != null && !(this.map && part.fronts),
           this.stats.frontDamage,
           this.stats.frontCounts,
         )

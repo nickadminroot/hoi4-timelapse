@@ -167,7 +167,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
         end = pos
       }
       for (let n = 0; n <= page.i && last !== first; n++) {
-        if (n && row.samples[n].period !== row.samples[n - 1].period) close()
+        if (n && (row.samples[n].gap || row.samples[n].period !== row.samples[n - 1].period)) close()
         add(x + (w * (row.hours[n] - first)) / (last - first), row.samples[n].values[metric])
       }
       add(cursor, values[metric])

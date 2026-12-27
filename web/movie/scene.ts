@@ -34,24 +34,28 @@ export const productionCharts = {
 export const comparisons = [...Object.values(productionCharts), 'navalProduction', 'casualties'] as const
 export type AnnualMetric = (typeof comparisons)[number] | 'equipment' | 'aircraft' | 'navalLoss'
 export type EconomyMetric = 'industry' | 'construction' | 'fuel' | 'resources'
+export type FrontChoice = [track: number | number[], title: string]
 export type FinalePart = { title: string; seconds: number } & (
   | { side: Side }
-  | {
+  | ({
       side?: never
       category?: keyof typeof productionCharts
       navalSides?: [Side, Side]
-      compare?:
-        | Exclude<AnnualMetric, 'aircraftProduction' | 'tankProduction' | 'equipmentProduction'>
-        | 'camps'
-        | 'fronts'
-        | 'frontHistory'
-        | 'honours'
-        | 'designs'
-        | 'naval'
-        | EconomyMetric
       series?: string[]
-      fronts?: [number, string][]
-    }
+    } & (
+      | { compare: 'frontHistory'; fronts?: FrontChoice[] }
+      | {
+          compare?:
+            | Exclude<AnnualMetric, 'aircraftProduction' | 'tankProduction' | 'equipmentProduction'>
+            | 'camps'
+            | 'fronts'
+            | 'honours'
+            | 'designs'
+            | 'naval'
+            | EconomyMetric
+          fronts?: [number, string][]
+        }
+    ))
 )
 export type PlayerPeriod = { from: number; to: number; players: string[] }
 export type Plan = {

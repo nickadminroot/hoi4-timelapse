@@ -546,3 +546,103 @@ test('loss labels keep small debits and omit accuracy signs in both layouts', ()
   expect(amount({ value: 0.0002, sign: '≈' })).toBe('0,0002')
   expect(amount({ value: 0.0000002, sign: '≥' })).toBe('—')
 })
+
+test('one film page counts only simultaneous forces and carries closed ledgers through the week', () => {
+  const a = (soldiers: number, loss: number, need: number, met: number) =>
+    side(loss, {
+      soldiers,
+      front_battles: loss,
+      loss_ground_ic: loss * 10,
+      supply_need: need,
+      supply_met: met,
+    })
+  const r = repo({
+    1: track(line(2, a(80, 3, 1, 0), side(2)), line(3, a(10, 5, 1, 1), side(3))),
+    2: track(
+      line(3, a(30, 7, 3, 1), side(5)),
+      line(4, a(50, 9, 1, 1), side(6)),
+      line(5, a(40, 12, 1, 1), side(9)),
+    ),
+  })
+  const [row] = frontHistories(
+    r,
+    scene,
+    [[[2, 1], 'Campaign']],
+    {
+      1: { 3: { 'F:A': [11, 0] } },
+      2: { 3: { 'F:A': [14, 2] } },
+    },
+    undefined,
+    false,
+    {
+      1: { 2: { 'F:A': [100, 50] }, 3: { 'F:A': [2, 1] } },
+      2: { 3: { 'F:A': [6, 4] }, 4: { 'F:A': [8, 2] }, 5: { 'F:A': [10, 1] } },
+    },
+  )
+  expect(row).toMatchObject({ first: 2, last: 5, title: 'Campaign', active: true, peakMen: [80, 0] })
+  expect(row.samples.map((s) => s.tracks)).toEqual([[1], [2, 1], [2], [2]])
+  const overlap = row.samples[1]
+  expect(overlap.values.soldiers[0].value).toBe(40)
+  expect(overlap.values.issued_ic[0]).toEqual({ value: 25, sign: '≥' })
+  expect(overlap.values.supply_ratio[0].value).toBe(50)
+  expect(row.samples[2].values.soldiers[0].value).toBe(50)
+  expect(row.samples[2].values.org_damage[0].value).toBe(116)
+  const end = historyAt([row], finish)
+  expect(end.battles).toBe(17)
+  expect(end.values.front_losses.map((v) => v.value)).toEqual([17, 12])
+  expect(end.values.week_casualties[0].value).toBe(14)
+  expect(end.values.week_ground_ic[0].value).toBe(140)
+  expect(end.values.org_damage[0].value).toBe(26)
+})
+
+test('a group clips each line before summing and skips dates when none was selected', () => {
+  const r = repo({
+    1: track(line(1, side(100), side()), line(2, side(104), side()), line(3, side(600), side())),
+    2: track(line(4, side(100), side()), line(5, side(106), side())),
+  })
+  const p = (n: number) => [{ from: n, to: n, players: ['AA', 'BB'] }]
+  const periods = { 1: p(2), 2: p(5) }
+  const [row] = frontHistories(r, scene, [[[1, 2], 'Joined']], undefined, periods)
+  expect(row.hours).toEqual([24, 192])
+  expect(row.playHours).toEqual([0, 24])
+  expect(historyAt([row], 4).hour).toBe(24)
+  expect(historyAt([row], finish).values.front_losses[0].value).toBe(10)
+  expect(historyAt([row], finish).values.week_casualties[0].value).toBe(6)
+  expect(
+    frontHistories(r, scene, [[[1, 2], 'Joined']], undefined, periods, true).map((z) => z.track),
+  ).toEqual([1, 2])
+  expect(() =>
+    frontHistories(r, scene, [
+      [[1, 2], 'Joined'],
+      [2, 'Again'],
+    ]),
+  ).toThrow(/duplicate/)
+  expect(() => frontHistories(r, scene, [[[], 'Empty']])).toThrow(/Empty/)
+})
+
+test('a group aligns opposite slot orders, combines flags and frames the paths of both lines', () => {
+  const r = repo({
+    1: track([2, 1, { A: side(30), B: side(2) }]),
+    2: track([2, 1, { B: side(4), A: side(1) }]),
+    3: track([2, 1, { A: side(0), C: side(0) }]),
+  })
+  const [row] = frontHistories(r, scene, [[[1, 2], 'Theatre']])
+  expect(row.samples[0].values.front_losses.map((v) => v.value)).toEqual([31, 6])
+  expect(() => frontHistories(r, scene, [[[1, 3], 'Wrong']])).toThrow(/Incompatible/)
+  const units = {
+    radius: 1000,
+    clock: r.clock,
+    series: {
+      postings: [
+        [1, 2, 'AA', 'A', 0, 1, 0, 0, 100],
+        [1, 2, 'BB', 'B', 0, 2, 0, 0, 80],
+      ],
+    },
+    atlas: { width: 1000, height: 500 },
+    labels: { states: {} },
+    prov: [null, [1, 100, 250, 1], [2, 150, 250, 1], [3, 300, 250, 2], [4, 350, 250, 2]],
+    frontLines: { 1: [[2, [[1, 1, 2]]]], 2: [[2, [[1, 3, 4]]]] },
+  } as unknown as Replay
+  expect(participants(units, row).map((group) => group.map((v) => v.tag))).toEqual([['AA'], ['BB']])
+  expect(theatre(units, row, []).view[0]).toBe(225)
+})

@@ -1,9 +1,19 @@
-import { blend, clamp, lerp, locate, type Counts, type Front, type Replay, type Track } from '../src/data'
+import {
+  blend,
+  clamp,
+  empty,
+  lerp,
+  locate,
+  type Counts,
+  type Front,
+  type Replay,
+  type Track,
+} from '../src/data'
 import { mixSupply, supplyKey, supplyRatio } from '../src/supply'
 import { campAt } from '../src/camps'
 import { frontLossRows, weekPeople } from '../src/losses'
 import { wrap } from '../src/contours'
-import { smooth, type Plan, type PlayerPeriod, type Scene, type View } from './scene'
+import { smooth, type FrontChoice, type Plan, type PlayerPeriod, type Scene, type View } from './scene'
 
 // Front history is measured on the selected run. The campaign-level war
 // counters include actions that cannot be attributed to any one front.
@@ -40,6 +50,9 @@ type Pairs = Record<string, Reading[]>
 type Sample = {
   n: number
   period?: PlayerPeriod
+  tracks?: number[]
+  gap?: boolean
+  previous?: Counts[]
   values: Pairs
   codes: string[]
   supply: Counts[]
@@ -47,6 +60,7 @@ type Sample = {
   inflicted?: (number[] | undefined)[]
 }
 export type History = {
+  members?: History[]
   track: number
   title?: string
   first: number
@@ -174,6 +188,7 @@ function history(
       bases = prior
       carried = last
     }
+    const previousSides = n === from ? sides : prior
     prior = sides
     if (n === from) bases = sides
     const values: Pairs = {}
@@ -203,7 +218,7 @@ function history(
     for (const key of ['soldiers', ...weekly, ...cumulative])
       maxima[key] = Math.max(maxima[key] ?? 0, ...values[key].map((v) => v.value ?? 0))
     values[supplyKey] = sides.map((side) => ({ value: supplyRatio(side), sign: '' }))
-    const sample: Sample = { n, period, codes, values, battles, supply: sides }
+    const sample: Sample = { n, period, codes, values, battles, supply: sides, previous: previousSides }
     if (hits) {
       const aligned = align(hits[n])
       // A scenario starts at a snapshot. Its first interval ends at the
@@ -239,12 +254,116 @@ function history(
   }
 }
 
+function addReading(target: Pairs, key: string, j: number, amount: Reading) {
+  const pair = (target[key] ??= [])
+  pair[j] = carry(amount, pair[j])
+}
+
+// Sum observations on their actual save, in the same side order. A finished
+// line contributes its ledger, but no longer supplies troops or equipment.
+function grouped(members: History[], clock: number[]): History {
+  const frames = new Map<number, Map<number, Sample>>()
+  for (const row of members)
+    for (const sample of row.samples) {
+      if (!frames.has(sample.n)) frames.set(sample.n, new Map())
+      frames.get(sample.n)!.set(row.track, sample)
+    }
+  const timeline = [...frames].sort(([a], [b]) => a - b)
+  const first = members.find((row) => row.first === timeline[0][0])!
+  const codes = first.samples[0].codes
+  const intervals = members.every((row) => row.samples[0].inflicted)
+  const trailing = intervals ? [...weekly, ...damage] : weekly
+  const samples: Sample[] = [],
+    hours: number[] = [],
+    playHours: number[] = []
+  const peakMen = [0, 0],
+    maxima: Record<string, number> = { [supplyKey]: 100 }
+  const latest = new Map<number, Sample>()
+  const recent: { hour: number; changes: Pairs }[] = []
+  let period: PlayerPeriod | undefined
+  for (const [n, tracks] of timeline) {
+    const hour = clock[n - 1],
+      last = samples.at(-1)
+    const gap = !!last && n !== last.n + 1
+    const active = [...tracks.values()]
+    const changes: Pairs = {}
+    if (first.samples[0].period && (!period || gap)) period = { from: n, to: n, players: [] }
+    for (const [track, s] of tracks) {
+      latest.set(track, s)
+      // Rebuild the trailing week from visible increments. This includes the
+      // tail of a closed line and excludes fighting during hidden PvP gaps.
+      for (const [j, code] of codes.entries()) {
+        const side = s.codes.indexOf(code)
+        if (side < 0) throw Error(`Incompatible sides on front ${track} at frame ${n}`)
+        for (const [i, key] of cumulative.entries())
+          addReading(changes, weekly[i], j, reading(s.supply[side], s.previous?.[side], key))
+        if (intervals) {
+          for (const [i, key] of damage.entries())
+            addReading(changes, key, j, { value: s.inflicted?.[side]?.[i] ?? null, sign: '' })
+        }
+      }
+      if (period && s.period) {
+        period.to = n
+        for (const tag of s.period.players) if (!period.players.includes(tag)) period.players.push(tag)
+      }
+    }
+    recent.push({ hour, changes })
+    while (recent[0].hour <= hour - 7 * 24) recent.shift()
+    const ledger = [...latest.values()]
+    const values: Pairs = {}
+    for (const [j, code] of codes.entries()) {
+      for (const key of Object.keys(active[0].values)) {
+        if (key === supplyKey || trailing.includes(key)) continue
+        for (const s of cumulative.includes(key) ? ledger : active)
+          addReading(values, key, j, s.values[key][s.codes.indexOf(code)])
+      }
+      for (const delta of recent)
+        for (const key of trailing) addReading(values, key, j, delta.changes[key][j])
+      peakMen[j] = Math.max(peakMen[j], values.soldiers[j].value ?? 0)
+    }
+    for (const key of ['soldiers', ...weekly, ...cumulative])
+      maxima[key] = Math.max(maxima[key] ?? 0, ...values[key].map((v) => v.value ?? 0))
+    const supply = codes.map((code) => {
+      const sum = { ...empty, supply_need: 0, supply_met: 0, supply_gap: 0 }
+      for (const s of active) {
+        const side = s.supply[s.codes.indexOf(code)]
+        if (side.supply_gap || (side.soldiers && side.supply_need == null)) sum.supply_gap = 1
+        sum.supply_need += side.supply_need ?? 0
+        sum.supply_met += side.supply_met ?? 0
+      }
+      return sum
+    })
+    values[supplyKey] = supply.map((side) => ({ value: supplyRatio(side), sign: '' }))
+    const battles = ledger.some((s) => s.battles == null)
+      ? null
+      : ledger.reduce((sum, s) => sum + s.battles!, 0)
+    const before = gap ? clock[n - 2] : hours.at(-1)
+    playHours.push((playHours.at(-1) ?? 0) + (hour - (before ?? hour)))
+    hours.push(hour)
+    samples.push({ n, codes, values, supply, battles, period, gap, tracks: [...tracks.keys()] })
+  }
+  const last = samples.at(-1)!.n
+  return {
+    track: first.track,
+    members,
+    first: samples[0].n,
+    last,
+    active: members.some((m) => m.active),
+    cut: members.some((m) => m.last === last && m.cut),
+    hours,
+    playHours,
+    samples,
+    peakMen,
+    maxima,
+  }
+}
+
 // A geographically short but costly line can matter just as much as one
 // that tied down a large army for months. Never rank by the final save alone.
 export function frontHistories(
   repo: Pick<Replay, 'series' | 'meta' | 'clock' | 'plan'>,
   scene: Range,
-  selected?: [number, string][],
+  selected?: FrontChoice[],
   stock?: FrontStock,
   periods?: Plan['playerFronts'],
   allPlayers = false,
@@ -253,7 +372,11 @@ export function frontHistories(
 ): History[] {
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
-  const titles = new Map(selected)
+  const titles = new Map<number, string>()
+  for (const [ids, title] of selected ?? []) {
+    if (Array.isArray(ids) && !ids.length) throw Error('Empty front group')
+    for (const id of [ids].flat()) titles.set(id, Array.isArray(ids) ? '' : title)
+  }
   const rows = Object.entries(repo.series.fronts).flatMap(([key, v]) => {
     if ((allPlayers || periods) && !periods?.[+key]?.length) return []
     if (!allPlayers && selected && !titles.has(+key)) return []
@@ -263,14 +386,17 @@ export function frontHistories(
   if (allPlayers)
     return rows
       .sort((a, b) => a.last - b.last || a.track - b.track)
-      .map((row) => ({ ...row, title: titles.get(row.track) }))
+      .map((row) => ({ ...row, title: titles.get(row.track) || undefined }))
   if (selected) {
     const byTrack = new Map(rows.map((row) => [row.track, row]))
-    return selected.map(([track, title]) => {
-      const row = byTrack.get(track)
-      if (!row) throw Error('Missing or duplicate front in scene: ' + track)
-      byTrack.delete(track)
-      return { ...row, title }
+    return selected.map(([ids, title]) => {
+      const members = [ids].flat().map((track) => {
+        const row = byTrack.get(track)
+        if (!row) throw Error('Missing or duplicate front in scene: ' + track)
+        byTrack.delete(track)
+        return row
+      })
+      return { ...(members.length > 1 ? grouped(members, repo.clock) : members[0]), title }
     })
   }
   // Take the leaders of each category separately so IC and head counts
@@ -290,16 +416,18 @@ export function frontHistories(
 // volunteers), never on the national or alliance-wide casualty counters.
 export function participants(repo: Pick<Replay, 'series' | 'clock' | 'radius' | 'plan'>, row: History) {
   const sides = [0, 1].map(() => new Map<string, { tag: string; first: number; hours: number }>())
+  const lines = new Map((row.members ?? [row]).map((m) => [m.track, m]))
   for (const [start, until, tag, side, , track, km, , men] of repo.series.postings) {
-    if (track !== row.track || km > repo.radius || !men) continue
-    const single = row.first === row.last
-    const stop = single ? row.last : row.last - 1
-    for (let i = Math.max(row.first - 1, start); i < Math.min(until, stop); i++) {
+    const line = lines.get(track)
+    if (!line || km > repo.radius || !men) continue
+    const single = line.first === line.last
+    const stop = single ? line.last : line.last - 1
+    for (let i = Math.max(line.first - 1, start); i < Math.min(until, stop); i++) {
       const time = repo.clock[i],
-        sample = row.samples[locate(row.hours, time)]
+        sample = line.samples[locate(line.hours, time)]
       if (sample.period && (sample.n !== i + 1 || !sample.period.players.includes(tag))) continue
       const code = repo.plan && !sample.codes.includes(side) ? (campAt(repo.plan, side, i + 1) ?? side) : side
-      const group = sides[sample.codes.indexOf(code)]
+      const group = sides[(row.members ? row.samples[0].codes : sample.codes).indexOf(code)]
       if (!group) continue
       const entry = group.get(tag) ?? { tag, first: time, hours: 0 }
       entry.first = Math.min(entry.first, time)
@@ -332,7 +460,9 @@ export function historyAt(rows: History[], seconds: number) {
     a = row.samples[i],
     b = row.samples[i + 1]
   const u =
-    b && a.period === b.period ? (play - row.playHours[i]) / (row.playHours[i + 1] - row.playHours[i]) : 0
+    b && !b.gap && a.period === b.period
+      ? (play - row.playHours[i]) / (row.playHours[i + 1] - row.playHours[i])
+      : 0
   const hour = u ? lerp(row.hours[i], row.hours[i + 1], u) : row.hours[i]
   const progress = row.first === row.last ? 1 : (hour - row.hours[0]) / (row.hours.at(-1)! - row.hours[0])
   const tween = (key: string, pair: Reading[], next: Reading[]) =>
@@ -366,7 +496,6 @@ export function theatre(
   row: History,
   fallback: Front['edges'],
 ) {
-  const lines = repo.frontLines[row.track] ?? []
   const provinces = new Set<number>()
   const add = (edges: Front['edges']) => {
     for (const [, a, b] of edges) {
@@ -374,14 +503,17 @@ export function theatre(
       provinces.add(b)
     }
   }
-  // Include the inherited line on resumption, not the path through the omitted dates.
-  for (const [i, sample] of row.samples.entries()) {
-    if (!i || sample.period !== row.samples[i - 1].period)
-      add(lines.findLast(([n]) => n <= sample.n)?.[1] ?? fallback)
+  for (const member of row.members ?? [row]) {
+    const lines = repo.frontLines[member.track] ?? []
+    // Include the inherited line on resumption, not the path through the omitted dates.
+    for (const [i, sample] of member.samples.entries()) {
+      if (!i || sample.period !== member.samples[i - 1].period)
+        add(lines.findLast(([n]) => n <= sample.n)?.[1] ?? (member.track === row.track ? fallback : []))
+    }
+    const included = member.samples[0].period && new Set(member.samples.map((s) => s.n))
+    for (const [n, edges] of lines)
+      if (n > member.first && n <= member.last && (!included || included.has(n))) add(edges)
   }
-  const included = row.samples[0].period && new Set(row.samples.map((s) => s.n))
-  for (const [n, edges] of lines)
-    if (n > row.first && n <= row.last && (!included || included.has(n))) add(edges)
   const points = [...provinces].map((p) => repo.prov[p]).filter(Boolean)
   if (!points.length) throw Error('Missing geography for front ' + row.track)
   const states = new Map<number, number>()

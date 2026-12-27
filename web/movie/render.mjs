@@ -309,6 +309,7 @@ const server = createServer(async (req, res) => {
           resolve(repo),
           resolve(script),
           JSON.stringify(selected),
+          ...(quick && !images ? ['--video'] : []),
         ],
         { cwd: resolve(root, '..'), encoding: 'buffer', maxBuffer: 128 * 1024 * 1024 },
       )

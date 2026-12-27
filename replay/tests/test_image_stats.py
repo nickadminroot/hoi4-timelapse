@@ -84,6 +84,19 @@ class ImageStats(unittest.TestCase):
         self.assertEqual(result["sides"]["F:M3"]["visible"], ["C"])
         self.assertEqual(result["honours"]["flags"], {})
 
+    def test_video_keeps_a_designs_only_plan_and_its_own_chapter_numbers(self):
+        chapters = [{"compare": "designs", "series": [key]} for key in ("A", "B")]
+        self.film.update(quick=True, camps="multi", finale=chapters)
+        with (
+            patch("replay.image_report.multi_finale") as expand,
+            patch("replay.image_stats.camps", return_value={"groups": []}),
+            patch("replay.image_players.players", return_value={}),
+            patch("replay.movie_stats.report", return_value={}) as report,
+        ):
+            image_stats.export(self.path, self.root, 3, 7, self.film, [1], video=True)
+        expand.assert_not_called()
+        self.assertEqual(report.call_args.args[6]["finale"], [chapters[1]])
+
     def test_cache_changes_with_source_and_report(self):
         def key(film, last=7):
             return image_stats.cache_path(self.path, self.root, 3, last, film)

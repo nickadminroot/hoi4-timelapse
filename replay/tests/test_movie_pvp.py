@@ -137,3 +137,17 @@ class PlayerFronts(unittest.TestCase):
         self.assertEqual([p["seconds"] for p in result["finale"]], [9, 12])
         with self.assertRaisesRegex(ValueError, "No player encounters"):
             restrict({"finale": parts}, {})
+
+    def test_grouped_fronts_preserve_one_page_per_surviving_group(self):
+        part = {
+            "compare": "frontHistory",
+            "title": "Theatres",
+            "seconds": 36,
+            "fronts": [[[1, 2, 3], "First"], [[4, 5], "Second"], [6, "Third"]],
+        }
+        result = restrict({"finale": [part]}, {1: [], 3: [], 6: []})
+        self.assertEqual(result["finale"][0]["seconds"], 24)
+        self.assertEqual(
+            result["finale"][0]["fronts"], [[[1, 3], "First"], [6, "Third"]]
+        )
+        self.assertEqual(part["fronts"][0][0], [1, 2, 3])

@@ -134,7 +134,9 @@ export function include(filter: string, tag: string, side: string) {
 export function belligerentsOnly(repo: Replay, o: Options) {
   return o.lens === 'fronts' || (!!repo.plan && (o.lens === 'alliances' || !!o.paperColors))
 }
-export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selection) {
+// The film can highlight several tracks. Player selections remain single-track.
+export type MapSelection = Selection | { kind: 'front'; track: number[] }
+export function fields(repo: Replay, s: Snapshot, o: Options, selected: MapSelection) {
   const n = repo.prov.length,
     attrs = new Uint32Array(n),
     shades = new Uint32Array(n),
@@ -213,9 +215,8 @@ export function fields(repo: Replay, s: Snapshot, o: Options, selected: Selectio
     shades[id] = c | (bits << 24)
   }
   if (selected.kind === 'front') {
-    const front = s.tracks.get(selected.track)
-    if (front)
-      for (const [, a, b] of front.edges) {
+    for (const id of [selected.track].flat())
+      for (const [, a, b] of s.tracks.get(id)?.edges ?? []) {
         shades[a] |= 32 << 24
         shades[b] |= 32 << 24
       }

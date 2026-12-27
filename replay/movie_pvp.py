@@ -154,7 +154,14 @@ def restrict(plan, periods):
         if not part.get("fronts"):
             continue
         original = part["fronts"]
-        kept = [row for row in original if row[0] in periods]
+        kept = []
+        for tracks, title in original:
+            if isinstance(tracks, list):
+                tracks = [track for track in tracks if track in periods]
+                if tracks:
+                    kept.append([tracks, title])
+            elif tracks in periods:
+                kept.append([tracks, title])
         if not kept and part.get("compare") in ("frontHistory", "fronts"):
             raise ValueError(f"No player encounters in {part['title']}")
         if part.get("compare") == "frontHistory":

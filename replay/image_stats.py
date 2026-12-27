@@ -56,11 +56,12 @@ def cache_path(path, root, first, last, film):
     return cache_dir() / f"images-v1-{key.hexdigest()}.gz"
 
 
-def export(path, root, first, last, film, selected):
+def export(path, root, first, last, film, selected, *, video=False):
     # A direct CLI export can still point to the original two-camp template.
-    # Resolve the same chapter numbers as the renderer before taking a subset.
+    # Video uses the authored order, including a stand-alone designer reel.
     if (
-        film.get("quick")
+        not video
+        and film.get("quick")
         and film["camps"] == "multi"
         and (not film.get("finale") or film["finale"][0].get("compare") != "camps")
     ):
@@ -132,13 +133,19 @@ def export(path, root, first, last, film, selected):
 
 
 if __name__ == "__main__":
-    path, anchor, start, stop, root, script, selected = sys.argv[1:]
+    path, anchor, start, stop, root, script, selected, *options = sys.argv[1:]
     film = json.loads(Path(script).read_bytes())
     film["camps"] = anchor
     # Pocket supplements change the roster. Camera edits do not affect statistics.
     for k in ("scene", "colors", "fps", "resolution"):
         film.pop(k, None)
     data = export(
-        Path(path), Path(root), int(start), int(stop), film, json.loads(selected)
+        Path(path),
+        Path(root),
+        int(start),
+        int(stop),
+        film,
+        json.loads(selected),
+        video=options == ["--video"],
     )
     sys.stdout.buffer.write(packed(data))
