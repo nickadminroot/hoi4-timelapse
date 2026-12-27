@@ -504,4 +504,12 @@ CHRONOS_GPU=vulkan CHRONOS_ENCODER=h264_nvenc \
 python movie/assemble.py "$FILM" "$FILM/film.mp4" --title 'Хроника партии'
 ```
 
+Если системный FFmpeg требует более новую версию NVENC API, для отрисовки клипов можно выбрать локальный FFmpeg 7.1.2, собранный с NVENC 12.2. При наличии этой сборки в инструментах Chronos достаточно изменить `PATH` для одного запуска. Для сборки фильма со звуком остаётся системный FFmpeg.
+
+```bash
+PATH="$HOME/.local/share/chronos/tools/nvenc-12.2:$PATH" \
+  CHRONOS_GPU=vulkan CHRONOS_ENCODER=h264_nvenc \
+  node movie/render.mjs "$REPLAY" "$FILM/plan.json" "$FILM/clips" render
+```
+
 Запуск тестов без игровых данных из `web/` — `python -m unittest discover -s movie` и `pnpm test`. Сценарии конкретных партий, записи и результаты экспорта храните вне репозитория плеера.
