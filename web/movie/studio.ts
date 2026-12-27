@@ -17,7 +17,7 @@ import {
 } from './frontHistory'
 import type { FrontFrame } from './frontPage'
 import { incidents as pockets, positions as contactPositions } from './staticFrontData'
-import { drawContacts } from './frontContacts'
+import { contactCounts } from './frontContacts'
 import { chartScale, type ChartScale } from '../src/chartWindow'
 import {
   Replay,
@@ -715,25 +715,25 @@ class FrontMap extends MapLayer {
     })
     if (overview)
       return { page, title: place.title || sides.map((s) => s.name).join(' · '), map: this.canvas, sides }
-    this.begin(m, place.view, true, row.samples[page.i].tracks ?? [row.track])
-    const contacts = drawContacts(this, left, page, sides, place.events)
-    const marks = this.marks.length
+    const sample = row.samples[page.i]
+    const tracks = sample.tracks ?? [row.track]
+    this.begin(m, place.view, true, tracks)
     for (const id of repo.cities) {
       const { x, y } = this.project(id)
       if (
         x < 16 ||
         x > mapWidth - 16 ||
-        y < 50 ||
+        y < 16 ||
         y > mapHeight - 16 ||
-        this.marks.some((b, i) => Math.hypot(x - b.x, y - b.y) < (i < marks ? 35 : 112))
+        this.marks.some((b) => Math.hypot(x - b.x, y - b.y) < 112)
       )
         continue
       drawCities(this, [[id]], m, Infinity)
-      if (this.marks.length - marks >= 8) break
+      if (this.marks.length >= 8) break
     }
     this.compose()
     return (this.last = {
-      contacts,
+      contacts: contactCounts(left, tracks, codes, place.events, sample.n),
       page,
       title: place.title || sides.map((s) => s.name).join(' · '),
       map: this.canvas,

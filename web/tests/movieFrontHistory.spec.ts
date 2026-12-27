@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { contactUnits } from '../movie/frontContacts'
+import { contactCounts } from '../movie/frontContacts'
+import type { Incident } from '../movie/staticFrontData'
 import type { Deployments } from '../movie/theatreForces'
 import type { Snapshot } from '../src/data'
 import { fronts } from '../movie/finaleData'
@@ -754,6 +755,18 @@ test('the contact counter includes each border stack once across adjacent sectio
       ],
     },
   } as unknown as Snapshot
-  expect(contactUnits(snap, [7, 8], ['A', 'B']).line).toEqual([3, 6])
-  expect(contactUnits(snap, [], ['A', 'B']).line).toBeNull()
+  expect(contactCounts(snap, [7, 8], ['A', 'B'], [], 1).line).toEqual([3, 6])
+  expect(contactCounts(snap, [], ['A', 'B'], [], 1).line).toBeNull()
+})
+
+test('contact figures survive a closed line and count a later encirclement only when it forms', () => {
+  const snap = { tracks: new Map() } as unknown as Snapshot
+  const events = [
+    { start: 2, type: 'land' },
+    { start: 3, type: 'ring', ringStart: 5 },
+  ] as Incident[]
+  const at = (frame: number) => contactCounts(snap, [], ['A', 'B'], events, frame)
+  expect(at(1)).toEqual({ line: null, rings: 0, cutOff: 0 })
+  expect(at(4)).toEqual({ line: null, rings: 0, cutOff: 2 })
+  expect(at(5)).toEqual({ line: null, rings: 1, cutOff: 1 })
 })

@@ -200,22 +200,21 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   const date = (h: number) => dateLabel(repo.date(h), 'numbers')
   const final = row.first === row.last ? 1 : smooth((page.elapsed - finish) / 0.4)
   {
-    label(title, margin, 65, 51, 810, ink, 'left', mapWidth, face)
-    c.drawImage(map, margin, 113, mapWidth, mapHeight)
+    label(title, margin, frame.contacts ? 44 : 65, frame.contacts ? 46 : 51, 810, ink, 'left', mapWidth, face)
     if (frame.contacts) {
       const { line, rings, cutOff } = frame.contacts
-      bar(margin, 110, mapWidth, 36, paper)
+      const y = 89
       if (line) {
-        label(tr('На линии, див.', 'In contact, div.'), margin, 127, 22, 620, muted, 'left', 151)
-        label(fmt(line[0]), margin + 209, 127, 24, 750, sides[0].color, 'right', 52)
-        label('∶', margin + 221, 127, 21, 650, muted)
-        label(fmt(line[1]), margin + 233, 127, 24, 750, sides[1].color, 'left', 52)
+        label(tr('На линии, див.', 'In contact, div.'), margin, y, 22, 620, muted, 'left', 151)
+        label(fmt(line[0]), margin + 209, y, 24, 750, sides[0].color, 'right', 52)
+        label('∶', margin + 221, y, 21, 650, muted)
+        label(fmt(line[1]), margin + 233, y, 24, 750, sides[1].color, 'left', 52)
       } else
-        label(tr('Нет сухопутного контакта', 'No ground contact'), margin, 127, 22, 620, muted, 'left', 285)
+        label(tr('Нет сухопутного контакта', 'No ground contact'), margin, y, 22, 620, muted, 'left', 285)
       label(
         tr(`Котлы ${rings}   ·   Отсечения ${cutOff}`, `Pockets ${rings}   ·   Cut-offs ${cutOff}`),
         mapRight,
-        127,
+        y,
         22,
         650,
         ink,
@@ -223,6 +222,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
         340,
       )
     }
+    c.drawImage(map, margin, 113, mapWidth, mapHeight)
     label(date(hour), margin, 536, 32, 740, ink, 'left')
     if (page.battles != null) {
       icon('battle', mapRight - 163, 536, 29)

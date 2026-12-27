@@ -98,7 +98,6 @@ export function keyPositions(row: History, all: Position[], limit = 6) {
 type Observation = Pocket['samples'][number]
 export type Incident = {
   sample: Observation
-  origin?: number
   ringStart?: number
   type: 'ring' | 'land' | 'inferred'
   count: number
@@ -205,7 +204,6 @@ export function incidents(
     const lost = complete ? ep.lost : start === e.frame ? visible.at(-1)!.lost : 0
     const item: Incident = {
       sample,
-      origin: first.province,
       ringStart: visible.find((s) => s.ring)?.frame,
       start,
       end,
