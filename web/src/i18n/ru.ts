@@ -64,7 +64,6 @@ export const ru = {
   airForce: 'Авиация',
   navy: 'Флот',
   losses: 'Потери',
-  factoryConversion: 'Конверсия',
   industry: 'Промышленность',
   output: 'Выработка',
   produced: 'Произведено',

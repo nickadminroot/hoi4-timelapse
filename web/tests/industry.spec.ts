@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { blend, DEFAULT_OPTIONS, type Moment, type Options, type Snapshot } from '../src/data'
+import {
+  blend,
+  DEFAULT_OPTIONS,
+  type FactoryConversion,
+  type Moment,
+  type Options,
+  type Snapshot,
+} from '../src/data'
 import { drawIndustry } from '../src/industry'
 import type { Mark, Overlay } from '../src/overlay'
 import type { Ground } from '../src/renderer'
@@ -28,6 +35,7 @@ function map(width = 210, height = 130, move = false, neighbour = false) {
   const snapshots = [1, move ? 2 : 1].map((capital, i) => ({
     capitals: new Map([[capital, 'AAA']]),
     i,
+    stamp: { run: 1 },
     controller: [0, 1, 1, 2],
     owner: [0, 1, 1, 2],
     data: { nations: { AAA: ['F:A'] } },
@@ -36,6 +44,8 @@ function map(width = 210, height = 130, move = false, neighbour = false) {
   const ground = {
     frames: new Map(snapshots.map((s, i) => [s, { shades: Array(3).fill(i ? 0x7298dc : 0xf2eece) }])),
   } as unknown as Ground
+  const conversions: FactoryConversion[] = []
+  const points = new Map<string, { x: number; y: number }>()
   const marks: Mark[] = [],
     icons: string[] = [],
     text: string[] = [],
@@ -53,6 +63,9 @@ function map(width = 210, height = 130, move = false, neighbour = false) {
     marks,
     ctx,
     repo: {
+      conversions,
+      meta: { frames: snapshots.map((s) => s.stamp) },
+      clock: [0, 24],
       raster: { w, h, ids },
       prov: [0, 1, 1, 1].map((land) => [0, 0, 0, 0, 0, land]),
       codes: ['', 'AAA', 'BBB'],
@@ -69,22 +82,29 @@ function map(width = 210, height = 130, move = false, neighbour = false) {
       !marks.some(
         (m) => Math.abs(m.x - b.x) < (m.w + b.w) / 2 + gap && Math.abs(m.y - b.y) < (m.h + b.h) / 2 + gap,
       ),
-    icon: (key: string, _x: number, _y: number, _size: number, ink: string) => {
+    icon: (key: string, x: number, y: number, _size: number, ink: string) => {
+      points.set(key, { x, y })
       icons.push(key)
       inks.push(ink)
     },
-    text: (s: string, _x: number, _y: number, _font: string, ink: string) => {
+    text: (s: string, x: number, y: number, _font: string, ink: string) => {
+      points.set(s, { x, y })
       text.push(s)
       inks.push(ink)
     },
   } as unknown as Overlay
   function paint(t = 0, options: Partial<Options> = {}, pad?: Mark) {
+    points.clear()
     marks.length = icons.length = text.length = inks.length = 0
     if (pad) marks.push(pad)
     drawIndustry(view, ground, { left, right, t, clock: t }, { ...DEFAULT_OPTIONS, ...options })
     return marks.find((m) => m.type === 'industry' && m.tag === 'AAA')
   }
-  return { paint, cam, counts, left, right, icons, text, inks }
+  function convert(n: number) {
+    conversions.length = 0
+    if (n) conversions.push({ tag: 'AAA', points: [[1, n]], end: 2 })
+  }
+  return { paint, cam, counts, left, right, icons, text, inks, convert, marks, points }
 }
 
 test('zoom reveals a total, then the three factory types by the capital, never in a larger colony', () => {
@@ -192,4 +212,71 @@ test('the compact total equals the displayed capacities, independent of local bu
   counts.capacity_dock = [10, 10]
   expect(paint(0.5)?.stats?.map((s) => s.exact)).toEqual(['36', '29', '10'])
   expect(text).toEqual(['75'])
+})
+
+test('one industry row puts the conversion count above a right arrow between the two factories', () => {
+  const { paint, convert, icons, text, points, marks } = map(270, 140)
+  const original = paint()
+  convert(1)
+  const start = paint()!
+  expect(start).toMatchObject({ mode: 'row', arrow: true })
+  expect(marks).toHaveLength(1)
+  expect(icons).toEqual(['civilianFactory', 'conversionRight', 'armsFactory', 'dockyard'])
+  const arrow = points.get('conversionRight')!
+  expect(arrow.x).toBeGreaterThan(points.get('30')!.x)
+  expect(arrow.x).toBeLessThan(points.get('armsFactory')!.x)
+  expect(points.get('1')!.x).toBe(arrow.x)
+  expect(points.get('1')!.y).toBeLessThan(arrow.y)
+  convert(170)
+  expect(paint()).toEqual(start)
+  expect(text).toEqual(['30', '170', '15', '0'])
+  expect(points.get('conversionRight')).toEqual(arrow)
+  expect(paint(0, {}, { ...start, type: 'event' })).toMatchObject({ arrow: true, mode: 'row' })
+  expect(marks).toHaveLength(2)
+  convert(0)
+  expect(paint()).toEqual(original)
+  expect(text).toEqual(['30', '15', '0'])
+})
+
+test('one industry column puts the count beside a down arrow between the two factories', () => {
+  const { paint, convert, icons, text, points, marks } = map(70, 128)
+  convert(18)
+  const column = paint()!
+  expect(column).toMatchObject({ mode: 'column', arrow: true })
+  expect(icons).toEqual(['civilianFactory', 'conversionDown', 'armsFactory', 'dockyard'])
+  expect(text).toEqual(['30', '18', '15', '0'])
+  const arrow = points.get('conversionDown')!
+  expect(arrow.x).toBe(points.get('civilianFactory')!.x)
+  expect(arrow.y).toBeGreaterThan(points.get('civilianFactory')!.y)
+  expect(arrow.y).toBeLessThan(points.get('armsFactory')!.y)
+  expect(points.get('18')!.x).toBeGreaterThan(arrow.x)
+  expect(Math.abs(points.get('18')!.y - arrow.y)).toBeLessThan(1)
+  expect(marks).toHaveLength(1)
+  expect(paint(0, { industry: false })).toBeUndefined()
+  expect(marks).toHaveLength(0)
+})
+
+test('tight spaces keep the figures, a total or no label without a detached arrow', () => {
+  const small = map(74, 74, false, true)
+  small.convert(12)
+  expect(small.paint()).toMatchObject({ mode: 'column', arrow: false })
+  expect(small.text).toEqual(['30', '15', '0'])
+  const tiny = map(76, 40)
+  tiny.convert(10)
+  const sum = tiny.paint()!
+  expect(sum).toMatchObject({ mode: 'total', arrow: false })
+  expect(tiny.icons).toEqual(['industry'])
+  expect(tiny.marks).toHaveLength(1)
+  expect(tiny.paint(0, {}, { ...sum, type: 'event', tag: 'BBB', w: 400, h: 200 })).toBeUndefined()
+  expect(tiny.icons).toEqual([])
+  expect(tiny.marks).toHaveLength(1)
+})
+
+test('a small island can use a narrow column when all four values are single digits', () => {
+  const { paint, convert, counts, text } = map(38, 108)
+  counts.capacity_civ = [8, 8]
+  counts.capacity_mil = [2, 2]
+  convert(1)
+  expect(paint()).toMatchObject({ mode: 'column', arrow: true, w: 38 })
+  expect(text).toEqual(['8', '1', '2', '0'])
 })

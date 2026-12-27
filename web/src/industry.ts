@@ -1,12 +1,6 @@
 import { wrap } from './contours'
 import { fmt, lerp, type Moment, type Options, type Point, type Snapshot } from './data'
-import {
-  conversionEvents,
-  conversionSite,
-  drawConversion,
-  separated,
-  type FilmTime,
-} from './factoryConversions'
+import { conversionTotals, type FilmTime } from './factoryConversions'
 import type { Overlay } from './overlay'
 import type { Ground } from './renderer'
 import { include, maxima, rgb, tint } from './style'
@@ -14,16 +8,31 @@ import { include, maxima, rgb, tint } from './style'
 const keys = ['capacity_civ', 'capacity_mil', 'capacity_dock'] as const
 const signs = ['civilianFactory', 'armsFactory', 'dockyard'] as const
 const font = '670 19px "Roboto Condensed Variable", sans-serif'
+const countFont = '700 17px "Roboto Condensed Variable", sans-serif'
 const icon = 24,
   gap = 4,
   spacing = 11,
+  arrowGap = 9,
+  arrowWidth = 30,
+  arrowLine = 18,
   line = 24
-const width = (n: number) => icon + gap + Math.max(2, String(n).length) * 10
+const width = (n: number, min = 2) => icon + gap + Math.max(min, String(n).length) * 10
+
+// Both the land search and the final collision check must reserve the
+// same space for the arrow, even if the actual digits are narrower.
+function widths(sizes: number[], total: number, count: number) {
+  const between = count ? Math.max(count, arrowWidth) + arrowGap * 2 : spacing
+  return {
+    row: sizes[0] + between + sizes[1] + spacing + sizes[2],
+    column: Math.max(...sizes, icon + gap + count),
+    total,
+  }
+}
 
 type Mode = 'row' | 'column' | 'total'
-type Label = Point & { capital: number; mode: Mode; w: number; h: number }
+type Label = Point & { capital: number; mode: Mode; w: number; h: number; arrow: boolean }
 
-type Site = { origin: Point; preferred?: Label; alternatives: () => Label[] }
+type Site = { preferred?: Label; alternatives: () => Label[] }
 
 // Search a small neighbourhood in screen pixels. Prefer a row just under
 // the capital name, or a column on a narrow strip of land. Never search
@@ -42,7 +51,7 @@ for (let x = -60; x <= 60; x += 6) {
 }
 positions.sort((a, b) => a.cost - b.cost)
 
-function layout(view: Overlay, s: Snapshot, ownership: boolean) {
+function layout(view: Overlay, s: Snapshot, ownership: boolean, slots: Map<string, number>) {
   const { repo, cam, w, h } = view,
     r = repo.raster
   const who = ownership ? s.owner : s.controller
@@ -57,15 +66,17 @@ function layout(view: Overlay, s: Snapshot, ownership: boolean) {
     if (!view.contains(origin.x, origin.y)) continue
     const values = keys.map((key) => repo.atIndex(code, key, s.i))
     if (!values.every((n) => n != null)) continue
-    // Reserve at least two digits per item so single steps do not move it.
-    const sizes = values.map(width)
+    // During a conversion a small country may need all the room in a column.
+    // Reserve only the digits actually present when all four counts fit in one.
+    const slot = slots.get(code) ?? 0
+    const digits = slot === 10 && values.every((v) => v < 10) ? 1 : 2
+    const sizes = values.map((n) => width(n, digits))
     const total = width(values.reduce((a, b) => a + b))
-    const row = sizes[0] + sizes[1] + sizes[2] + 2 * spacing,
-      column = Math.max(...sizes)
     const tag = repo.index[code]
     // Only visit the remaining candidates when something actually covers
     // the preferred position. Rank full breakdowns before compact totals.
-    function* candidates(): Generator<Label, undefined> {
+    function* candidates(arrow: boolean): Generator<Label, undefined> {
+      const spans = widths(sizes, total, arrow ? slot : 0)
       const spill: (Label & { penalty: number })[] = []
       const ranked = () => spill.sort((a, b) => a.penalty - b.penalty)
       let totals = false
@@ -73,16 +84,17 @@ function layout(view: Overlay, s: Snapshot, ownership: boolean) {
         const { mode } = offset
         if (!totals && mode === 'total') {
           yield* ranked()
+          if (arrow) return
           spill.length = 0
           totals = true
         }
         const x = origin.x + offset.x,
           y = origin.y + offset.y
         if (who[province(x, y)] !== tag || who[province(x - offset.x / 2, y - offset.y / 2)] !== tag) continue
-        const width = mode === 'total' ? total : mode === 'row' ? row : column
-        const height = mode === 'column' ? 3 * line : line
+        const width = spans[mode]
+        const height = mode === 'column' ? 3 * line + (arrow ? arrowLine : 0) : arrow ? 30 : line
         const nx = Math.ceil(width / 12),
-          ny = height / 12,
+          ny = Math.ceil(height / 12),
           samples = (2 * nx + 1) * (2 * ny + 1)
         // Keep at least three quarters of the grid on home soil. Only the
         // outermost samples (one step of about 6 px) may cross a land border.
@@ -101,16 +113,23 @@ function layout(view: Overlay, s: Snapshot, ownership: boolean) {
             }
           }
         }
-        const label = { x, y, capital, mode, w: width, h: height }
+        const label = { x, y, capital, mode, w: width, h: height, arrow }
         if (!outside) yield label
         else spill.push({ ...label, penalty: (outside + foreign) / samples })
       }
       yield* ranked()
     }
-    const choices = candidates()
+    // Prefer a single label with the arrow. Preserve the three capacities
+    // if only their original footprint fits, then fall back to a total.
+    function* placements() {
+      if (slot) yield* candidates(true)
+      yield* candidates(false)
+      return undefined
+    }
+    const choices = placements()
     const preferred = choices.next().value
     let rest: Label[] | undefined
-    result.set(code, { origin, preferred, alternatives: () => (rest ??= [...choices]) })
+    result.set(code, { preferred, alternatives: () => (rest ??= [...choices]) })
   }
   return result
 }
@@ -140,13 +159,16 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
   const { repo, cam, ctx: c, w, h } = view,
     r = repo.raster,
     ownership = o.lens === 'ownership'
-  const key = [w, h, cam.x, cam.y, cam.scale, ownership].join('/')
+  const totals = conversionTotals(repo, m, film)
+  // Cache by reserved width so growing counts use the same placement.
+  const slots = new Map([...totals].map(([tag, n]) => [tag, String(n).length * 10]))
+  const key = [w, h, cam.x, cam.y, cam.scale, ownership, ...slots].join('/')
   if (!cache.has(view)) cache.set(view, new WeakMap())
   const previous = cache.get(view)!
   const labels = (s: Snapshot) => {
     const hit = previous.get(s)
     if (hit?.key === key) return hit.labels
-    const labels = layout(view, s, ownership)
+    const labels = layout(view, s, ownership, slots)
     previous.set(s, { key, labels })
     return labels
   }
@@ -161,72 +183,66 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
   const density = c.getTransform().a
   c.shadowBlur = 2.8 * density
   c.shadowOffsetY = 1.2 * density
-  const events = conversionEvents(repo, m, film)
   const sites = m.t < 0.5 ? a : b
   // Reserve the active conversion and its three figures before other industry.
-  const order = events.size
-    ? [...sites.keys()].sort((l, r) => Number(events.has(r)) - Number(events.has(l)))
+  const order = totals.size
+    ? [...sites.keys()].sort((l, r) => Number(totals.has(r)) - Number(totals.has(l)))
     : sites.keys()
   for (const code of order) {
     if (!include(o.filter, code, current.data.nations[code]?.[0])) continue
     const site = sites.get(code)!,
       label = site.preferred
-    const event = events.get(code)
-    if (!label && !event) continue
+    if (!label) continue
+    const count = totals.get(code)
+    const slot = slots.get(code) ?? 0
     const p = a.get(code)?.preferred,
       q = b.get(code)?.preferred
     // A transfer of the seat of government is discrete. Never travel
     // between capitals across a third country.
-    const moving = p && q && p.capital === q.capital && p.mode === q.mode
-    const preferred = moving ? { ...label!, x: lerp(p.x, q.x, m.t), y: lerp(p.y, q.y, m.t) } : label
+    const moving = p && q && p.capital === q.capital && p.mode === q.mode && p.arrow === q.arrow
+    const preferred = moving ? { ...label, x: lerp(p.x, q.x, m.t), y: lerp(p.y, q.y, m.t) } : label
     const blended = keys.map((key) => repo.value(m, code, key))
     if (!blended.every((n) => n != null)) continue
     const values = blended.map(Math.round)
     const parts = values.map(String)
     const measure = (s: string) => icon + gap + c.measureText(s).width
     const sizes = parts.map(measure)
-    const spans = { row: sizes.reduce((a, b) => a + spacing + b), column: Math.max(...sizes) }
     // Keep the sum consistent with the three individually rounded values.
     const sum = String(values.reduce((a, b) => a + b))
-    const dot = event && conversionSite(view, site.origin)
-    const fit = (candidate: Label, reserve = false) => {
-      const { x, y, mode } = candidate
-      const span = mode === 'total' ? measure(sum) : spans[mode]
+    const normal = widths(sizes, measure(sum), 0)
+    const expanded = slot ? widths(sizes, normal.total, slot) : normal
+    const fit = (candidate: Label) => {
+      const { x, y, mode, arrow } = candidate
+      const span = (arrow ? expanded : normal)[mode]
       // A blended value can gain a digit before the snapshot changes.
       const box = { ...candidate, w: Math.max(candidate.w, span), type: 'industry', tag: code }
-      if ((reserve && dot && !separated(dot, box, 3)) || !view.fits(box, 9)) return
+      if (!view.fits(box, 9)) return
       const u = Math.floor(wrap(cam.x + (x - w / 2) / cam.scale, r.w))
       const v = Math.floor(cam.y + (y - h / 2) / cam.scale)
       const id = r.ids[v * r.w + u]
       if (repo.codes[who[id]] === code) return { box, id, span }
     }
-    function choose(reserve: boolean) {
-      if (!preferred) return
-      const first = fit(preferred, reserve)
-      if (first) return first
+    let placed = fit(preferred)
+    if (!placed) {
       for (const candidate of site.alternatives()) {
-        const next = fit(candidate, reserve)
-        if (next) return next
+        placed = fit(candidate)
+        if (placed) break
       }
-    }
-    let placed = choose(!!dot)
-    if (event && dot) {
-      const drawn = drawConversion(view, m, code, dot, event, placed?.box, film)
-      if (!drawn || (placed && !separated(placed.box, drawn, 9))) placed = choose(false)
     }
     if (!placed) continue
     const { box, id, span } = placed
-    const { x, y, mode } = box
+    const { x, y, mode, arrow } = box
     const total = mode === 'total',
       column = mode === 'column'
     const text = total ? [sum] : parts
     const ink = contrast(tint(background(pa[id], o), background(pb[id], o), m.t))
     const outline = ink === '#000' ? '#fffbe698' : '#3825198c'
     c.shadowColor = ink === '#000' ? '#fffbe670' : '#211c16c2'
-    c.globalAlpha = moving || event ? 1 : Math.abs(2 * m.t - 1)
+    c.globalAlpha = moving || count ? 1 : Math.abs(2 * m.t - 1)
     let dx = x - span / 2
     for (const [i, value] of text.entries()) {
-      const dy = column ? y + (i - 1) * line : y
+      const offset = arrow ? (i === 0 ? -arrowLine : arrowLine) / 2 : 0
+      const dy = column ? y + (i - 1) * line + offset : y
       view.icon(total ? 'industry' : signs[i], dx + icon / 2, dy, icon, ink, 1.9, outline)
       view.text(
         value,
@@ -239,7 +255,19 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
         0,
         outline,
       )
-      if (!column) dx += sizes[i] + spacing
+      if (arrow && i === 0) {
+        if (column) {
+          const cy = y - line / 2
+          view.icon('conversionDown', dx + icon / 2, cy, arrowLine, ink, 1.9, outline)
+          view.text(String(count), x + (icon + gap) / 2, cy + 0.5, countFont, ink, 'center', 1.9, 0, outline)
+        } else {
+          const half = Math.max(slot, arrowWidth) / 2
+          const cx = dx + sizes[i] + arrowGap + half
+          view.icon('conversionRight', cx, y + 8, arrowWidth, ink, 1.9, outline)
+          view.text(String(count), cx, y - 6.5, countFont, ink, 'center', 1.9, 0, outline)
+          dx = cx + half + arrowGap
+        }
+      } else if (!column) dx += sizes[i] + spacing
     }
     c.globalAlpha = 1
     view.marks.push({

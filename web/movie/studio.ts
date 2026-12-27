@@ -199,13 +199,7 @@ export async function open(c: Campaign, p: Plan, scale = 0, armor: Record<string
     if (!scene.legend[k]) throw Error('Missing legend: ' + k)
   }
   for (const [id] of cities()) if (!repo.prov[id]) throw Error(`No province ${id}`)
-  if (
-    repo.plan ||
-    (options.industry && repo.conversions.length) ||
-    timeline.events.length ||
-    timeline.insets.some((c) => c.cues.length) ||
-    cities().length
-  )
+  if (repo.plan || timeline.events.length || timeline.insets.some((c) => c.cues.length) || cities().length)
     await loadFlags()
   await Promise.all(
     [sans, face].flatMap((family) =>
@@ -584,7 +578,7 @@ async function draw(t: number, paint = true) {
   const reserved = column.x + column.width + 13
   main.marks.push({ x: reserved / 2, y: H / 2, w: reserved, h: H })
   const visible = drawEvents(main, timeline.events, m, sec, paint)
-  const industryTime = { now: sec, second: timeline.second, from: scene.from, flag: flagAt(m) }
+  const industryTime = { now: sec, second: timeline.second, from: scene.from }
   const active = insetAt(timeline, sec),
     secondary = insetAt(timeline, sec, 'bottom')
   if (paint) {
