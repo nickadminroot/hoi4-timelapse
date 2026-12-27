@@ -1,3 +1,4 @@
+import { barLabel } from './barNumber'
 import { abbreviated, addHours, dateLabel, fmt } from '../src/data'
 import { msg } from '../src/i18n'
 import type { Current, Spread, Trends } from './contributions'
@@ -214,7 +215,7 @@ function annual(a: PageArt, page: Spread, now: Current, ticks: string[]) {
       if (row.image && flag >= 22) a.flagMark(row.image, x - flag / 2, top + height / 2, flag)
     }
     if (amount > 0 || now.hour >= (year + 5001) * yearHours)
-      a.label(fmt(amount), x, base - (amount / peak) * 512 - 27, 32, 720, 'center', ink, space - 8)
+      barLabel(a, fmt(amount), x, base - (amount / peak) * 512 - 27, 32, 720, 'center', ink, space - 8)
     a.bar(x - width / 2, base + 16, width, 9, yearColor(i, years.length))
     yearTick(a, ticks, i, x, base + 56, space)
   }

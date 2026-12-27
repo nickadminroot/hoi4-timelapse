@@ -14,6 +14,7 @@ import {
   repoName,
   tr,
 } from './pageArt'
+import { barLabel } from './barNumber'
 import { contributions, type ContributionItem as Item, type Spread, type Trends } from './contributions'
 import { drawContribution, yearTick } from './contributionPage'
 import { countryCount, quantityText, rowQuantities, subtypeQuantities } from './quantities'
@@ -665,7 +666,8 @@ export class Finale extends PageArt {
             else this.label(key, x, cy, 17, 730, 'center', foreground, icon)
           } else this.glyph(key, x, cy, icon, foreground, down && !balance)
         }
-        if (inside) this.label(amountText, x, hasIcon ? textY : center, 22, 710, 'center', foreground, w - 6)
+        if (inside)
+          barLabel(this, amountText, x, hasIcon ? textY : center, 22, 710, 'center', foreground, w - 6)
         else if (amountText !== '—' && split === 1) {
           const dir = side === this.annualSides[0] ? -1 : 1
           labels.push({
@@ -787,10 +789,11 @@ export class Finale extends PageArt {
             const y = base + (negative ? -1 : 1) * (h + 23),
               color = mix(this.accent[side], ink, 0.23)
             this.glyph(tip.key, x, y - 10, 29, color)
-            this.label(signed(tip.units!.value), x, y + 11, 20, 670, 'center', color, barW - 3)
+            barLabel(this, signed(tip.units!.value), x, y + 11, 20, 670, 'center', color, barW - 3)
           })
         this.layer(enter(progress, 0.18, 0.64), 0, 0, () => {
-          this.label(
+          barLabel(
+            this,
             label,
             x,
             base + (negative ? down * progress + 21 : -up * progress - 21),
@@ -847,7 +850,7 @@ export class Finale extends PageArt {
         ? `↑ ${total}     ↓ ${quantityText(val(losses.totals[j]))}     Δ ${balanceText(val(totals[j]), val(losses.totals[j]))}`
         : total
       this.layer(enter(t, 0.4, 0.65), 0, 0, () =>
-        this.label(summary, left, 235, 27, 720, 'left', this.accent[k], slot - 52),
+        barLabel(this, summary, left, 235, 27, 720, 'left', this.accent[k], slot - 52),
       )
     }
     for (let i = 0; i < columns.length; i++) {
@@ -881,15 +884,16 @@ export class Finale extends PageArt {
             bottom: down ? origin + extent : base,
           })
           this.layer(enter(progress, 0.13, 0.74), 0, 0, () => {
-            this.label(
+            barLabel(
+              this,
               quantityText(val(row), progress),
               cx,
               origin + (down ? 1 : -1) * (h + 24),
-              27,
+              25,
               730,
               'center',
               color,
-              barW - 3,
+              barW + 1,
             )
           })
         }

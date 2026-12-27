@@ -69,6 +69,7 @@ function fixture(count: number) {
     flags: string[] = []
   const bars: { x: number; y: number; h: number; color: string }[] = []
   const a = {
+    c: { measureText: (text: string) => ({ width: text.length * 10 }) },
     stats,
     names,
     accent,

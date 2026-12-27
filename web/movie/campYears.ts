@@ -1,3 +1,4 @@
+import { barLabel } from './barNumber'
 import { fmt } from '../src/data'
 import { msg } from '../src/i18n'
 import { absoluteAxis } from './absoluteAxis'
@@ -149,7 +150,7 @@ function sheets(
       for (let n = step; n * scale <= h + 0.01; n += step) {
         const y = origin + dir * n * scale
         a.line(left, y, left + span, y, hair)
-        a.label(net ? signed(-dir * n) : fmt(n), left - 14, y, 21, 560, 'right', muted, left - 32)
+        barLabel(a, net ? signed(-dir * n) : fmt(n), left - 14, y, 21, 560, 'right', muted, left - 32)
       }
     }
     a.line(left, origin, left + span, origin, '#263d47c9', 2.3)
@@ -170,7 +171,7 @@ function sheets(
     const sum = row.bands.reduce((n, band) => n + band.amount, 0)
     const color = mix(a.accent[side], ink, 0.25)
     const tip = origin + dir * height
-    if (label) a.label(label, x, tip + dir * 23, 26, 780, 'center', color, w + 4)
+    if (label) barLabel(a, label, x, tip + dir * 23, 26, 780, 'center', color, w + 4)
     if (!height) return
     if (!sum) {
       a.bar(x - w / 2, origin, w, dir * height, a.accent[side])
@@ -198,15 +199,15 @@ function sheets(
         : value(net ? signed(b.units?.value ?? null) : quantityText(b.units ?? { value: null }), pieces)
       if (h >= 61) {
         marker(b, x, center - 13, 43, fg)
-        a.label(text, x, center + 14, 22, 710, 'center', fg, w - 8)
+        barLabel(a, text, x, center + 14, 22, 710, 'center', fg, w - 8)
       } else if (h >= lineHeight) {
         marker(b, x - w / 2 + 21, center, 33, fg)
-        a.label(text, x + 19, center, 21, 700, 'center', fg, w - 45)
+        barLabel(a, text, x + 19, center, 21, 700, 'center', fg, w - 45)
       } else {
         const cy = tip + dir * ((label ? 56 : 23) + outside++ * lineHeight)
         a.bar(x - w / 2, cy - 12, 39, 24, fill)
         marker(b, x - w / 2 + 19.5, cy, 32, fg)
-        a.label(text, x + 21, cy, 21, 670, 'center', color, w - 43)
+        barLabel(a, text, x + 21, cy, 21, 670, 'center', color, w - 43)
       }
     }
   }
@@ -257,7 +258,7 @@ function sheets(
           const summary = losses
             ? `↑ ${amount(totals[i])}    ↓ ${amount(losses.totals[i])}    Δ ${balance(totals[i], losses.totals[i])}`
             : amount(totals[i])
-          a.label(summary, cx - slot * 0.46, head + 46, 26, 700, 'left', muted, slot * 0.92)
+          barLabel(a, summary, cx - slot * 0.46, head + 46, 26, 700, 'left', muted, slot * 0.92)
         }
         if (losses) {
           a.line(left, divider, left + span, divider)
