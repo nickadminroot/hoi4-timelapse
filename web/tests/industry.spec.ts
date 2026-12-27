@@ -6,11 +6,11 @@ import type { Ground } from '../src/renderer'
 
 // The capital is on a small mainland. A larger overseas territory with the
 // same controller is deliberately in view, well to the right of the capital.
-function map(width = 210, height = 130, move = false) {
+function map(width = 210, height = 130, move = false, neighbour = false) {
   const w = 640,
     h = 320
   const cam = { x: w / 2, y: h / 2, scale: 1 }
-  const ids = new Uint16Array(w * h)
+  const ids = new Uint16Array(w * h).fill(neighbour ? 3 : 0)
   for (let i = 0; i < ids.length; i++) {
     const x = i % w,
       y = Math.floor(i / w)
@@ -28,8 +28,8 @@ function map(width = 210, height = 130, move = false) {
   const snapshots = [1, move ? 2 : 1].map((capital, i) => ({
     capitals: new Map([[capital, 'AAA']]),
     i,
-    controller: [0, 1, 1],
-    owner: [0, 1, 1],
+    controller: [0, 1, 1, 2],
+    owner: [0, 1, 1, 2],
     data: { nations: { AAA: ['F:A'] } },
   })) as unknown as Snapshot[]
   const [left, right] = snapshots
@@ -54,8 +54,9 @@ function map(width = 210, height = 130, move = false) {
     ctx,
     repo: {
       raster: { w, h, ids },
-      codes: ['', 'AAA'],
-      index: { AAA: 1 },
+      prov: [0, 1, 1, 1].map((land) => [0, 0, 0, 0, 0, land]),
+      codes: ['', 'AAA', 'BBB'],
+      index: { AAA: 1, BBB: 2 },
       atIndex: (_: string, key: string, i: number) => counts[key][i],
       value: (m: Moment, _: string, key: string) => blend(counts[key][0], counts[key][1], m.t),
     },
@@ -81,7 +82,7 @@ function map(width = 210, height = 130, move = false) {
     marks.length = icons.length = text.length = inks.length = 0
     if (pad) marks.push(pad)
     drawIndustry(view, ground, { left, right, t, clock: t }, { ...DEFAULT_OPTIONS, ...options })
-    return marks.find((m) => m.type === 'industry')
+    return marks.find((m) => m.type === 'industry' && m.tag === 'AAA')
   }
   return { paint, cam, counts, left, right, icons, text, inks }
 }
@@ -103,6 +104,35 @@ test('zoom reveals a total, then the three factory types by the capital, never i
   expect(icons).toEqual(['civilianFactory', 'armsFactory', 'dockyard'])
   cam.x = 480
   expect(paint()).toBeUndefined()
+})
+
+test('a narrow peninsula keeps the breakdown over water, with its centre on land', () => {
+  const { paint, icons, text } = map(42, 130)
+  const label = paint()!
+  expect(label).toMatchObject({ x: 160, mode: 'column', w: 48 })
+  expect(icons).toEqual(['civilianFactory', 'armsFactory', 'dockyard'])
+  expect(text).toEqual(['30', '15', '0'])
+  // The same overhang on both sides would take too much neighbouring land.
+  expect(map(42, 130, false, true).paint()).toBeUndefined()
+})
+
+test('a row can cross a land border by its edges, but falls back to a total for deeper incursions', () => {
+  expect(map(158, 40, false, true).paint()).toMatchObject({ x: 160, mode: 'row', w: 166 })
+  expect(map(150, 40, false, true).paint()).toMatchObject({ mode: 'total' })
+})
+
+test('industry keeps a nine-pixel gap even when a blended total gains a digit', () => {
+  const { paint, counts, text } = map(76, 40)
+  counts.capacity_civ = [78, 98]
+  const start = paint()!
+  expect(start.w).toBe(48)
+  const other = { ...start, tag: 'BBB', x: start.x + 29 + 24 + 9 }
+  expect(paint(0.25, {}, other)?.w).toBe(58)
+  expect(text).toEqual(['108'])
+  other.x--
+  expect(paint(0.25, {}, other)).toBeUndefined()
+  expect(text).toEqual([])
+  expect(paint(0, {}, other)).toEqual(start)
 })
 
 test('figures and icons use black on paper and white on blue, including when seeking backwards', () => {

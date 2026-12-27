@@ -38,6 +38,11 @@ function layout(view: Overlay, s: Snapshot, ownership: boolean) {
     r = repo.raster
   const who = ownership ? s.owner : s.controller
   const result = new Map<string, Label>()
+  function province(x: number, y: number) {
+    const u = Math.floor(wrap(cam.x + (x - w / 2) / cam.scale, r.w))
+    const v = Math.floor(cam.y + (y - h / 2) / cam.scale)
+    return r.ids[v * r.w + u]
+  }
   for (const [capital, code] of s.capitals) {
     const origin = view.project(capital)
     if (!view.contains(origin.x, origin.y)) continue
@@ -49,30 +54,47 @@ function layout(view: Overlay, s: Snapshot, ownership: boolean) {
     const row = sizes[0] + sizes[1] + sizes[2] + 2 * spacing,
       column = Math.max(...sizes)
     const tag = repo.index[code]
-    function inside(x: number, y: number) {
-      const u = Math.floor(wrap(cam.x + (x - w / 2) / cam.scale, r.w))
-      const v = Math.floor(cam.y + (y - h / 2) / cam.scale)
-      return who[r.ids[v * r.w + u]] === tag
-    }
+    let best: Label | undefined
+    let penalty = Infinity
     candidate: for (const offset of positions) {
       const { mode } = offset
+      // Try all full breakdowns before reducing to a single number.
+      if (best && best.mode !== 'total' && mode === 'total') break
       const x = origin.x + offset.x,
         y = origin.y + offset.y
+      if (who[province(x, y)] !== tag || who[province(x - offset.x / 2, y - offset.y / 2)] !== tag) continue
       const width = mode === 'total' ? total : mode === 'row' ? row : column
       const height = mode === 'column' ? 3 * line : line
-      // Check the land under the entire footprint, including space for the
-      // halo. A capital on a border may have room only on one side.
-      if (!inside(x, y) || !inside(x - offset.x / 2, y - offset.y / 2)) continue
       const nx = Math.ceil(width / 12),
-        ny = height / 12
+        ny = height / 12,
+        samples = (2 * nx + 1) * (2 * ny + 1)
+      // Keep at least three quarters of the grid on home soil. Only the
+      // outermost samples (one step of about 6 px) may cross a land border.
+      let outside = 0,
+        foreign = 0
       for (let j = -ny; j <= ny; j++) {
         for (let i = -nx; i <= nx; i++) {
-          if (!inside(x + (i * (width / 2 + 1)) / nx, y + (j * (height / 2 + 1)) / ny)) continue candidate
+          const id = province(x + (i * (width / 2 + 1)) / nx, y + (j * (height / 2 + 1)) / ny)
+          if (who[id] === tag) continue
+          outside++
+          if (id == null || outside > samples / 4) continue candidate
+          if (repo.prov[id]?.[5]) {
+            if (Math.abs(i) < nx && Math.abs(j) < ny) continue candidate
+            foreign++
+            if (foreign > samples / 10) continue candidate
+          }
         }
       }
-      result.set(code, { x, y, capital, mode, w: width, h: height })
-      break
+      // Prefer a fully contained label, then minimise the spill, with a
+      // stronger penalty for neighbouring land than for water.
+      const score = (outside + foreign) / samples
+      if (score < penalty) {
+        penalty = score
+        best = { x, y, capital, mode, w: width, h: height }
+        if (!outside) break
+      }
     }
+    if (best) result.set(code, best)
   }
   return result
 }
@@ -132,8 +154,6 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
     const moving = p && q && p.capital === q.capital && p.mode === q.mode
     const x = moving ? lerp(p.x, q.x, m.t) : label.x,
       y = moving ? lerp(p.y, q.y, m.t) : label.y
-    const box = { ...label, x, y, type: 'industry', tag: code }
-    if (!view.fits(box, 9)) continue
     const u = Math.floor(wrap(cam.x + (x - w / 2) / cam.scale, r.w))
     const v = Math.floor(cam.y + (y - h / 2) / cam.scale)
     const id = r.ids[v * r.w + u]
@@ -146,12 +166,22 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
     const total = label.mode === 'total',
       column = label.mode === 'column'
     const text = (total ? [values.reduce((a, b) => a + b)] : values).map(String)
+    const sizes = text.map((s) => icon + gap + c.measureText(s).width)
+    const span = column ? Math.max(...sizes) : sizes.reduce((a, b) => a + spacing + b)
+    // A blended value can gain a digit before the snapshot changes.
+    const box = {
+      ...label,
+      x,
+      y,
+      w: Math.max(label.w, span),
+      type: 'industry',
+      tag: code,
+    }
+    if (!view.fits(box, 9)) continue
     const ink = contrast(tint(background(pa[id], o), background(pb[id], o), m.t))
     const outline = ink === '#000' ? '#fffbe698' : '#3825198c'
     c.shadowColor = ink === '#000' ? '#fffbe670' : '#211c16c2'
     c.globalAlpha = moving ? 1 : Math.abs(2 * m.t - 1)
-    const sizes = text.map((s) => icon + gap + c.measureText(s).width)
-    const span = column ? Math.max(...sizes) : sizes.reduce((a, b) => a + spacing + b)
     let dx = x - span / 2
     for (const [i, value] of text.entries()) {
       const dy = column ? y + (i - 1) * line : y
