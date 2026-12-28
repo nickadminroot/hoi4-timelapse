@@ -1,4 +1,4 @@
 interface:
-  display_name: "HOI4 · Режиссура МП"
-  short_description: "Разобрать сейвы и поставить обзор игры участников МП"
-  default_prompt: "Используй $hoi4-mp-director для разбора этой партии по сейвам и подготовки плана Chronos с событиями и комментариями о решениях игроков."
+  display_name: "HOI4 · Multiplayer director"
+  short_description: "Analyse saves and plan a multiplayer campaign review"
+  default_prompt: "Use $hoi4-mp-director to analyse this campaign from its saves and prepare a Chronos plan with events and commentary on the players’ decisions."

@@ -1,17 +1,17 @@
-# Переводы Хроноса
+# Translating Chronos
 
-`index.ts` выбирает язык один раз при открытии страницы. Параметр `?lang=` имеет приоритет над настройкой браузера `chronos:language`. Незнакомый код пропускается. Без настройки и в автономных расчётах используется русский. Выбор в интерфейсе перезагружает страницу, чтобы таблицы показателей, WebGL, графики и диалоги использовали один словарь.
+[`index.ts`](index.ts) selects the language once when the page loads. The `?lang=` query parameter takes precedence over the `chronos:language` setting in the browser’s local storage. Chronos ignores unrecognised language codes. It defaults to Russian when no supported language is set and uses Russian for standalone calculations. Selecting a language in the interface reloads the page so that metric tables, WebGL, charts and dialogs all use the same dictionary.
 
-## Как добавить язык
+## Adding a language
 
-1. Скопируйте `en.ts` в файл с кодом языка. Дайте объекту имя по коду языка и сохраните тип `typeof ru`. Переведите значения, сохраняя ключи, аргументы функций и количество `{}` в сообщениях сервера. В `months` нужны формы для дат, в `shortMonths` компактные подписи для графиков, в `movieMonths` короткие названия для видеостудии. Порядок частей даты задают функции рядом. Календарь HOI4 всегда содержит 365 дней.
-2. Зарегистрируйте объект в `languages` в `index.ts`. Укажите самоназвание и локаль BCP 47 для `Intl`. Обе формы выбора языка обновятся автоматически.
-3. Если игра поддерживает этот язык, добавьте его код и суффикс HOI4 в `LANGUAGES` в `replay/localize.py`. Например, `en` соответствует `l_english`. Новые импорты сохранят дополнительный словарь. Старые партии получат его при первом обращении к `labels?lang=…` с совпадающей установкой. Без игрового словаря остаются названия, сохранённые при импорте.
-4. Для видеостудии добавьте код языка и название главы в `movie/voice.py`, название фильма и трёхбуквенный код звуковой дорожки и субтитров в `movie/assemble.py`. При проверке укажите код в `language` плана и выберите `preview`.
-5. Из `web` выполните `pnpm build` и `pnpm test`. Из корня проекта выполните `python -m unittest discover -s replay/tests`. Проверьте библиотеку и карту с `?lang=` перед фрагментом адреса.
+1. Copy [`en.ts`](en.ts) to a new `.ts` file named after the language code. Use the code as the object name and keep the type `typeof ru`. Translate the values without changing the keys, function arguments or number of `{}` placeholders in each server message. Use the month forms appropriate for dates in `months`, compact chart labels in `shortMonths` and short month names for the video studio in `movieMonths`. The functions alongside these lists determine the order of the date components. Every year in the HOI4 calendar has 365 days.
+2. Register the object in `languages` in [`index.ts`](index.ts). Provide the language’s native name and a BCP 47 locale tag for `Intl`. Both language selectors update automatically.
+3. If HOI4 supports the language, add its code and HOI4 localisation suffix to `LANGUAGES` in [`replay/localize.py`](../../../replay/localize.py). For example, the entry `"en": "english"` corresponds to `l_english` in HOI4. New imports store the additional dictionary. Older campaigns acquire it on the first request to `labels?lang=…` with a matching game installation. If the game dictionary is unavailable, Chronos keeps the names stored at import.
+4. For the video studio, add the language code and chapter title to [`web/movie/voice.py`](../../movie/voice.py). Add the film title and the three-letter language code for the audio track and subtitles to [`web/movie/assemble.py`](../../movie/assemble.py). To test the translation, set `language` in the plan to the new language code and select `preview`.
+5. From `web`, run `pnpm build` and `pnpm test`. From the repository root, run `python -m unittest discover -s replay/tests`. Test both the library and the map. Insert `?lang=` and the language code before the URL fragment (`#…`).
 
-## Как добавить сообщение
+## Adding a message
 
-Добавьте именованный ключ в `ru.ts` и все переводы. Для переменных используйте функцию с типизированными аргументами, для склонения передавайте `plural.select(count)`. В компоненте или функции рисования обращайтесь к `msg`. Сохраняйте внутренние идентификаторы показателей, ключи настроек, даты в API и столбцы CSV независимо от языка.
+Add a named key to [`ru.ts`](ru.ts) and every translation. For messages with variables, use a function with typed parameters. For plural forms, pass `plural.select(count)`. Access the message through `msg` in the component or drawing function. Keep internal metric IDs, settings keys, API dates and CSV columns independent of the language.
 
-В старых профилях предупреждения уже записаны текстом. `diagnostics.ts` сопоставляет целые сообщения со словарём `server` и сохраняет переданные пути, имена модов и неизвестные сообщения внешних инструментов.
+Older profiles store warnings as fully rendered text. [`diagnostics.ts`](diagnostics.ts) matches whole messages against the `server` dictionary and preserves the supplied paths, mod names and unrecognised messages from external tools.

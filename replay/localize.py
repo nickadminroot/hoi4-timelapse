@@ -1,4 +1,4 @@
-"""Подписи для одной кампании из её установки HOI4 и модов."""
+"""Resolve labels using the HOI4 installation and mods for a single campaign."""
 
 import re
 import sqlite3
@@ -8,8 +8,8 @@ from typing import NamedTuple
 COUNTRY_NAMES_VERSION = 2
 LANGUAGES = {"ru": "russian", "en": "english"}
 
-# В history/states и шаблонах фракций важна вложенность. Например, изменения
-# в блоке 1939.1.1 не являются начальными значениями. Повторы ключей допустимы.
+# Nesting matters in history/states and faction templates. Changes inside a
+# 1939.1.1 block are separate from initial values. Keys can repeat.
 _TOKEN = re.compile(r'#[^\n]*|"(?:\\.|[^"\\])*"|[^\s#{}="]+|[{}=]')
 
 
@@ -19,7 +19,7 @@ def _tokens(path):
 
 
 def _fields(tokens):
-    """Прямые присваивания в блоке. Блок-значение остаётся списком токенов."""
+    """Yield direct assignments in a block, keeping nested values as token lists."""
     i = 0
     while i + 2 < len(tokens):
         if tokens[i + 1] != "=":
@@ -40,7 +40,7 @@ def _fields(tokens):
 
 
 def _files(roots, folder, pattern):
-    """Сохраняем порядок слоёв, учитывая замену файлов и каталогов модами."""
+    """Preserve layer order and respect file and directory overrides from mods."""
     files = {}
     for layer, root in enumerate(roots):
         descriptor = root / "descriptor.mod"
@@ -56,7 +56,7 @@ def _files(roots, folder, pattern):
     return [path for _, _, path in sorted(files.values())]
 
 
-# Формат Paradox допускает номер версии после двоеточия и ссылки $KEY$.
+# Paradox allows a version number after the colon and $KEY$ references.
 _LINE = re.compile(r'^[ \t]*([^\s#:"]+):\d*[ \t]*"((?:[^"\\\n]|\\.)*)"', re.MULTILINE)
 _REF = re.compile(r"\$([\w.\-]+)(?:\|[^$]*)?\$")
 
@@ -95,8 +95,8 @@ class _Names:
                 )
 
             value = _REF.sub(expand, value)
-        # Переменные текущего правительства, персонажей и т.п. без контекста
-        # сейва не вычисляем. Не выдаём частичную подпись вместо названия.
+        # Government and character variables need the context of a save.
+        # Discard unresolved names to avoid displaying partial labels.
         if any(mark in value for mark in ("$", "[", "]", "�")):
             return ""
         value = re.sub(r"§.|£\w+|@[A-Z0-9]{3}\b", "", value)
@@ -139,8 +139,8 @@ def _map(db, roots, names):
     states = {
         str(i): name for i, key in keys.items() if (name := names(key, f"STATE_{i}"))
     }
-    # У ряда городов есть имя, но нет начальной ценности. Она может появиться
-    # в ходе партии. Обратное тоже возможно, название области не подставляем.
+    # Named cities can gain victory points later. A province with victory
+    # points can also lack a city name. Keep the state name separate.
     cities = {str(p): name for p in provinces if (name := names(f"VICTORY_POINTS_{p}"))}
     return states, cities, vp
 
@@ -157,7 +157,7 @@ def _factions(db, roots, names):
     for (key,) in db.execute("SELECT DISTINCT name FROM factions WHERE name != ''"):
         if name := names(templates.get(key), key):
             result[key] = name
-        elif " " in key or not key.isascii():  # Пользовательское имя уже в сейве.
+        elif " " in key or not key.isascii():  # The save contains a custom name.
             result[key] = key
     return result
 
@@ -246,8 +246,8 @@ def _countries(db, names, countries):
     return result
 
 
-# Классы парсера и отчётов отличаются от ключей игры. Например, artillery
-# как буквальный ключ обозначает только вспомогательное подразделение.
+# Parser and report categories differ from game keys. The literal key
+# artillery, for instance, refers only to the support company.
 _CLASS_KEYS = {
     "aircraft": "air_equipment",
     "armor": "EQUIPMENT_ARMOR",
@@ -279,7 +279,7 @@ _CLASS_KEYS = {
 
 def _equipment(db, names):
     keys = set()
-    # По составному PK units выбираем только крылья в каждом кадре.
+    # Use the composite primary key of units to select only air wings in each frame.
     for columns, source in (
         ("type, category", "designs"),
         ("module, slot", "modules"),
@@ -299,7 +299,7 @@ def _equipment(db, names):
     for key in sorted(k for k in keys if k and k != "none"):
         alias = None if key in names.overrides else _CLASS_KEYS.get(key)
         preferred = alias or key
-        # У роли transport_plane подпись слишком общая («Транспорт»).
+        # The transport_plane role has a generic label ("Transport").
         exact = None
         if preferred == "transport_plane" and preferred not in names.overrides:
             exact = "transport_plane_equipment"
@@ -372,13 +372,14 @@ def localize(
     *,
     countries=None,
 ) -> dict:
-    """Собрать JSON-словари один раз при открытии архива, без записи в БД.
+    """Build JSON dictionaries once when opening the archive, without database writes.
 
-    Каталоги модов идут в порядке загрузки. countries индексируется по тегу,
-    factions — по factions.name, equipment — по игровым ключам. Ключи states,
-    cities и vp — строки с ID области или провинции. vp хранит начальные очки из
-    history/states, без последующих событий и изменений в сейве. Неизвестные
-    переводы опускаются, клиент может показать исходный ключ.
+    Supply mod directories in load order. The countries dictionary uses tags,
+    factions uses factions.name and equipment uses game keys. The keys in
+    states, cities and vp are state or province IDs as strings. The vp values
+    come from the initial history/states data and exclude subsequent events
+    and changes in saves. Omit missing translations so that the client can
+    display the original key.
     """
     roots = [game, *mods]
     names = _Names(roots, language)

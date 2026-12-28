@@ -9,7 +9,7 @@ import webbrowser
 from pathlib import Path
 
 if sys.version_info < (3, 14):
-    sys.exit('Для запуска нужен Python 3.14 или новее с compression.zstd')
+    sys.exit('Chronos requires Python 3.14 or later with compression.zstd')
 
 from replay.__main__ import run, running
 from replay.library import DEFAULT
@@ -23,16 +23,17 @@ def active():
 
 
 def shared():
-    parser = argparse.ArgumentParser(description='Общий плеер Хронос (systemd --user)')
+    parser = argparse.ArgumentParser(description='Shared Chronos player (systemd --user)')
     commands = parser.add_subparsers(dest='action', required=True)
-    commands.add_parser('start').add_argument('--no-open', action='store_true')
-    commands.add_parser('stop')
+    start = commands.add_parser('start', description='Start or reuse the shared Chronos player')
+    start.add_argument('--no-open', action='store_true', help='Skip opening a browser window')
+    commands.add_parser('stop', description='Stop the shared Chronos service for all clients')
     args = parser.parse_args()
     if args.action == 'stop':
         if active():
             subprocess.run(['systemctl', '--user', 'stop', UNIT], check=True)
         elif running(8642, DEFAULT):
-            sys.exit('Хронос запущен вручную. Нажмите Ctrl+C в его терминале.')
+            sys.exit('Chronos was started manually. Press Ctrl+C in the terminal where it is running.')
         return
 
     if not active() and not running(8642, DEFAULT):
@@ -48,9 +49,9 @@ def shared():
     deadline = time.monotonic() + 300
     while not running(8642, DEFAULT):
         if not active():
-            sys.exit(f'Хронос не запустился. Проверьте журнал: journalctl --user -u {UNIT}')
+            sys.exit(f'Chronos failed to start. Check the logs with journalctl --user -u {UNIT}')
         if time.monotonic() >= deadline:
-            sys.exit(f'Хронос не ответил за 5 минут. Проверьте журнал: journalctl --user -u {UNIT}')
+            sys.exit(f'Chronos did not respond within 5 minutes. Check the logs with journalctl --user -u {UNIT}')
         time.sleep(0.25)
     url = 'http://127.0.0.1:8642/'
     print(url, flush=True)

@@ -30,52 +30,74 @@ def running(port, root):
 
 
 def main(open_browser=False):
-    cmd = argparse.ArgumentParser(description="Плеер Hearts of Iron IV")
-    cmd.add_argument(
-        "--library", type=Path, default=DEFAULT, help="Каталог локальной библиотеки"
+    cmd = argparse.ArgumentParser(
+        description="Chronos replay viewer for Hearts of Iron IV"
     )
-    cmd.add_argument("--port", type=int, default=8642)
+    cmd.add_argument(
+        "--library", type=Path, default=DEFAULT, help="Local replay library directory"
+    )
+    cmd.add_argument(
+        "--port",
+        type=int,
+        default=8642,
+        help="Local server port (default %(default)s). Use 0 for an available port",
+    )
     cmd.add_argument(
         "--open",
         default=open_browser,
         action=argparse.BooleanOptionalAction,
-        help="Открыть плеер в браузере. Повторно использует уже запущенный сервер для этой библиотеки",
+        help="Open the player in a browser, reusing a running server for the same library",
     )
     cmd.add_argument(
         "--build",
         action="store_true",
-        help="Пересобрать интерфейс и парсер перед запуском",
+        help="Rebuild the interface and parser before starting",
     )
-    cmd.add_argument("--source", help="Импортировать новую партию перед запуском")
-    cmd.add_argument("--game", help="Папка установленной игры")
+    cmd.add_argument("--source", help="Import a campaign before starting")
+    cmd.add_argument("--game", help="HOI4 installation directory")
     cmd.add_argument(
         "--mod",
         dest="mods",
         default=[],
         action="append",
-        help="Каталог мода в порядке загрузки",
+        help="Mod directory. Repeat in load order",
     )
     cmd.add_argument(
-        "--land", default="both", choices=["both", "landmass", "continent"]
+        "--land",
+        default="both",
+        choices=["both", "landmass", "continent"],
+        help="What a division and its front must share (default %(default)s)",
     )
-    cmd.add_argument("--pocket-area", dest="pocketArea", type=float, default=40000)
     cmd.add_argument(
-        "--pocket-distance", dest="pocketDistance", type=float, default=1000
+        "--pocket-area",
+        dest="pocketArea",
+        type=float,
+        default=40000,
+        metavar="KM2",
+        help="Maximum pocket area, in-game km² (default %(default)s)",
     )
-    cmd.add_argument("--title", default="")
     cmd.add_argument(
-        "--import-only", action="store_true", help="Завершить работу после импорта"
+        "--pocket-distance",
+        dest="pocketDistance",
+        type=float,
+        default=1000,
+        metavar="KM",
+        help="Maximum distance to the main front, in-game km (default %(default)s)",
+    )
+    cmd.add_argument("--title", default="", help="Campaign name in the library")
+    cmd.add_argument(
+        "--import-only", action="store_true", help="Exit after importing the campaign"
     )
     args = cmd.parse_args()
     args.library = args.library.expanduser()
     if not 0 <= args.port <= 65535:
-        cmd.error("Порт должен быть от 0 до 65535")
+        cmd.error("Port must be between 0 and 65535")
     if args.import_only and not args.source:
-        cmd.error("Нужен --source")
+        cmd.error("--import-only requires --source")
     if not args.import_only and running(args.port, args.library):
         if args.source or args.build:
             cmd.error(
-                "Плеер уже работает. Импортируйте через библиотеку или остановите сервер перед пересборкой."
+                "The player is running. Import via the library or stop the server before rebuilding."
             )
         url = f"http://127.0.0.1:{args.port}/"
         print(url, flush=True)
@@ -90,7 +112,7 @@ def main(open_browser=False):
     )
     if args.source:
         key = lib.start(vars(args), background=False)
-        print("Добавлена партия", key)
+        print("Imported campaign", key)
     if not args.import_only:
         with LocalServer(args.port, lib) as app:
             url = f"http://127.0.0.1:{app.server_port}/"

@@ -135,7 +135,7 @@
   border-radius: 8px;
 }
 
-/* Сводка и навигация */
+/* Summary and navigation */
 .co-cards {
   display: flex;
   gap: 7px;
@@ -249,7 +249,7 @@
   box-shadow: inset 0 0 0 1px #51edc737;
 }
 
-/* Поиск и отбор */
+/* Search and filters */
 .co-filters,
 .co-tools {
   display: flex;
@@ -465,7 +465,7 @@
   color: var(--mint);
 }
 
-/* Строки проектов и частей */
+/* Design and unit rows */
 .co-list,
 .co-stock {
   background: var(--card);
@@ -599,7 +599,7 @@
   color: var(--ink);
 }
 
-/* Раскрытые карточки */
+/* Expanded cards */
 .co-detail {
   display: flex;
   flex-direction: column;

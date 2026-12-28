@@ -1,17 +1,18 @@
-"""Состав сил в одном кадре SQLite-архива HOI4. Контракт JSON см. в forces()."""
+"""Forces in one frame of an HOI4 SQLite archive. See forces() for the JSON schema."""
 
 import sqlite3
 from itertools import batched
 
-_SCALE = 100_000  # hoi4::scale в parser/hoi4.hpp, только для stock.amount_raw
+_SCALE = 100_000  # hoi4::scale in parser/hoi4.hpp, for stock.amount_raw only
 
 
 def is_artillery(category: str, type: str) -> bool:
-    """Признак полевой или реактивной артиллерии по designs.category и designs.type.
+    """Identify field and rocket artillery from designs.category and designs.type.
 
-    Включает артиллерийские САУ (tank_artillery) и моторизованные РСЗО,
-    у которых в игровом ключе нет слова artillery. Исключает ПТО и ПВО.
-    Количество означает орудия или установки. Состав батарей задан шаблоном.
+    Include self-propelled artillery (tank_artillery) and motorised rocket
+    launchers even when their game keys omit "artillery". Exclude anti-tank
+    and anti-aircraft weapons. Counts refer to guns or launchers. The division
+    template determines the composition of each battery.
     """
     if category in ("anti_tank", "anti_air", "tank_destroyer", "tank_aa"):
         return False
@@ -31,8 +32,8 @@ def _quantity(raw):
 
 
 def _by_id(cur, sql, ids, *params):
-    # В некоторых сборках SQLite предел — 999 параметров. В текст SQL
-    # подставляем только знаки параметров, а пустой набор пропускаем.
+    # Some SQLite builds allow only 999 parameters. Interpolate only the
+    # placeholders into SQL and skip the query when there are no IDs.
     for batch in batched(ids, 900):
         marks = ",".join("?" * len(batch))
         yield from cur.execute(sql.format(marks), (*params, *batch))
@@ -87,8 +88,8 @@ def _units(cur, frame, province, front, tag, side, *, wings):
     return rows
 
 
-# У типов 51 и 61 могут совпадать номера соединений. Для позиции корабля
-# при отсутствии данных соединения используем копию из ships, не порт приписки.
+# Task force IDs can overlap between types 51 and 61. If task force data
+# is missing, fall back to the position in ships. The home port may differ.
 _POSITION = "coalesce(nullif(t.province,0),nullif(s.province,0))"
 
 
@@ -206,8 +207,8 @@ def _equipment(cur, frame, divisions, wings, ships, totals):
     models = _models(cur, frame, ids)
     tanks = {mid for mid, m in models.items() if m["category"] == "tank"}
     guns = {mid for mid, m in models.items() if is_artillery(m["category"], m["type"])}
-    # Суммируем в целых до пересчёта. Дробные остатки разных моделей
-    # могут в сумме давать целое количество машин.
+    # Sum raw integers before conversion. Fractions across different
+    # models can add up to a whole vehicle.
     for rows, air in ((divisions, False), (wings, True)):
         for row in rows:
             armour = artillery = planes = 0
@@ -248,51 +249,62 @@ def forces(
     radius_px: float | None = None,
     sides: dict | None = None,
 ) -> dict:
-    """Вернуть JSON-совместимый состав сил в кадре frame (ID из frames).
+    """Return the forces in a frame (an ID from frames) as JSON-compatible data.
 
-    Только SELECT. Фильтры пересекаются, None снимает фильтр. Без фильтров
-    возвращается весь мир. front локален для кадра и исключает корабли.
-    tag всегда страна части. side (например 'F:1' или 'SPR') одновременно
-    поле результата и фильтр. Для province и/или front это боевая сторона
-    (combat_side, по combat_tag с учётом добровольцев), иначе сторона страны
-    происхождения (origin_side, по tag). Корабли учитываются за владельца.
+    Only SELECT queries are issued. Filters intersect. Set a filter to None to
+    disable it, or omit all filters for worldwide coverage. A front ID is local
+    to the frame and excludes ships. The tag always identifies the unit's own
+    country. The side (e.g. 'F:1' or 'SPR') is both a filter and a result field.
+    A province, front or district query uses combat_side, derived from combat_tag
+    to account for volunteers. Other queries use origin_side, derived from tag.
+    Ships count towards their owner's side. A district selects only divisions
+    outside the front lines, using the province-to-district mapping in zones.
+    The optional radius_px limits how far a division can be from its front.
 
-    divisions, wings, ships — массивы по id, ID уникален в пределах массива.
-    name — сохранённое имя, иногда пустое, когда игра генерирует его по
-    name_type/name_order. Числа strength (HP), organisation, experience и
-    fuel уже в игровых единицах, без пересчёта в проценты. people — текущий
-    личный состав. x,y в пикселях карты от левого верхнего угла. province
-    может быть null. У дивизий и крыльев reason объясняет назначение front,
-    nearest_x, nearest_y и distance_px дают ближайшую точку и расстояние.
+    The divisions, wings and ships arrays are sorted by id. IDs are unique
+    within each array. The saved name can be empty when the game generates a
+    name from name_type and name_order. Values for strength (HP), organisation,
+    experience and fuel are in game units without conversion to percentages.
+    The people field gives current manpower. Coordinates x and y are in map
+    pixels from the top left. The province can be null. For divisions and
+    wings, reason explains the front assignment. The fields nearest_x,
+    nearest_y and distance_px give the nearest point and its distance.
 
-    * У дивизий type — имя шаблона, template — его ID. В templates[str(ID)]
-      есть name, country, revision, name_group и battalions [[line|support,
-      тип], ...] с повторами. personnel = [[тег источника, факт, штат], ...].
-    * У крыльев type = role, позиция по базе/авианосцу, base и pool — ID,
-      base_state, carrier (ID корабля), carrier_province, base_capacity —
-      сведения о базе. capacity — поле count крыла, planes — сумма техники.
-      transferring_to и deployment переданы как в БД. У крыльев required,
-      strength, organisation, fuel могут быть нулевыми по умолчанию парсера.
-    * У кораблей type — класс, model — ID чертежа, model_name — имя чертежа,
-      required — max_manpower. Позиция по соединению (force_type, task_force),
-      координаты центра провинции. fleet_name, task_force_name, home_base,
-      mission, activity, repair_target, task_force_fuel и task_force_requested
-      относятся ко всему соединению/флоту, топливо по кораблям не суммировать.
+    * Divisions use type for the template name and template for its ID.
+      Each templates[str(ID)] has name, country, revision, name_group and
+      battalions as [[line|support, type], ...], including repeated entries.
+      The personnel list contains [[source tag, actual, required], ...].
+    * Air wings use type for the role and take their position from the air
+      base or carrier. Both base and pool are IDs. Base details include
+      base_state, carrier (ship ID), carrier_province and base_capacity.
+      The capacity field holds the wing's count, while planes sums its actual
+      aircraft. The transferring_to and deployment fields come directly from
+      the database. The parser may default required, strength, organisation
+      and fuel to zero for wings.
+    * Ships use type for the class, model for the design ID, model_name for
+      the design name and required for max_manpower. Position comes from the
+      task force (force_type, task_force) at the centre of its province.
+      Fields fleet_name, task_force_name, home_base, mission, activity,
+      repair_target, task_force_fuel and task_force_requested describe the
+      entire task force or fleet. Never sum task force fuel across ships.
 
-    stock = [[ID модели, количество], ...] в порядке сейва, без нулей,
-    amount_raw / 100000, до пяти знаков после запятой. У корабля один корпус
-    известной модели либо [] при отсутствии ID. models[str(ID)] содержит
-    name, type, creator, category, revision, parent (ID), modules [[слот,
-    модуль], ...] только для моделей из stock. creator — разработчик, сам
-    по себе иностранный чертёж не доказывает захват техники в бою.
+    The stock list contains [[model ID, quantity], ...] in save order, omitting
+    zeros. Quantities are amount_raw / 100000 with up to five decimal places.
+    A ship has one hull of a known model or [] if its ID is missing. Only
+    models in stock appear in models[str(ID)], with name, type, creator,
+    category, revision, parent (an ID) and modules as [[slot, module], ...].
+    The creator designed the model. A foreign design alone does not establish
+    that equipment was captured in battle.
 
-    В totals divisions/wings/ships — числа объектов. people и required — факт
-    и штат только дивизий, sailors и air_crew — экипажи отдельно. tanks —
-    модели категории tank, artillery — по is_artillery, обе суммы в дивизиях.
-    planes — фактические самолёты в крыльях. Складские резервы не входят.
+    In totals, divisions, wings and ships count objects. The people and
+    required fields give actual and authorised manpower for divisions only.
+    Crew counts are separate in sailors and air_crew. The tanks field counts
+    models in the tank category and artillery uses is_artillery, both within
+    divisions. The planes field counts actual aircraft in wings. These totals
+    exclude stockpiles.
     """
     cur = db.cursor()
-    cur.row_factory = None  # Сохраняем настройки соединения вызывающей стороны.
+    cur.row_factory = None  # Leave the caller's connection settings intact.
     try:
         # With synthetic camps, use the combat side on a front (including
         # volunteers), and the country of origin in the global roster.

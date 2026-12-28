@@ -1,4 +1,4 @@
-"""Миниатюрная вымышленная игра. Установка HOI4 для тестов не нужна."""
+"""Use a small fictional game so the tests can run without an HOI4 installation."""
 
 import gzip
 import json

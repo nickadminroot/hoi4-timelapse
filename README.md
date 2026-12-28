@@ -1,23 +1,25 @@
-# Хронос · реплеи Hearts of Iron IV
+# Chronos · Hearts of Iron IV replays
 
 [![CI](https://github.com/nickadminroot/hoi4-timelapse/actions/workflows/ci.yml/badge.svg)](https://github.com/nickadminroot/hoi4-timelapse/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Хронос превращает серию автосохранений Hearts of Iron IV в интерактивный реплей. На карте можно проследить движение фронта, выбрать дивизию, разобрать котёл или морское сражение и сравнить силы, производство и потери на двух датах. Особенно полезно для разбора мультиплеерных партий.
+Chronos turns a series of Hearts of Iron IV autosaves into an interactive replay. Watch a front move across the map or select a division to trace its route. See how a pocket formed, review a naval battle or pick two dates to compare forces, production and losses. Chronos is especially useful for reviewing multiplayer campaigns.
 
-Для записи партии скачайте [**hoi4-watch.exe для Windows x64**](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/hoi4-watch.exe) или запустите [скрипт для Linux](#linux). Плеер и импорт проверены на **Linux x86-64**. Архивы, индекс и сами сейвы хранятся на вашем компьютере. Для просмотра уже импортированной партии достаточно локальной библиотеки и браузера с WebGL 2.
+To record a campaign, download [**hoi4-watch.exe for Windows x64**](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/hoi4-watch.exe) or run the [Linux script](#linux). The [player and importer](#first-run-on-linux) have been tested on **Linux x86-64**. Archives, the index and the saves themselves stay on your computer. Once you’ve imported a campaign, you can watch it from your local library in a browser that supports WebGL 2.
 
-- [Язык плеера](replay/README.md#язык-плеера) · [Open the local player in English](http://127.0.0.1:8642/?lang=en)
-- [Как смотреть реплей, импортировать моды и сравнивать показатели](replay/README.md)
-- [Как проследить котёл или морское сражение на карте](replay/README.md#котлы-и-морские-сражения)
-- [Как сделать фильм об Европе с графиками альянсов и врезками других театров](web/movie/README.md)
-- [Как экспортировать разбор партии в PNG без таймлапса](web/movie/README.md#разбор-партии-в-png)
-- [Зал славы, вклад стран и боевая эффективность на земле и в воздухе](web/movie/README.md#зал-славы)
-- [Как записать новую партию на Windows](#windows-10-и-11) или [на Linux](#linux)
-- [Как разбирать HOI4bin из C++ и Python и выгружать статистику](#разбор-партии-и-статистика)
+The player supports **Russian (RU)** and **English (EN)**. Russian is the default. Select **English** in the library header or under **Player settings → Language**. Your browser remembers the choice. For a one-time override, add `?lang=en` to the player URL before any `#` fragment.
 
-## Первый запуск плеера на Linux
+- [Player language](replay/README.md#player-language) · [Open the local player in English](http://127.0.0.1:8642/?lang=en) once the server is running
+- [Watch a replay, import mods and compare statistics](replay/README.md)
+- [Follow a pocket or naval battle on the map](replay/README.md#pockets-and-naval-battles)
+- [Make a movie of the war in Europe with faction charts and insets for other theatres](web/movie/README.md)
+- [Export a campaign report as PNG images without a timelapse](web/movie/README.md#campaign-analysis-in-png)
+- [Hall of Fame, national contributions and combat effectiveness on land and in the air](web/movie/README.md#hall-of-fame)
+- [Record a new campaign on Windows](#windows-10-and-11) or [on Linux](#linux)
+- [Parse HOI4bin saves in C++ or Python and export statistics](#campaign-analysis-and-statistics)
 
-Установите Git, Python 3.14+ с `compression.zstd`, Node.js 22.12+ и pnpm (для pnpm 12 используйте Node.js 24 или новее). Для импорта понадобятся CMake 3.20+, компилятор C++20 и библиотеки с заголовками для разработки. В Ubuntu это `build-essential cmake libarchive-dev libzstd-dev libssl-dev libsqlite3-dev`. Сборка libarchive должна поддерживать zstd и xz.
+## First run on Linux
+
+Install Git, Python 3.14+ with `compression.zstd`, Node.js 22.12+ and pnpm. For pnpm 12, use Node.js 24 or later. To import a campaign, you’ll also need CMake 3.20+, a C++20 compiler and the development headers for the required libraries. On Ubuntu, install `build-essential cmake libarchive-dev libzstd-dev libssl-dev libsqlite3-dev`. Your build of libarchive must support both zstd and xz.
 
 ```bash
 git clone https://github.com/nickadminroot/hoi4-timelapse.git
@@ -25,57 +27,57 @@ cd hoi4-timelapse
 ./chronos
 ```
 
-1. При первом запуске Хронос установит зависимости интерфейса, соберёт его и откроет [локальный плеер](http://127.0.0.1:8642/). Оставьте терминал открытым.
-2. В библиотеке выберите **Импорт партии**. Укажите путь к `saves.tar.zst`, папке записи, `.tar.xz`, `.zip` или одиночному `.hoi4`. Для воспроизведения движения понадобится несколько бинарных сейвов `HOI4bin`.
-3. Укажите корневой каталог установленной игры. Если играли с модами, добавьте их в порядке загрузки. Нажмите **Проверить профиль**, затем **Импортировать**. При первом импорте Хронос соберёт парсер. Словарь полей он прочитает из локального файла `hoi4` для Linux x86-64 без запуска игры.
-4. Откройте партию. Пробел запускает и останавливает время, `←` и `→` переключают сейвы, `?` открывает справку. Чтобы вернуться в библиотеку, нажмите название партии слева вверху.
+1. On the first run, Chronos installs the frontend dependencies, builds the interface and opens the [local player](http://127.0.0.1:8642/). Leave the terminal open. Select **English** in the library header if needed.
+2. In the library, choose **Import campaign**. Enter the path to `saves.tar.zst`, a recording folder, a `.tar.xz` or `.zip` archive, or a single `.hoi4` file. To see movement over time, you’ll need several binary `HOI4bin` saves.
+3. Enter the root directory of your game installation, the one containing `map` and `common`. If you played with mods, add them in load order. Click **Check profile**, then **Import**. On the first import, Chronos builds the parser. It reads the field dictionary from your local Linux x86-64 `hoi4` executable without launching the game.
+4. Open the campaign. Press `Space` to play or pause, `←` and `→` to step between saves, and `?` for help. Click the campaign name in the top left to return to the library.
 
-Для запуска без открытия браузера используйте `./chronos --no-open`. Чтобы остановить сервер, нажмите `Ctrl+C` в терминале. Библиотека по умолчанию находится в `~/.local/share/hoi4-replay` или `$XDG_DATA_HOME/hoi4-replay`. Она может занимать несколько гигабайт на партию. [Подробнее о хранении и резервной копии](replay/README.md#хранение-и-проверка).
+To start the server without opening a browser, run `./chronos --no-open`. To stop it, press `Ctrl+C` in the terminal. The default library location is `~/.local/share/hoi4-replay`, or `$XDG_DATA_HOME/hoi4-replay` if you’ve set `XDG_DATA_HOME`. Each campaign can take up several gigabytes. See [storage and backups](replay/README.md#storage-and-verification).
 
-### Общий сервер в фоне
+### Running a shared server in the background
 
-На Linux с пользовательским systemd команда `./chronos start` запускает плеер в фоне и открывает браузер. Для запуска из автоматизации используйте `./chronos start --no-open`. Обе команды ждут готовности сервера и печатают его адрес. Повторный запуск из другого терминала или рабочей копии использует тот же сервер. Команда `./chronos stop` останавливает общую службу `hoi4-chronos.service` для всех её клиентов. Если ранее запустили `./chronos` в терминале, завершите его через `Ctrl+C` перед переходом на фоновый режим.
+On Linux with a systemd user instance, `./chronos start` runs the player in the background and opens your browser. For automation, use `./chronos start --no-open`. Both commands wait for the server to be ready and print its address. Running either command again from another terminal or checkout reuses the same server. `./chronos stop` stops the shared `hoi4-chronos.service` for all clients. If you started `./chronos` in a terminal, press `Ctrl+C` there before switching to the background service.
 
-### Чтение карты
+### Reading the map
 
-Берег, границы и изолинии рельефа строятся по узлам исходной карты. Русла рек прорисованы сплайнами. Заливка и обводка фронта следуют одному контуру. Для каждой пары противников продвижение идёт по связной суше от старой линии к новой. Для разгона и торможения учитываются до восьми сейвов одной ветки. После выхода из войны передача территории показывается сменой цвета.
+Chronos traces coastlines, borders and elevation contours through points on the original map and draws rivers as splines. The territory fill and the front line follow the same contour. For each pair of opponents, the advance follows connected land from the old line to the new one. Chronos uses up to eight saves from the same branch of the campaign to model how the advance speeds up and slows down. When a country leaves a war, a change of colour marks the transfer of territory.
 
-Положение линии между снимками является реконструкцией. Возле движущегося фронта граница заливки может пройти внутри провинции. Щелчок выбирает исходную провинцию. Проверяйте точный контроль и состав войск на дату сейва клавишами `←` и `→`. В «Хронике» город обозначается точкой и названием при включённом слое городов.
+The position of the front between saves is a reconstruction. At a moving front, the edge of the fill may cut across a province. Clicking still selects the original province. Use `←` and `→` to check who controlled it and which troops were there on the exact date of a save. In the **Chronicle** map style, the **Cities** layer marks each city with a dot and its name.
 
-### Обновление
+### Updating
 
-Остановите сервер и выполните из каталога проекта следующие команды. `--build` пересоберёт интерфейс и парсер и запустит плеер. Существующая библиотека сохранится.
+Stop the server and run these commands from the project root. `--build` rebuilds the interface and parser, then starts the player. Your existing library stays intact.
 
 ```bash
 git pull --ff-only
 ./chronos --build
 ```
 
-## Запись партии
+## Recording a campaign
 
-Включите локальные автосохранения в HOI4. Достаточно запустить сборщик на одном компьютере перед первой нужной датой. Он ждёт **следующего** изменения `autosave.hoi4` и пропускает старый сейв, оставшийся от предыдущей партии.
+Enable local autosaves in HOI4. Start the recorder on just one computer before the first date you want to capture. It waits for the **next** change to `autosave.hoi4`, skipping any save left over from a previous campaign.
 
-На Windows и Linux запись идёт в **один непрерывный архив `saves.tar.zst`**. Zstd использует совпадения между соседними сейвами прямо во время игры. Для импорта или передачи партии сохраните этот файл и лежащий рядом `SHA256SUMS`. Дополнительная упаковка не нужна.
+On both Windows and Linux, the recorder writes **one continuous archive, `saves.tar.zst`**. Zstd compresses it as you play, taking advantage of the similarities between consecutive saves. To import or share the campaign, keep this file and the `SHA256SUMS` file alongside it. No further compression is necessary.
 
-## Windows 10 и 11
+## Windows 10 and 11
 
-1. [**Скачайте `hoi4-watch.exe` для Windows x64**](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/hoi4-watch.exe). Достаточно одного файла. Установка Python и права администратора не нужны.
-2. Запустите EXE двойным щелчком и оставьте окно открытым. В строке `Watching` проверьте путь к файлу. По умолчанию это `Paradox Interactive\Hearts of Iron IV\save games\autosave.hoi4` в системной папке «Документы», в том числе перенесённой в OneDrive.
-3. После первого автосохранения убедитесь, что появилась строка `Saved`. После последнего `Saved` нажмите **Enter** в окне сборщика и дождитесь завершения. Если просто закрыть окно, архив может остаться незавершённым.
-4. Вставьте `%USERPROFILE%\HOI4-Timelapse` в адресную строку Проводника. У каждого запуска своя папка, её путь показан в строке `Output`.
+1. [**Download `hoi4-watch.exe` for Windows x64**](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/hoi4-watch.exe). This single file is all you need. You don’t need to install Python or have administrator privileges.
+2. Double-click the EXE and leave the window open. Check the path on the `Watching` line. The default is `Paradox Interactive\Hearts of Iron IV\save games\autosave.hoi4` under your Windows Documents folder, even if you’ve moved it to OneDrive.
+3. After the first autosave, look for a `Saved` line. After the last `Saved` line, press **Enter** in the recorder window and wait for it to finish. Closing the window directly can leave the archive incomplete.
+4. Paste `%USERPROFILE%\HOI4-Timelapse` into the File Explorer address bar. Each recording session has its own folder. The `Output` line shows its path.
 
-Если игра пишет в другое место, перетащите нужный `autosave.hoi4` на EXE. Чтобы задать ещё и папку результата, откройте командную строку Windows (`cmd`) в каталоге с EXE и выполните команду со своими путями.
+If the game saves elsewhere, drag the correct `autosave.hoi4` onto the EXE. To specify the output folder as well, open Windows Command Prompt (`cmd`) in the folder containing the EXE and run this command with your own paths.
 
 ```bat
 hoi4-watch.exe "D:\HOI4\save games\autosave.hoi4" "D:\Timelapses"
 ```
 
 <details>
-<summary>Запуск из исходников и сборка EXE</summary>
+<summary>Running from source and building the EXE</summary>
 
-На обеих системах работает один [скрипт](hoi4-watch.py). В Windows с Python 3.14 x64 можно запустить `python hoi4-watch.py`. Для совместимости `hoi4-watch.bat` запускает лежащий рядом EXE или, если его нет, скрипт через `python`.
+Both platforms use the same [script](hoi4-watch.py). On Windows with Python 3.14 x64, run `python hoi4-watch.py`. For compatibility, `hoi4-watch.bat` starts the EXE in the same folder if present. Otherwise, it runs the script with `python`.
 
-Чтобы собрать EXE из корня проекта, выполните в `cmd` следующие команды. Они создают локальное окружение для сборки. Раздавать можно один `build\windows\hoi4-watch.exe`.
+To build the EXE, run the following commands in `cmd` from the project root. They create a local build environment. The only file you need to distribute is `build\windows\hoi4-watch.exe`.
 
 ```bat
 py -3.14 -m venv .venv
@@ -85,7 +87,7 @@ set "HOI4_WATCH_EXE=build\windows\hoi4-watch.exe"
 .venv\Scripts\python -m unittest discover -s tests
 ```
 
-[CI](.github/workflows/ci.yml) собирает EXE на Windows x64 и проверяет запись, остановку, чтение и восстановление на синтетических сейвах. Готовая сборка доступна в артефакте `hoi4-watch-windows-x64`.
+[CI](.github/workflows/ci.yml) builds the EXE on Windows x64 and tests recording, stopping, reading and recovery with synthetic saves. The build is available as the `hoi4-watch-windows-x64` artifact.
 
 </details>
 
@@ -95,67 +97,67 @@ set "HOI4_WATCH_EXE=build\windows\hoi4-watch.exe"
 python3 hoi4-watch.py
 ```
 
-Нужны Python 3.14+ с `compression.zstd` и `fuser` из psmisc. Для Python 3.9–3.13 установите пакет `zstandard` в своё окружение. `hoi4-watch.sh` вызывает Python-скрипт из той же папки. По умолчанию сборщик следит за `~/.local/share/Paradox Interactive/Hearts of Iron IV/save games/autosave.hoi4`, учитывает `XDG_DATA_HOME` и пишет в `~/HOI4-Timelapse`. После последнего `Saved` нажмите **Ctrl+C**. Можно указать другие пути.
+Use Python 3.14+ with `compression.zstd` and install `fuser` from psmisc. For Python 3.9–3.13, install the `zstandard` package in your environment. The `hoi4-watch.sh` wrapper calls the Python script in the same folder. By default, the recorder watches `~/.local/share/Paradox Interactive/Hearts of Iron IV/save games/autosave.hoi4`, honours `XDG_DATA_HOME` and writes to `~/HOI4-Timelapse`. Press **Ctrl+C** after the last `Saved` line. You can also supply your own paths.
 
 ```bash
 python3 hoi4-watch.py "$HOME/Games/HOI4/save games/autosave.hoi4" "$HOME/Timelapses"
 ```
 
-## Во время игры
+## While you play
 
-- Если файла пока нет, сборщик ждёт его появления. Если после автосохранения нет строки `Saved`, проверьте, какой локальный файл обновляет игра.
-- В папке `Output` растёт `saves.tar.zst.part`. Для всей партии используется один поток Zstd 6 с окном 128 МиБ. После каждого кадра сборщик сбрасывает данные на диск, затем добавляет его контрольную сумму в `SHA256SUMS`. Внутри архива первые шесть цифр имени `.hoi4` задают порядок, дальше идёт время изменения файла в UTC. Игровая дата хранится в самом сейве.
-- На обеих системах можно завершить запись через `Ctrl+C` или создать пустой файл `STOP` без расширения в папке `Output`. Сборщик завершит поток и переименует архив в `saves.tar.zst`. Если продолжаете партию после перерыва, запустите сборщик заново и сохраните обе папки. Старые записи автоматически не удаляются.
-- Сборщик только читает исходный файл. Он проверяет изменения раз в 200 мс, ждёт 400 мс без изменений и сверяет метаданные до и после чтения. Windows проверяет, закрыты ли дескрипторы записи. Linux через `fuser` ждёт закрытия файла всеми видимыми процессами, включая читателей. Если игра закрывает и заново открывает файл между порциями, промежуточное состояние может попасть в архив. Последовательные копии с одинаковым содержимым пропускаются. Пока идёт сжатие, промежуточные версии при нескольких быстрых перезаписях могут потеряться.
-- Для долгого хранения партии в библиотеке есть кнопка [**Архивировать**](replay/README.md#архивация-партии). Она убирает производные данные после проверки оригиналов. Для завершённой записи можно включить пересжатие Zstd 9 с окном 512 МиБ.
+- If the file doesn’t exist yet, the recorder waits for it to appear. If you don’t see `Saved` after an autosave, check which local file the game updates.
+- In the `Output` folder, `saves.tar.zst.part` grows with each recorded save, or frame. The whole campaign uses a single Zstd stream at level 6 with a 128 MiB window. After each frame, the recorder flushes the data to disk, then appends the frame’s checksum to `SHA256SUMS`. Inside the archive, each `.hoi4` filename starts with a six-digit sequence number followed by the file’s modification time in UTC. The in-game date is in the save itself.
+- On either platform, press `Ctrl+C` or create an empty file named `STOP` with no extension in the `Output` folder to stop recording. The recorder finishes the stream and renames the archive to `saves.tar.zst`. If you resume the campaign after a break, restart the recorder and keep both folders. The recorder never deletes old recordings automatically.
+- The recorder opens the source file for reading only. It checks for changes every 200 ms, waits for 400 ms without changes and compares the file metadata before and after reading. On Windows, it checks that all write handles are closed. On Linux, it uses `fuser` to wait for all visible processes, including readers, to close the file. If the game closes and reopens the file between writes, the recorder may capture an intermediate state. It skips consecutive saves with identical contents. Several rapid overwrites during compression can cause it to miss intermediate versions.
+- For long-term storage, choose [**Archive campaign**](replay/README.md#archiving-a-campaign) in the library. Chronos verifies the originals before removing derived data. For a completed recording, you can also select **Recompress original** to use Zstd at level 9 with a 512 MiB window.
 
-### Проверка и восстановление
+### Verification and recovery
 
-`--verify` проверяет все кадры, записанные в `SHA256SUMS`. `--extract` извлекает их в отдельную папку, сохраняя уже существующие файлы без перезаписи. Команды работают и с `saves.tar.zst.part` во время записи или после обрыва. Оставьте рядом `SHA256SUMS`. Обычный `zstd` до завершения потока может сообщить `premature end`.
+`--verify` checks every frame listed in `SHA256SUMS`. Add `--extract` to extract those frames to a new or empty folder without overwriting existing files. Both options also work with `saves.tar.zst.part` while recording or after an interruption. Keep `SHA256SUMS` alongside the archive. The standard `zstd` utility may report `premature end` until the stream is complete.
 
-В Windows (`cmd`) замените `ИМЯ_ПАПКИ_СЕССИИ` на имя папки из `Output`.
+In Windows Command Prompt (`cmd`), replace `SESSION_FOLDER` with the folder name from the `Output` line.
 
 ```bat
-set "SESSION=%USERPROFILE%\HOI4-Timelapse\ИМЯ_ПАПКИ_СЕССИИ"
+set "SESSION=%USERPROFILE%\HOI4-Timelapse\SESSION_FOLDER"
 hoi4-watch.exe --verify "%SESSION%"
 hoi4-watch.exe --verify "%SESSION%" --extract "%SESSION%\unpacked"
 ```
 
-В Linux те же ключи принимает Python-скрипт.
+On Linux, the Python script accepts the same options.
 
 ```bash
-session="$HOME/HOI4-Timelapse/ИМЯ_ПАПКИ_СЕССИИ"
+session="$HOME/HOI4-Timelapse/SESSION_FOLDER"
 python3 hoi4-watch.py --verify "$session"
 python3 hoi4-watch.py --verify "$session" --extract "$session/unpacked"
 ```
 
-### Старые записи в ZIP
+### Older ZIP recordings
 
-Хронос по-прежнему импортирует папку с пронумерованными ZIP и единый ZIP с вложенными ZIP. Чтобы уменьшить размер старой папки для хранения, можно один раз пересобрать её на Linux.
+Chronos can still import a folder of numbered ZIP files or a single ZIP containing nested ZIP files. To save storage space, you can repack an old recording folder once on Linux.
 
 ```bash
-python3 hoi4-pack.py "$HOME/HOI4-Timelapse/ИМЯ_ПАПКИ_СЕССИИ"
+python3 hoi4-pack.py "$HOME/HOI4-Timelapse/SESSION_FOLDER"
 ```
 
-Для этого нужны Python 3 с `lzma` и около 2 ГиБ свободной оперативной памяти. В папке должны лежать только ZIP с кадрами. Рядом появится один `.tar.xz` со словарём 128 МиБ. Исходные ZIP останутся на месте.
+You’ll need Python 3 with `lzma` and about 2 GiB of free RAM. The folder should contain only ZIP files, each holding one `.hoi4` save. The script creates a single `.tar.xz` archive with a 128 MiB dictionary alongside the folder. It leaves the original ZIP files in place.
 
-## Разбор партии и статистика
+## Campaign analysis and statistics
 
-[Библиотека C++20](parser/hoi4.hpp) читает локальные бинарные `HOI4bin`. Проверена на ванильной Operation Postern 1.20.2.1, версия сейва 33. Для просмотра одного кадра и прохода по кампании есть модуль `hoi4tl`. Отдельная база на диске для этого не нужна. Для локального плеера [импорт](replay/README.md) один раз строит индекс партии и подготавливает исходные сейвы для быстрого скачивания.
+The [C++20 library](parser/hoi4.hpp) reads local binary `HOI4bin` saves. It has been tested with unmodded Operation Postern 1.20.2.1, save format version 33. The `hoi4tl` Python module lets you inspect a single frame or scan a whole campaign without creating a database on disk. For the local player, [importing a campaign](replay/README.md) builds the index once and prepares the original saves for quick download.
 
-| Задача | Интерфейс | Что остаётся на диске |
+| Task | Tool or API | What stays on disk |
 |---|---|---|
-| Смотреть реплей, карту, события, графики и досье | `./chronos` из корня проекта | Папка партии в локальной библиотеке |
-| Сравнить версии дивизий и техники по всем игрокам | [Досье → Эволюция](replay/README.md#эволюция-дивизий-и-техники) или `python -m replay.evolution` | JSON с ветками и рядами для графиков |
-| Найти поле в сейве | `hoi4-inspect` | Ничего |
-| Разобрать один снимок | `Parser.read()` | Ничего |
-| Сравнить даты, рассчитать новую метрику | `Parser.scan()` или `hoi4::analyze()` | Только то, что запишет обработчик |
-| Много раз строить графики | [stats_csv.py](parser/stats_csv.py) и [chart.py](parser/chart.py) | Сжатые ряды по странам и сторонам, автономный HTML |
-| Разбирать состав частей, конкретный бой или геометрию без повторной распаковки | `hoi4-parse --output` | Опциональный SQLite с [описанием таблиц и представлений](parser/schema.sql) |
+| Watch a replay and explore the map, events, charts and dossier | `./chronos` from the project root | A campaign folder in the local library |
+| Compare versions of division templates and equipment designs across all players | [Dossier → Evolution](replay/README.md#division-and-equipment-evolution) or `python -m replay.evolution` | JSON with branches and chart series |
+| Find a field in a save | `hoi4-inspect` | Nothing |
+| Parse a single snapshot | `Parser.read()` | Nothing |
+| Compare dates or calculate a new metric | `Parser.scan()` or `hoi4::analyze()` | Only what your callback writes |
+| Generate charts repeatedly | [stats_csv.py](parser/stats_csv.py) and [chart.py](parser/chart.py) | Compressed time series by country and side, plus a standalone HTML file |
+| Inspect unit composition, a specific battle or map geometry without decompressing the saves again | `hoi4-parse --output` | An optional SQLite database with [documented tables and views](parser/schema.sql) |
 
-### Сборка на Linux
+### Building on Linux
 
-Нужны CMake 3.20+, компилятор C++20, libarchive с xz, libzstd, OpenSSL и SQLite. В Arch это `base-devel cmake libarchive zstd openssl sqlite`. Для Python дополнительно нужны `python` с заголовками и `uv`. Скрипт получает pybind11 через кэш uv. Модуль собирается для активного `python`, другой интерпретатор можно указать через `PYTHON`. Все команды разбора ниже выполняются из `parser`.
+You’ll need CMake 3.20+, a C++20 compiler, libarchive with xz support, libzstd, OpenSSL and SQLite. On Arch, install `base-devel cmake libarchive zstd openssl sqlite`. For the Python bindings, also install `python` with development headers and `uv`. The build script gets pybind11 from the uv cache. It builds the module for the active `python` interpreter. Set `PYTHON` to use a different interpreter. Run all the parser commands below from `parser`.
 
 ```bash
 cd parser
@@ -164,35 +166,35 @@ export PYTHONPATH="$PWD/build${PYTHONPATH:+:$PYTHONPATH}"
 ctest --test-dir build --output-on-failure
 ```
 
-Для сборки без Python достаточно `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHOI4_PYTHON=OFF` и `cmake --build build -j 4`. Для собственного проекта на CMake можно использовать `add_subdirectory` и `target_link_libraries(my_app PRIVATE hoi4)`. Интерфейсы для полного прохода и самостоятельного чтения байтов описаны в [pipeline.hpp](parser/pipeline.hpp), [hoi4.hpp](parser/hoi4.hpp) и [binary.hpp](parser/binary.hpp).
+To build without Python, run `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHOI4_PYTHON=OFF` followed by `cmake --build build -j 4`. To use the library in your own CMake project, use `add_subdirectory` and `target_link_libraries(my_app PRIVATE hoi4)`. See [pipeline.hpp](parser/pipeline.hpp), [hoi4.hpp](parser/hoi4.hpp) and [binary.hpp](parser/binary.hpp) for the APIs to scan a whole campaign or read the bytes yourself.
 
-### Быстрый старт
+### Quick start
 
-Для отдельных утилит `hoi4-parse`, `hoi4-inspect` и модуля `hoi4tl` создайте локальный `parser/tokens.tsv` один раз для вашей версии игры. Команда ниже выполняется из `parser` и оставляет существующий файл без изменений. При импорте через `./chronos` на Linux этот шаг выполняется автоматически во временной папке.
+For the standalone `hoi4-parse` and `hoi4-inspect` tools and the `hoi4tl` module, create a local `parser/tokens.tsv` once per game version. Run the commands below from `parser` with your own game and session paths. The first step leaves an existing `tokens.tsv` untouched. When you import through `./chronos` on Linux, Chronos does this automatically in a temporary directory.
 
 ```bash
-export GAME='/путь/к/Hearts of Iron IV'
-export SESSION="$HOME/HOI4-Timelapse/ИМЯ_ПАПКИ_СЕССИИ"
+export GAME='/path/to/Hearts of Iron IV'
+export SESSION="$HOME/HOI4-Timelapse/SESSION_FOLDER"
 export INPUT="$SESSION/saves.tar.zst"
 test -f tokens.tsv || python3 refresh_tokens.py "$GAME/hoi4" tokens.tsv
 
-# Без базы. Получить краткую сводку в порядке записи и проверить все SHA-256.
+# Print a summary in recording order and verify all SHA-256 checksums without a database.
 build/hoi4-parse "$INPUT" --game "$GAME" --manifest "$SESSION/SHA256SUMS"
 
-# 50 показателей и автономный график с переключением дат и сторон.
+# Export 50 metrics and build a standalone chart with date and side selectors.
 python stats_csv.py "$INPUT" "$SESSION/stats.csv.gz" --game "$GAME" --manifest "$SESSION/SHA256SUMS"
-python chart.py "$SESSION/stats.csv.gz" "$SESSION/industry.html" F:1 F:2 GER FRA ENG ITA SOV USA
+python chart.py "$SESSION/stats.csv.gz" "$SESSION/industry.html" F:1 F:2 GER FRA ENG ITA SOV USA --language en
 
-# По желанию сохранить детали и сверить с независимым проходом через Python.
+# Optionally save the details and cross-check them against an independent Python scan.
 build/hoi4-parse "$INPUT" --game "$GAME" --manifest "$SESSION/SHA256SUMS" --output "$SESSION/campaign.sqlite"
 python verify.py "$SESSION/campaign.sqlite" --csv "$SESSION/stats.csv.gz"
 ```
 
-Экспорт создаёт новые файлы. При повторном запуске выберите другое имя. Для записи с Windows или Linux укажите в `INPUT` путь к `saves.tar.zst` или папку с ним. Опустите `--manifest`, если нет `SHA256SUMS`. Также читаются отдельный `.hoi4`, папка с `.hoi4`, папка с пронумерованными ZIP, единый ZIP с вложенными ZIP и `.tar.xz` из `hoi4-pack.py`. Для каталога используется порядок имён, для архива порядок записей внутри. Смешивать копии из разных источников в одной папке не стоит. Ограничение одного файла в памяти составляет 512 МиБ. Текстовые сейвы `HOI4txt` не поддерживаются.
+Exports create new files. Choose new filenames if you run the commands again. For a Windows or Linux recording, set `INPUT` to the path to `saves.tar.zst` or its containing folder. Omit `--manifest` if you don’t have `SHA256SUMS`. The parser also accepts a single `.hoi4` file, a folder of `.hoi4` files, a folder of numbered ZIP files, one ZIP containing nested ZIP files, or a `.tar.xz` archive from `hoi4-pack.py`. It reads folders in filename order and archives in entry order. Avoid mixing copies from different sources in the same folder. The in-memory limit is 512 MiB per file. Text saves (`HOI4txt`) are unsupported.
 
-По умолчанию обрабатываются до четырёх сейвов параллельно, результаты выдаются последовательно. `--jobs 1` снижает потребление памяти. Для выборочного экспорта в CSV повторяйте `--code GER --code F:1`. Полная проверка с `--csv` рассчитана на выгрузку без фильтра. Идентификаторы фракций зависят от партии, их можно посмотреть через `frame.factions` или в таблице `factions`. Для графика указывайте реально существующие в выбранной партии коды. Если есть несколько прохождений, у `chart.py` задайте `--run 2` для второго.
+By default, the parser processes up to four saves in parallel and returns the results in sequence. Use `--jobs 1` to reduce memory use. To filter a CSV export, pass `--code` once per selection, for example `--code GER --code F:1`. Full verification with `--csv` expects an unfiltered export. Faction IDs vary by campaign. Look them up in `frame.factions` or the `factions` table. Use codes that exist in your campaign when you build a chart. Use `--language en` for an English chart or `--language ru` for Russian (the default). If the campaign has multiple runs, pass `--run 2` to `chart.py` to select the second one.
 
-### Работа в памяти из Python
+### Working in memory with Python
 
 ```python
 import os
@@ -212,107 +214,123 @@ for line in frame.industry('GER').lines:
     if line.kind == 'M':
         print(line.id, line.model, line.ic_per_day, line.estimated_factory_ic)
 
-# Для истории сохраняем только нужные ряды. Сами кадры можно отпускать.
+# Keep only the time series you need. The frames themselves can be released.
 rows = []
 def visit(source, frame):
     s = frame.nation('GER')
     rows.append((source.index, frame.run, frame.timestamp, frame.delta_hours,
                  s.mil_ic, s.est_mil_ic, s.ships, s.observed_casualties))
 
-parser.scan(archive, visit, jobs=4)  # можно передать manifest=Path(...)
+parser.scan(archive, visit, jobs=4)  # You can also pass manifest=Path(...).
 print(rows[-1])
 ```
 
-Нумерация кадров начинается с 1. Для `.tar.zst` и `.tar.xz` доступ к позднему кадру требует распаковки потока от начала. `read` разбирает только запрошенный снимок, поэтому `observed_*` и `est_*` в нём равны нулю. Для серии вызывайте `scan` один раз. `frame.nation(tag)`, `frame.alliance('F:1')` и `frame.industry(tag)` возвращают только выбранную запись. Большие контейнеры вроде `frame.models` при обращении преобразуются в Python, их лучше получить один раз на кадр. У `Stock.amount`, `Line.speed`, `Line.cost`, `Line.progress` и `Change.amount` значение в исходных целых, делитель `h.SCALE` равен 100000. У `Stats`, `FrontTotals`, `Line.ic_per_day`, `Line.average_ic` и в CSV масштаб уже применён. Целочисленные люди и количество заводов в пересчёте не нуждаются.
+Frames are numbered from 1. To reach a later frame in `.tar.zst` or `.tar.xz`, the parser must decompress the stream from the beginning. `read` parses only the requested snapshot, so its `observed_*` and `est_*` fields are zero. For a time series, call `scan` once. `frame.nation(tag)`, `frame.alliance('F:1')` and `frame.industry(tag)` return only the selected record. Accessing a large container such as `frame.models` converts it to Python objects, so fetch it just once per frame.
 
-### Как читать данные
+`Stock.amount`, `Line.speed`, `Line.cost`, `Line.progress` and `Change.amount` hold raw integers. Divide by `h.SCALE` (100,000) to get the actual values. `Stats`, `FrontTotals`, `Line.ic_per_day`, `Line.average_ic` and the CSV export already account for this scale. Integer counts of personnel and factories need no conversion.
 
-**Время.** `date` в C++ и Python хранит число игровых часов, `timestamp` содержит игровую дату. В таблицах и CSV за это отвечают `hours` и `date`. В году всегда 365 дней. При откате времени или смене `game_id` начинается новый `run` с отдельной историей. Паузы в реальном времени не влияют на интеграл. Интервалы больше суток показаны пунктиром, без вымышленных промежуточных кадров.
+### Reading the data
 
-**Стороны и карта.** `country` означает страну по тегу. `side` означает фракцию `F:<id>` или тег страны вне фракции. Эти срезы пересекаются, складывать их вместе нельзя. Статистика альянса включает всех его членов на текущую дату, в том числе не вступивших в войну. При окраске нейтральные страны серые. У воюющих берутся цвет фракции из сейва либо национальные цвета, включая доступный косметический тег. Аппарат подсчёта войн использует прямые отношения каждой пары стран. Владельца области, её контролёра и исключения для отдельных провинций можно получить раздельно через `states`, `overrides` или вместе через `control`.
+**Time.** In both C++ and Python, `date` stores the number of in-game hours. Python exposes the in-game date as `timestamp`. In C++, use `hoi4::game_date(frame.date)`. The corresponding columns in the database and CSV are `hours` and `date`. Every year has 365 days. If game time goes backwards or `game_id` changes, a new `run` starts with its own history. Real-world pauses have no effect on totals integrated over game time. Charts use dashed lines for gaps longer than one in-game day and add no intermediate frames.
 
-**Идентификаторы дивизий.** В сейве у двух разных дивизий может совпасть номер. В Python используйте пару `(unit.id_type, unit.id)`. В SQLite для каждой пары Хронос назначает постоянный ключ `units.unit` в пределах импорта. При совпадении номеров первая пара сохраняет исходный номер, а следующие получают ключи от 2³². Для дивизий (`kind='D'`) исходные тип и номер можно получить через `JOIN division_ids USING(unit)` в столбцах `id_type` и `raw_id`. Тот же ключ используется в `personnel.division` и `stock.unit`.
+**Sides and the map.** `country` identifies a country by its tag. `side` identifies a faction as `F:<id>` or, for a country outside a faction, uses the country tag. These groupings overlap, so don’t add their totals together. Faction statistics include everyone who belongs to the faction on that date, even members who haven’t joined the war.
 
-Начиная с версии 7 таблица `deployment_stock` хранит снаряжение, выданное дивизиям в очереди развёртывания. Ключ задают `frame`, `tag` и `model`. Чтобы получить количество, разделите `amount_raw` на 100 000. Повторы линии и плановая потребность не увеличивают выданное количество. Для [общей стоимости в IC](replay/README.md#сравнение-экономики-выпуска-и-потерь) плеер учитывает также `stock` в дивизиях и крыльях и положительный остаток `stockpiles` на складах. Для авиации очереди развёртывания нет.
+Neutral countries appear in grey. Countries at war use the faction colour from the save or their national colours, including those of the active cosmetic tag where available. War statistics use the direct relationship between each pair of countries. For state ownership, state control and exceptions at the province level, query `states` and `overrides` separately or use the combined `control` view.
 
-Начиная с версии 6 таблица `land_combat` хранит снимки активных сухопутных боёв. Урон записан у получившей его стороны. `land_participants` связывается с `division_ids` по `(id_type, raw_id)`. Завершённые бои из журналов хранятся отдельно в `battles` и `battle_sides`. При импорте [сводка фронта](replay/README.md#сводка-фронта) учитывает отчёты из всех сохранений ветки, включая позднее исчезнувшие.
+**Division IDs.** Two divisions in the same save can share a number. In Python, use the pair `(unit.id_type, unit.id)`. In SQLite, Chronos assigns each pair a stable `units.unit` key for the duration of the import. If numbers collide, the first pair keeps the original number and subsequent pairs receive keys starting at 2³². For divisions (`kind='D'`), use `JOIN division_ids USING(unit)` to retrieve the original type and number in `id_type` and `raw_id`. The same key appears in `personnel.division` and `stock.unit`.
 
-**Фронты.** Берутся общие сухопутные границы провинций с враждующими контролёрами. Соседние отрезки одной пары сторон объединяются по общим вершинам. Отдельные компоненты проверяются на котлы, полости и разрывы у озёр, моря, нейтралов и непроходимых участков. [Алгоритм](parser/pockets.cpp) сохраняет исходные участки. `front` локален для кадра. [Плеер](replay/identity.py) связывает линии между датами и присваивает им номера внутри записи. `lines` отдаёт отрезки `(x, y) → (x+dx, y+dy)` в пикселях карты от левого верхнего угла. В Python `front.edges` содержит пары из индекса в `parser.world.borders` и провинции со стороны `front.a`.
+Since schema version 7, `deployment_stock` records equipment already issued to divisions in the deployment queue. Its key consists of `frame`, `tag` and `model`. Divide `amount_raw` by 100,000 to get the quantity. Repeat orders on a line and planned requirements don’t increase the amount issued. To calculate [total industrial cost (IC)](replay/README.md#comparing-the-economy-output-and-losses), the player also includes equipment held by divisions and air wings in `stock` and positive balances in `stockpiles`. Aircraft have no deployment queue.
 
-Парсер ищет для дивизии ближайшую точку допустимого отрезка своей стороны по прямой с учётом шва мира. Он хранит результат до отсечения по дальности. В плеере [индекс расстояний](replay/postings.py) позволяет менять радиус и считать оставшиеся дивизии отдельно по районам. По умолчанию радиус равен 1 000 игровым км. По умолчанию действуют оба ограничения, одинаковый континент и одна связная суша. Для проверки только континента есть `--land continent` или `land=h.Land.CONTINENT`, для одной суши `--land landmass` или `h.Land.LANDMASS`. Это геометрическая близость, маршруты снабжения и доступность прохода через нейтралов не моделируются. Координата авиакрыла задаётся аэродромом или провинцией авианосца, ограничения по суше и континенту не применяются. Зона задания и дальность полёта в привязке не участвуют. У непривязанных частей сохраняется `reason`. Участник войны без доступного фронта имеет `no_eligible_front`.
+Since schema version 6, `land_combat` stores snapshots of ongoing land battles. Damage is recorded against the side that took it. Join `land_participants` to `division_ids` on `(id_type, raw_id)`. Completed battles from the logs are stored separately in `battles` and `battle_sides`. At import time, the [front summary](replay/README.md#front-summary) draws on reports from every save in the branch, including reports that later disappeared.
 
-Национальный состав считается по стране части, фронт по её воюющей стороне с учётом добровольцев (`tag`, `logical`, `combat_tag`). Люди берутся по текущему наполнению, `required` хранит штат. В самолётах учитывается техника в крыльях, в танках только соответствующие модели в дивизиях. В резерве на складе может быть больше машин. САУ, ПТ-САУ, ЗСУ и прочие модели доступны отдельно. Для нестандартной техники модов проверьте эвристику `category()` в [statistics.cpp](parser/statistics.cpp), исходные `type`, `model`, `creator`, `modules` сохраняются. Тип самолёта можно уточнять по роли крыла, шасси и модулям.
+**Fronts.** A front follows shared land borders between provinces controlled by countries at war with each other. The parser joins adjacent segments for the same pair of sides at shared vertices. It checks separate components for pockets, indentations and gaps along lakes, coastlines, neutral borders and impassable terrain. The [algorithm](parser/pockets.cpp) preserves the original sections. A `front` ID is local to a frame. The [player](replay/identity.py) matches lines across dates and assigns them numbers within the recording. `lines` gives segments as `(x, y) → (x+dx, y+dy)` in map pixels measured from the top left. In Python, each pair in `front.edges` contains an index into `parser.world.borders` and the province on the side identified by `front.a`.
 
-**Промышленность.** `civilian`, `military`, `dockyards` — уровни построек по контролёру области с учётом предприятий вне карты. `offsite_*` показывает включённую в эти числа часть, `healthy_*` — исправные уровни. `active_*` считается по фактически занятым слотам очереди производства и строительства. Фабрики за ресурсы учитываются у экспортёра один раз по `lent_cic`, у плательщика с обратным знаком. Платёж за лицензию проходит аналогично.
+For each division, the parser finds the nearest point on an eligible segment on its side of the front. It measures straight-line distance, allowing for the map to wrap at its edges, and stores the result before applying a distance cut-off. The player’s [distance index](replay/postings.py) lets you adjust the radius and count the remaining divisions separately by region. The default radius is 1,000 in-game km.
+
+By default, the division and the front must be on the same continent and the same connected landmass. To check only the continent, use `--land continent` or `land=h.Land.CONTINENT`. To check only the landmass, use `--land landmass` or `land=h.Land.LANDMASS`. The calculation measures geometric proximity and ignores supply routes and access through neutral countries.
+
+An air wing’s position is its airfield or the province where its carrier is located. Continent and landmass restrictions don’t apply to air wings. Assignment also ignores mission area and flight range. Unassigned units retain a `reason` code. If the unit’s country is at war but the unit has no eligible front, the code is `no_eligible_front`.
+
+The national breakdown uses the unit’s home country. Front assignment uses the side it fights for, accounting for volunteers (`tag`, `logical`, `combat_tag`). Personnel counts reflect current strength. `required` gives the authorised strength. Aircraft counts cover aircraft in wings, and tank counts cover only models classified as tanks in divisions. Stockpiles may hold additional vehicles. Self-propelled artillery, tank destroyers, self-propelled anti-aircraft guns and other models are available separately. For custom equipment from mods, check the `category()` heuristic in [statistics.cpp](parser/statistics.cpp). The parser preserves the original `type`, `model`, `creator` and `modules`. You can refine aircraft classification using the wing’s role, the airframe and its modules.
+
+**Industry.** `civilian`, `military` and `dockyards` count building levels by the country controlling each state and include off-map facilities. `offsite_*` gives the off-map portion already included in these totals. `healthy_*` counts undamaged levels. `active_*` counts occupied slots in production and construction queues. For factories paid in exchange for resources, the parser credits the exporter once using `lent_cic` and debits the buyer by the same amount. Licence payments work the same way.
 
 ```text
 civ_after_trade = healthy_civ + trade_in - trade_out + license_in - license_out
 ```
 
-Внутренние сделки членов одной фракции в сумме сокращаются. `civ_after_trade` не даёт цифру свободных фабрик из интерфейса игры. Потребительские товары, оккупационные ограничения, автономия субъектов и другие модификаторы доступности отдельно не симулируются. Для фактически занятых строек смотрите `active_civ`. Контракты рынка, платёж в CIC и резерв `cic_bank` хранятся отдельно. Фабрики и очки CIC складывать нельзя.
+Transactions between members of the same faction cancel out in the faction total. `civ_after_trade` can differ from the free factory count in the game UI. Chronos doesn’t separately simulate consumer goods, occupation restrictions, subject autonomy or other modifiers to factory availability. For civilian factories actually assigned to construction, see `active_civ`. Market contracts, payments in CIC and the `cic_bank` reserve are stored separately. Never add factory counts and CIC points together.
 
-В `national_resources` поле `produced` хранит собственное производство, `available` — доступный объём из `to_use[0]` после торговли и передач. Резерв на экспорт может превышать фактические продажи. Для оценки дефицита используйте `amount` и `need` из `line_resources` и `extra_line_resources`. Дополнительная таблица содержит назначения для железнодорожных орудий (`M`) и переоборудования кораблей (`N`). В ней `line` — номер заказа с единицы в своей очереди страны на этом кадре с учётом неактивных заказов. Номера из двух таблиц независимы. Эти назначения уточняют потребление сырья. Занятость и IC в сводке страны уже учитывают дополнительные очереди.
+In `national_resources`, `produced` gives domestic production and `available` gives the amount available from `to_use[0]` after trade and transfers. The amount reserved for export can exceed actual sales. To assess shortages, use `amount` and `need` in `line_resources` and `extra_line_resources`. The latter records resource allocations for railway guns (`M`) and ship refits (`N`). In that table, `line` is the order’s position in the country’s railway gun or refit queue at that frame. Positions start at 1 and include inactive orders. The two tables number lines independently. Use these allocations to refine raw material consumption figures. For factory use and IC, use the country summary totals without adding the extra queues again.
 
-**Молотки.** `mil_ic`, `naval_ic`, `civ_ic` — сумма сохранённых `speed` соответствующих линий в IC за игровые сутки. `repair_ic` уже входит в `civ_ic`. В игровой [формуле производства](https://hoi4.paradoxwikis.com/Production) военные заводы зависят от индивидуальной эффективности, верфи работают без её набора. Питание, бонусы и штрафы повторно не умножаются на сохранённую скорость. [Торговля](https://hoi4.paradoxwikis.com/Trade) меняет доступные ресурсы и баланс фабрик. В `output_rates` поля `speed`, `cost`, `progress` хранятся в обычных IC. `units_per_day` даёт скорость в изделиях при текущей цене, без округления до целых. На полуночном кадре прогресс может относиться к предыдущему обновлению игры.
+**Industrial output.** `mil_ic`, `naval_ic` and `civ_ic` each sum the saved `speed` values of the corresponding lines in IC per in-game day. `civ_ic` already includes `repair_ic`. In the game’s [production formula](https://hoi4.paradoxwikis.com/Production), each military factory has its own production efficiency. Dockyards don’t build up efficiency. Chronos uses the saved rate without reapplying the effects of power supply, bonuses or penalties. [Trade](https://hoi4.paradoxwikis.com/Trade) affects the resources available and the balance of factories. In `output_rates`, `speed`, `cost` and `progress` use unscaled IC values. `units_per_day` gives the output rate at the current unit cost, including fractional units. In a midnight snapshot, progress may still reflect the previous game update.
 
-`military_factories` показывает сохранённую эффективность действующего слота (`efficiency_raw / 32768` в процентах), среднее на линии и оценку `estimated_factory_ic = speed × efficiency / сумма эффективности активных слотов`. Если данных недостаточно, доля остаётся пустой. Слот не идентифицирует постройку в конкретной области. Для верфей доступно среднее линии. Оценка за время записи `est_*_ic` суммирует **предыдущую** скорость, умноженную на `delta_hours / 24`. У альянса интегрируется его собственный ряд, прошлый выпуск нового участника в него не переносится. Чем длиннее интервал, тем меньше известно о смене линий. Счётчики готовых изделий по категориям хранятся отдельно в `reports`. Для выпуска за интервал вычитайте предыдущее значение по стране, учитывая сбросы счётчиков.
+`military_factories` gives the recorded efficiency of each active slot (`efficiency_raw / 32768` as a percentage) and the average output per factory on the line. It estimates each factory’s contribution using `estimated_factory_ic = speed × efficiency / sum of efficiencies of active slots`. If the data is insufficient, the estimate is left blank. A slot doesn’t identify a specific building in a state. For dockyards, the line average gives output per active dockyard.
 
-**Потери.** `war_casualties` складывает счётчики страны по активным парам противников. `unknown_casualties` выведен отдельно. `observed_casualties` отслеживает прирост по паре и началу войны с первого кадра, завершение войны не обнуляет накопленное. `logged_equipment` — текущий журнал собственной потерянной техники. `observed_equipment` учитывает изменения по стране, группе, причине, дате и модели. Повторный снимок того же журнала не увеличивает потери. Поправки сохраняют знак, исчезновение старой записи не возвращает технику. Сумма в штуках по всем моделям смешивает винтовки, танки и другую технику. Для сравнения по классам используйте `equipment_losses`. Восстановленное и потери противника отделены в `equipment_log`. Не добавляйте к ним ещё раз итоги боёв и кольцевой журнал снабжения. В `manpower_log` сохранены три исходных счётчика без неподтверждённых подписей. Журналы стареют и могут исчезнуть между снимками, как и информация о закончившейся войне. Полные потери до начала записи и в таких промежутках гарантировать нельзя.
+For cumulative output over the recording, `est_*_ic` sums the **previous** rate multiplied by `delta_hours / 24` for each interval. Each faction accumulates output from its own time series. When a country joins, its earlier output stays out of the faction total. The longer the interval between saves, the less we know about changes to production lines. `reports` stores separate counters for completed items by category. To calculate output over an interval, subtract the previous value for the same country and account for any counter resets.
 
-**Флот.** `ships` считает существующие объекты кораблей, `sailors` их экипажи. `ships_built` по отчётам включает модернизации. `observed_hulls` считает впервые появившиеся после первого кадра ID, `observed_refits` смены модели у прежнего ID. Учитывайте сценарные выдачи и передачу кораблей. `ships_lost` и `convoys_lost` отражают историю потерь владельца. Накопительные истории не суммируют по датам. Для сравнения событий по альянсам при смене состава берите разности по странам, затем группируйте по членству на дату события.
+**Losses.** `war_casualties` sums a country’s casualty counters across active pairs of opponents. `unknown_casualties` is reported separately. `observed_casualties` tracks increases since the first frame by pair of opponents and war start date. Ending a war leaves the accumulated total intact.
 
-### Запросы к базе одного реплея
+`logged_equipment` totals the country’s own equipment losses in the current log. `observed_equipment` tracks changes by country, group, cause, date and model. Seeing the same log in another snapshot adds no losses. Corrections retain their sign, and an old entry disappearing from the log doesn’t count as equipment recovered. A count across all models mixes rifles, tanks and other equipment. For comparisons by class, use `equipment_losses`. `equipment_log` keeps recovered equipment and enemy losses separate. Adding battle totals and the rolling supply log to these figures would double-count losses.
+
+`manpower_log` preserves three raw counters without assigning unverified meanings to them. Log entries expire and can disappear between snapshots, as can information about a war that has ended. Losses before recording began or during gaps like these may be incomplete.
+
+**Navy.** `ships` counts existing ship objects and `sailors` counts their crew. The `ships_built` figure from production reports includes refits. `observed_hulls` counts ship IDs first seen after the initial frame. `observed_refits` counts changes of model for an existing ID. Allow for ships granted by scripted events and ships transferred between countries. `ships_lost` and `convoys_lost` reflect the owner’s loss history. Don’t sum cumulative histories across dates. To compare events across factions whose membership changes, first calculate the differences for each country, then group them by faction membership on the date of each event.
+
+### Querying a replay database
 
 ```sql
--- Срез карты и фактический цвет для провинции.
+-- Map snapshot with the actual colour of each province.
 SELECT province, owner, controller, side, printf('#%06x',rgb) AS color
 FROM control WHERE frame=101 AND controller='GER';
 
--- По две строки на компоненту. Сегменты доступны в lines по (frame,front).
+-- Two rows per component. Look up segments in lines by (frame,front).
 SELECT front, side, enemy, people, tanks, planes FROM timeline
 WHERE frame=101 ORDER BY front,side;
 
--- Состав по моделям, включая трофейное снаряжение и роли крыльев.
+-- Breakdown by model, including captured equipment and air wing roles.
 SELECT front, side, kind, role, type, model, name, creator, amount
 FROM front_equipment WHERE frame=101 AND side='F:1' ORDER BY front,amount DESC;
 
--- IC линии и оценка выпуска каждого занятого слота.
+-- Line output in IC and estimated output per active slot.
 SELECT line, slot, efficiency_percent, line_ic, estimated_factory_ic
 FROM military_factories WHERE frame=269 AND tag='GER' ORDER BY line,slot;
 
--- Сколько работающих верфей и сколько молотков у фракции.
+-- The faction's active dockyards and naval output in IC.
 SELECT date, active_dock, naval_ic, est_naval_ic, observed_hulls, observed_refits
 FROM side_stats WHERE code='F:1' AND run=1 ORDER BY frame;
 
--- Прирост потерь от первого кадра. Старые журналы уже исключены из суммы.
+-- Losses since the first frame. Earlier log entries are already excluded.
 SELECT e.tag,e.type,sum(e.amount) AS lost FROM equipment_losses e
 JOIN frames f USING(frame) WHERE f.run=1 GROUP BY e.tag,e.type ORDER BY lost DESC;
 ```
 
-### Патчи и моды
+### Patches and mods
 
-Укажите распакованные каталоги модов в порядке загрузки через повторяемый `--mod` или `h.Parser(game, mods=[mod1, mod2])`. Последний слой перекрывает предыдущие. Загрузчик читает `map/default.map`, `definition.csv`, 24-битную `provinces.bmp`, `adjacencies.csv`, `unitstacks.txt`, `buildings.txt`, `history/states` и `common/countries/colors.txt`. Для файлов областей учитывается `replace_path` в `descriptor.mod`. Сверяются ID провинций и областей. Две карты с теми же ID и другой геометрией могут пройти эту проверку. Для мультиплеера сохраняйте точную версию игры и модов вместе с партией. Полный лаунчер и обработка всех скриптов модов не воспроизводятся.
+Specify unpacked mod directories in load order with one `--mod` per directory or use `h.Parser(game, mods=[mod1, mod2])`. Later mods override earlier ones. The loader reads `map/default.map`, `definition.csv`, the 24-bit `provinces.bmp`, `adjacencies.csv`, `unitstacks.txt`, `buildings.txt`, `history/states` and `common/countries/colors.txt`. For state files, it honours `replace_path` in `descriptor.mod`. It checks province and state IDs. Two maps with the same IDs but different geometry can pass this check. For multiplayer, keep the exact versions of the game and mods with the campaign. Chronos doesn’t replicate the full launcher or process every mod script.
 
 ```bash
-# Изучить ключи без карты и экспорта. * означает любой ключ, @0 первый элемент.
+# Inspect keys without loading a map or exporting data. * matches any key and @0 selects the first item.
 build/hoi4-inspect "$INPUT" 'countries/GER/production/military_lines' --frame 1 --limit 5 --depth 2
 build/hoi4-inspect "$INPUT" 'faction/members' --frame 1
 
-# Обновить словарь из локального исполняемого файла игры для Linux x86-64.
+# Refresh the dictionary from the local Linux x86-64 game executable.
 python refresh_tokens.py "$GAME/hoi4" tokens.new.tsv
 diff -u tokens.tsv tokens.new.tsv
 ```
 
-Инспектор сохраняет повторяющиеся ключи и отображает неизвестные идентификаторы числом с `#`. Обновление словаря не запускает игру и не перезаписывает `tokens.tsv`. При изменении кодов основных полей пересмотрите [keys.hpp](parser/keys.hpp), [navy.cpp](parser/navy.cpp) и [losses.cpp](parser/losses.cpp). Перед заменой передайте `--tokens tokens.new.tsv` или `h.Parser(game, tokens=...)` и проверьте новую партию. После проверки замените `parser/tokens.tsv`. Утилиты прочитают его при следующем запуске. Если в указанной установке нет файла `hoi4`, плеер тоже использует этот локальный словарь. Он должен соответствовать версии игры.
+The inspector preserves duplicate keys and displays unknown IDs as numbers prefixed with `#`. The refresh command runs without launching the game or overwriting `tokens.tsv`. If the codes for core fields change, review [keys.hpp](parser/keys.hpp), [navy.cpp](parser/navy.cpp) and [losses.cpp](parser/losses.cpp). Test a new campaign with `--tokens tokens.new.tsv` or `h.Parser(game, tokens=...)` before replacing `parser/tokens.tsv`. Once you’ve checked the results, replace the file. The tools will read it the next time they run. If the game installation you specify has no `hoi4` executable, the player also uses this local dictionary. It must match the game version.
 
-## Участие в разработке
+## Contributing
 
-Об ошибках и идеях можно рассказать в [Issues](https://github.com/nickadminroot/hoi4-timelapse/issues). Для ошибки укажите версию игры, ОС, формат записи, используемые моды и шаги воспроизведения. Проверьте, что в тексте и логах нет личных путей и данных игроков.
+English is the language of documentation and development. You can talk to coding agents in whatever language you prefer.
 
-Для изменений создайте ветку в своём форке, добавьте проверку и откройте pull request в `main`. [Команды для локальных тестов](replay/README.md#хранение-и-проверка) охватывают парсер C++, сервер Python и интерфейс. GitHub Actions запускает проверки, доступные без игры. Сценарии с реальными кампаниями запускаются локально. Оставляйте сейвы, архивы, словари игры, файлы модов и содержимое библиотеки на своём компьютере.
+Use [Issues](https://github.com/nickadminroot/hoi4-timelapse/issues) to report bugs or suggest ideas. For a bug report, include the game version, operating system, recording format, mods and steps to reproduce the problem. Check the report and logs for personal paths and player data before posting.
 
-## Лицензия
+To contribute a change, create a branch in your fork, add a test and open a pull request against `main`. The [local test commands](replay/README.md#storage-and-verification) cover the C++ parser, Python server and web interface. GitHub Actions runs the checks that work without the game. Run tests that use real campaigns locally. Keep saves, archives, game dictionaries, mod files and the contents of your library on your own computer.
 
-Код и документация Хроноса распространяются по [лицензии MIT](LICENSE). Сторонние библиотеки, иконки и шрифты сохраняют свои лицензии.
+## Licence
 
-Хронос — независимый проект сообщества. Paradox Interactive не участвует в его разработке. Права на Hearts of Iron IV и материалы игры принадлежат их правообладателям. Лицензия MIT на них не распространяется.
+Chronos code and documentation are available under the [MIT licence](LICENSE). Third-party libraries, icons and fonts retain their respective licences.
+
+Chronos is an independent community project. Paradox Interactive has no role in its development. Hearts of Iron IV and its game assets belong to their respective rights holders. The MIT licence does not cover them.
