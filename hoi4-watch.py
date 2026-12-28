@@ -3,6 +3,7 @@
 import argparse
 import datetime as dt
 import hashlib
+import itertools
 import os
 import shutil
 import signal
@@ -37,10 +38,10 @@ def request_stop(*_):
     STOP = True
 
 
-def stopping(folder):
-    if STOP or (folder / 'STOP').exists():
+def stopping(folder, cancel):
+    if STOP or (cancel and cancel.is_set()) or (folder / 'STOP').exists():
         return True
-    if os.name == 'nt' and sys.stdin.isatty():
+    if cancel is None and os.name == 'nt' and sys.stdin and sys.stdin.isatty():
         import msvcrt
         return msvcrt.kbhit() and msvcrt.getwch() == '\r'
     return False
@@ -136,26 +137,27 @@ def snapshot(path, expected):
     return None
 
 
-def watch(source, folder, initial, seeds):
+def watch(source, folder, initial, seeds, cancel):
     for path in seeds:
         yield path.read_bytes(), path.stat().st_mtime_ns
     last = None if seeds else initial
-    while not stopping(folder):
-        time.sleep(0.2)
+    while True:
+        # Check once more on stop, even if the last save arrived during compression.
+        final = stopping(folder, cancel)
+        if not final:
+            time.sleep(0.2)
         current = stamp(source)
         if not current or not current[2]:
             last = None
-            continue
-        if current == last:
-            continue
-        time.sleep(0.4)
-        if stamp(source) != current:
-            continue
-        data = snapshot(source, current)
-        if data is not None:
-            last = current
-            yield data, current[3]
-            del data
+        elif current != last:
+            time.sleep(0.4)
+            data = snapshot(source, current) if stamp(source) == current else None
+            if data is not None:
+                last = current
+                yield data, current[3]
+                del data
+        if final:
+            break
 
 
 def sync(file):
@@ -163,7 +165,7 @@ def sync(file):
     os.fsync(file.fileno())
 
 
-def record(folder, frames, codec):
+def record(folder, frames, codec, saved):
     compress, flush_block, finish = codec
     partial = folder / 'saves.tar.zst.part'
     previous = None
@@ -189,12 +191,15 @@ def record(folder, frames, codec):
             sums.write(f'{digest}  {name}\n')
             sync(sums)
             previous = digest
-            print(f'Saved {name}  {len(data)} -> +{out.tell()-start} bytes', flush=True)
+            if saved:
+                saved(count, when, out.tell())
+            else:
+                print(f'Saved {name}  {len(data)} -> +{out.tell()-start} bytes', flush=True)
         out.write(compress(bytes(1024)))
         out.write(finish())
         sync(out)
     partial.rename(folder / 'saves.tar.zst')
-    print('Closed:', folder / 'saves.tar.zst', flush=True)
+    return (folder / 'saves.tar.zst').stat().st_size
 
 
 def open_archive(folder):
@@ -249,14 +254,57 @@ def read_session(folder, destination):
     print(f'Verified {len(checks)} saves')
 
 
-def main():
-    # A redirected Windows console uses the local code page by default, which
-    # may not represent the user's name or a custom save path.
-    if os.name == 'nt' and not sys.stdout.isatty():
+def run_session(source, root, seeds=(), *, cancel=None, started=None, saved=None):
+    initial = stamp(source)
+    codec = compressor()
+    root.mkdir(parents=True, exist_ok=True)
+    prefix = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%SZ-')
+    folder = Path(tempfile.mkdtemp(prefix=prefix, dir=root)).absolute()
+    frames = watch(source, folder, initial, seeds, cancel)
+    if started:
+        started(folder)
+        # A window opened and closed before the first save leaves no empty archive.
+        first = next(frames, None)
+        if first is None:
+            try:
+                folder.rmdir()  # Only if still empty.
+            except OSError:
+                pass
+            return 0
+        frames = itertools.chain([first], frames)
+        del first
+    else:
+        keys = 'Enter, Ctrl+C' if os.name == 'nt' else 'Ctrl+C'
+        print(f'Watching: {source}\nOutput: {folder}\nWaiting for the NEXT save. '
+              f'{keys} or create {folder / "STOP"} to finish.', flush=True)
+    size = record(folder, frames, codec, saved)
+    if not started:
+        print('Closed:', folder / 'saves.tar.zst', flush=True)
+    return size
+
+
+def connect_console():
+    # The windowed bootloader has no console. Keep redirected handles intact.
+    import ctypes
+    if sys.stdout is None and ctypes.windll.kernel32.AttachConsole(-1):  # ATTACH_PARENT_PROCESS
+        sys.stdout = open('CONOUT$', 'w', encoding='utf-8', buffering=1)  # noqa: SIM115
+        if sys.stderr is None:
+            sys.stderr = sys.stdout
+        if sys.stdin is None:
+            sys.stdin = open('CONIN$', 'r', encoding='utf-8')  # noqa: SIM115
+    if sys.stdout and not sys.stdout.isatty():
         sys.stdout.reconfigure(encoding='utf-8')
+
+
+def main():
+    if os.name == 'nt' and len(sys.argv) > 1 and '--gui' not in sys.argv:
+        connect_console()
     parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--gui', action='store_true', help='Open the recorder window')
+    mode.add_argument('--cli', action='store_true', help='Record in the terminal')
     parser.add_argument('source', nargs='?', type=Path, help='Local autosave.hoi4 to watch')
-    parser.add_argument('root', nargs='?', type=Path, default=HOME / 'HOI4-Timelapse')
+    parser.add_argument('root', nargs='?', type=Path, help='Folder for recordings')
     parser.add_argument('--prepend', nargs='+', type=Path, default=[],
                         help='Import completed snapshots in order before watching the current file')
     parser.add_argument('--verify', type=Path, metavar='SESSION', help='Check saved frames including a live session')
@@ -264,25 +312,23 @@ def main():
     args = parser.parse_args()
     if os.name != 'nt':
         os.umask(0o077)
+    if args.gui and (args.verify or args.extract or args.prepend):
+        parser.error('--verify, --extract and --prepend use the command line')
     if args.verify:
         return read_session(args.verify, args.extract)
     if args.extract:
         parser.error('--extract requires --verify SESSION')
     if os.name != 'nt' and not shutil.which('fuser'):
         parser.error('fuser required (psmisc)')
+    root = args.root or HOME / 'HOI4-Timelapse'
+    if args.gui or (os.name == 'nt' and not args.cli and not args.prepend and args.root is None):
+        from recorder_gui import run_gui
+        run_gui(args.source, root, default_source, run_session)
+        return
     extra_signal = signal.SIGBREAK if os.name == 'nt' else signal.SIGHUP
     for sig in signal.SIGINT, signal.SIGTERM, extra_signal:
         signal.signal(sig, request_stop)
-    source = (args.source or default_source()).absolute()
-    initial = stamp(source)
-    codec = compressor()
-    args.root.mkdir(parents=True, exist_ok=True)
-    prefix = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%SZ-')
-    folder = Path(tempfile.mkdtemp(prefix=prefix, dir=args.root)).absolute()
-    keys = 'Enter, Ctrl+C' if os.name == 'nt' else 'Ctrl+C'
-    print(f'Watching: {source}\nOutput: {folder}\nWaiting for the NEXT save. '
-          f'{keys} or create {folder / "STOP"} to finish.', flush=True)
-    record(folder, watch(source, folder, initial, args.prepend), codec)
+    run_session((args.source or default_source()).absolute(), root, args.prepend)
 
 
 if __name__ == '__main__':
@@ -291,7 +337,9 @@ if __name__ == '__main__':
     except Exception as error:
         if os.name != 'nt' or not getattr(sys, 'frozen', False):
             raise
-        print(f'Error: {error}', file=sys.stderr)
-        if sys.stdin.isatty() and len(sys.argv) == 1:
-            input('Press Enter to exit.')
+        if sys.stderr:
+            print(f'Error: {error}', file=sys.stderr)
+        else:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, str(error), 'Chronos · HOI4', 0x10)
         sys.exit(1)

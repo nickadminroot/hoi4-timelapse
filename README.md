@@ -4,7 +4,11 @@
 
 Chronos turns a series of Hearts of Iron IV autosaves into an interactive replay. Watch a front move across the map or select a division to trace its route. See how a pocket formed, review a naval battle or pick two dates to compare forces, production and losses. Chronos is especially useful for reviewing multiplayer campaigns.
 
-To record a campaign, download [**hoi4-watch.exe for Windows x64**](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/hoi4-watch.exe) or run the [Linux script](#linux). The [player and importer](#first-run-on-linux) have been tested on **Linux x86-64**. Archives, the index and the saves themselves stay on your computer. Once you’ve imported a campaign, you can watch it from your local library in a browser that supports WebGL 2.
+**To record a game on Windows**, [install Chronos HOI4 Recorder for Windows x64](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/Chronos-Recorder.msi) and open it from the Start menu. A [portable ZIP](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/HOI4-Timelapse.zip) and a [Linux script](#linux) are also available. The recorder only archives local saves. The host must enable autosaves and change the interval manually in HOI4.
+
+**To analyse a game**, use the full Chronos project in this repository. The importer and player have only been tested on **Linux x86-64**. On Windows, we recommend [running Chronos in WSL 2](#using-chronos-from-windows-with-wsl-2). Running the full application natively on Windows would require a separate port. You can ask your coding agent to help with that port. The Windows recorder runs natively and needs no WSL installation.
+
+Archives, the index and the saves stay on your computer. After import, open your local library in a browser that supports WebGL 2.
 
 The player supports **Russian (RU)** and **English (EN)**. Russian is the default. Select **English** in the library header or under **Player settings → Language**. Your browser remembers the choice. For a one-time override, add `?lang=en` to the player URL before any `#` fragment.
 
@@ -53,41 +57,61 @@ git pull --ff-only
 ./chronos --build
 ```
 
+## Using Chronos from Windows with WSL 2
+
+1. [Install WSL 2](https://learn.microsoft.com/windows/wsl/install) with a Linux distribution. Open its terminal, install the [Linux dependencies](#first-run-on-linux) and clone this repository in your Linux home directory.
+2. Prepare the vanilla HOI4 folder and any mods used in the recording. To read binary saves, Chronos needs the Linux x86-64 `hoi4` executable in the game folder or a local `parser/tokens.tsv` [generated from that executable](#quick-start) for the same game version. The Windows `hoi4.exe` cannot supply this dictionary. You can use an existing Windows game folder with a matching local dictionary.
+3. From the project directory in WSL, run `./chronos --no-open`. Leave the terminal open and visit [http://127.0.0.1:8642/](http://127.0.0.1:8642/) in your Windows browser.
+4. Choose **Import campaign**. Enter Linux paths as seen by WSL. For example, `C:\Users\Alex\HOI4-Timelapse\SESSION_FOLDER` becomes `/mnt/c/Users/Alex/HOI4-Timelapse/SESSION_FOLDER`. Select the game and mod directories the same way.
+
+This is a suggested setup. We tested the full import on native Linux and the standalone recorder on Windows 11.
+
 ## Recording a campaign
 
-Enable local autosaves in HOI4. Start the recorder on just one computer before the first date you want to capture. It waits for the **next** change to `autosave.hoi4`, skipping any save left over from a previous campaign.
+**Chronos does not control autosaves.** In multiplayer, run the recorder only on the host’s computer. The host must enable **local** autosaves in HOI4 and manually change the interval there. We recommend **weekly** saves before the war and **daily** saves once fighting starts. You can switch intervals without restarting the recorder.
+
+Start recording before the first date you want to capture. The recorder waits for the **next** change to `autosave.hoi4`, skipping any save left over from a previous campaign.
 
 On both Windows and Linux, the recorder writes **one continuous archive, `saves.tar.zst`**. Zstd compresses it as you play, taking advantage of the similarities between consecutive saves. To import or share the campaign, keep this file and the `SHA256SUMS` file alongside it. No further compression is necessary.
 
 ## Windows 10 and 11
 
-1. [**Download `hoi4-watch.exe` for Windows x64**](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/hoi4-watch.exe). This single file is all you need. You don’t need to install Python or have administrator privileges.
-2. Double-click the EXE and leave the window open. Check the path on the `Watching` line. The default is `Paradox Interactive\Hearts of Iron IV\save games\autosave.hoi4` under your Windows Documents folder, even if you’ve moved it to OneDrive.
-3. After the first autosave, look for a `Saved` line. After the last `Saved` line, press **Enter** in the recorder window and wait for it to finish. Closing the window directly can leave the archive incomplete.
-4. Paste `%USERPROFILE%\HOI4-Timelapse` into the File Explorer address bar. Each recording session has its own folder. The `Output` line shows its path.
+1. [**Download the Windows x64 installer**](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/Chronos-Recorder.msi). Double-click `Chronos-Recorder.msi`. It installs **Chronos HOI4 Recorder** for the current Windows user and creates desktop and Start menu shortcuts. No separate Python installation is needed.
+2. Launch **Chronos HOI4 Recorder**. It immediately watches for the next save. The window uses Russian or English according to the Windows display language. You can switch languages during recording. The recorder remembers your choice.
+3. Leave the window open or minimised. After the first autosave, check that **Saves** increases. The window also shows the local time of the last save and the compressed archive size.
+4. After the last save appears in the counter, click **Finish recording**, then **Open folder**. Closing the window with **×** also finishes the archive. Each session has its own folder inside `%USERPROFILE%\HOI4-Timelapse`. Keep `saves.tar.zst` and `SHA256SUMS` together. Closing before the first save leaves no empty archive.
+5. For analysis, follow the **GitHub** link in the window to get [the full Chronos project](#first-run-on-linux). Use **Import campaign** there and select the recording folder.
 
-If the game saves elsewhere, drag the correct `autosave.hoi4` onto the EXE. To specify the output folder as well, open Windows Command Prompt (`cmd`) in the folder containing the EXE and run this command with your own paths.
+**Portable version.** [Download the ZIP](https://github.com/nickadminroot/hoi4-timelapse/releases/latest/download/HOI4-Timelapse.zip), extract the entire `hoi4-watch` folder and double-click `hoi4-watch.exe` inside it. Keep `_internal` beside the EXE. Both versions load their libraries directly from this folder on disk. Neither unpacks an application bundle at startup.
+
+**Removal.** Uninstall **Chronos HOI4 Recorder** in Windows Settings → Apps, or delete the extracted portable folder. Your recordings remain in `%USERPROFILE%\HOI4-Timelapse`.
+
+By default the recorder looks under Windows Documents, including redirected Documents folders such as OneDrive, for `Paradox Interactive\Hearts of Iron IV\save games\autosave.hoi4`. If the game saves elsewhere, click **Browse** or drag that file onto the EXE. Right-click the path or **Open folder** to copy the corresponding path.
+
+Open Command Prompt in the portable folder or `%LOCALAPPDATA%\Programs\Chronos HOI4 Recorder`. To specify both paths, use `--gui` for the window or `--cli` for the terminal. Passing both paths without a mode still starts the terminal recorder. Use `start /wait` in `cmd` when you want to wait for the windowed executable to exit.
 
 ```bat
-hoi4-watch.exe "D:\HOI4\save games\autosave.hoi4" "D:\Timelapses"
+hoi4-watch.exe --gui "D:\HOI4\save games\autosave.hoi4" "D:\Timelapses"
+start /wait "" hoi4-watch.exe --cli "D:\HOI4\save games\autosave.hoi4" "D:\Timelapses"
 ```
 
 <details>
 <summary>Running from source and building the EXE</summary>
 
-Both platforms use the same [script](hoi4-watch.py). On Windows with Python 3.14 x64, run `python hoi4-watch.py`. For compatibility, `hoi4-watch.bat` starts the EXE in the same folder if present. Otherwise, it runs the script with `python`.
+Both platforms use the same [script](hoi4-watch.py). On Windows with Python 3.14 x64 and Tcl/Tk installed, run `python hoi4-watch.py` for the [window](recorder_gui.py) or `python hoi4-watch.py --cli` for a terminal. `hoi4-watch.bat` checks for a neighbouring EXE, the Python script and the installed recorder, in that order.
 
-To build the EXE, run the following commands in `cmd` from the project root. They create a local build environment. The only file you need to distribute is `build\windows\hoi4-watch.exe`.
+Build on Windows with CPython 3.14.11 x64 from python.org (including Tcl/Tk), the .NET 8 SDK and WiX 5. The .NET SDK and WiX are build tools only. Run these commands in `cmd` from the project root.
 
 ```bat
 py -3.14 -m venv .venv
 .venv\Scripts\python -m pip install pyinstaller==6.22.3
-.venv\Scripts\python -m PyInstaller --onefile --noupx --specpath build --workpath build/pyinstaller --distpath build/windows hoi4-watch.py
-set "HOI4_WATCH_EXE=build\windows\hoi4-watch.exe"
+dotnet tool install wix --version 5.0.2 --tool-path build\wix
+.venv\Scripts\python windows\build.py --wix build\wix\wix.exe
+set "HOI4_WATCH_EXE=build\windows\hoi4-watch\hoi4-watch.exe"
 .venv\Scripts\python -m unittest discover -s tests
 ```
 
-[CI](.github/workflows/ci.yml) builds the EXE on Windows x64 and tests recording, stopping, reading and recovery with synthetic saves. The build is available as the `hoi4-watch-windows-x64` artifact.
+[The build script](windows/build.py) packages one directory as `build\windows\Chronos-Recorder.msi` and `build\windows\HOI4-Timelapse.zip`. Both include `LICENSES.txt`. [CI](.github/workflows/ci.yml) builds both packages on Windows x64, tests recording and recovery with synthetic saves, and exercises the window, language switching and clean shutdown. The downloads are available in the `hoi4-watch-windows-x64` artifact.
 
 </details>
 
@@ -105,9 +129,9 @@ python3 hoi4-watch.py "$HOME/Games/HOI4/save games/autosave.hoi4" "$HOME/Timelap
 
 ## While you play
 
-- If the file doesn’t exist yet, the recorder waits for it to appear. If you don’t see `Saved` after an autosave, check which local file the game updates.
-- In the `Output` folder, `saves.tar.zst.part` grows with each recorded save, or frame. The whole campaign uses a single Zstd stream at level 6 with a 128 MiB window. After each frame, the recorder flushes the data to disk, then appends the frame’s checksum to `SHA256SUMS`. Inside the archive, each `.hoi4` filename starts with a six-digit sequence number followed by the file’s modification time in UTC. The in-game date is in the save itself.
-- On either platform, press `Ctrl+C` or create an empty file named `STOP` with no extension in the `Output` folder to stop recording. The recorder finishes the stream and renames the archive to `saves.tar.zst`. If you resume the campaign after a break, restart the recorder and keep both folders. The recorder never deletes old recordings automatically.
+- If the file doesn’t exist yet, the recorder waits for it to appear. If the counter stays at zero or the terminal shows no `Saved` line after an autosave, check which local file the game updates.
+- In the recording folder, `saves.tar.zst.part` grows with each recorded save, or frame. The whole campaign uses a single Zstd stream at level 6 with a 128 MiB window. After each frame, the recorder flushes the data to disk, then appends the frame’s checksum to `SHA256SUMS`. Inside the archive, each `.hoi4` filename starts with a six-digit sequence number followed by the file’s modification time in UTC. The in-game date is in the save itself.
+- Use **Finish recording** in the window or press `Ctrl+C` in the terminal. You can also create an empty file named `STOP` with no extension in the recording folder. The recorder finishes the stream and renames the archive to `saves.tar.zst`. If you resume the campaign after a break, restart the recorder and keep both folders. The recorder never deletes old recordings automatically.
 - The recorder opens the source file for reading only. It checks for changes every 200 ms, waits for 400 ms without changes and compares the file metadata before and after reading. On Windows, it checks that all write handles are closed. On Linux, it uses `fuser` to wait for all visible processes, including readers, to close the file. If the game closes and reopens the file between writes, the recorder may capture an intermediate state. It skips consecutive saves with identical contents. Several rapid overwrites during compression can cause it to miss intermediate versions.
 - For long-term storage, choose [**Archive campaign**](replay/README.md#archiving-a-campaign) in the library. Chronos verifies the originals before removing derived data. For a completed recording, you can also select **Recompress original** to use Zstd at level 9 with a 512 MiB window.
 
@@ -115,12 +139,12 @@ python3 hoi4-watch.py "$HOME/Games/HOI4/save games/autosave.hoi4" "$HOME/Timelap
 
 `--verify` checks every frame listed in `SHA256SUMS`. Add `--extract` to extract those frames to a new or empty folder without overwriting existing files. Both options also work with `saves.tar.zst.part` while recording or after an interruption. Keep `SHA256SUMS` alongside the archive. The standard `zstd` utility may report `premature end` until the stream is complete.
 
-In Windows Command Prompt (`cmd`), replace `SESSION_FOLDER` with the folder name from the `Output` line.
+Open Windows Command Prompt (`cmd`) in the program folder. Replace `SESSION_FOLDER` with the name of the session directory shown by **Open folder** or the terminal’s `Output` line.
 
 ```bat
 set "SESSION=%USERPROFILE%\HOI4-Timelapse\SESSION_FOLDER"
-hoi4-watch.exe --verify "%SESSION%"
-hoi4-watch.exe --verify "%SESSION%" --extract "%SESSION%\unpacked"
+start /wait "" hoi4-watch.exe --verify "%SESSION%"
+start /wait "" hoi4-watch.exe --verify "%SESSION%" --extract "%SESSION%\unpacked"
 ```
 
 On Linux, the Python script accepts the same options.
@@ -307,7 +331,7 @@ JOIN frames f USING(frame) WHERE f.run=1 GROUP BY e.tag,e.type ORDER BY lost DES
 
 ### Patches and mods
 
-Specify unpacked mod directories in load order with one `--mod` per directory or use `h.Parser(game, mods=[mod1, mod2])`. Later mods override earlier ones. The loader reads `map/default.map`, `definition.csv`, the 24-bit `provinces.bmp`, `adjacencies.csv`, `unitstacks.txt`, `buildings.txt`, `history/states` and `common/countries/colors.txt`. For state files, it honours `replace_path` in `descriptor.mod`. It checks province and state IDs. Two maps with the same IDs but different geometry can pass this check. For multiplayer, keep the exact versions of the game and mods with the campaign. Chronos doesn’t replicate the full launcher or process every mod script.
+Specify unpacked mod directories in load order with one `--mod` per directory or use `h.Parser(game, mods=[mod1, mod2])`. Later mods override earlier ones. The loader reads `map/default.map`, `definition.csv`, the 24-bit `provinces.bmp`, `adjacencies.csv`, `unitstacks.txt`, `buildings.txt`, `history/states` and `common/countries/colors.txt`. For state files, it honours `replace_path` in `descriptor.mod`. It checks all state IDs and rejects unknown or duplicate province IDs. Some saves omit provinces that have no recorded data. For these sparse lists, Chronos uses the state owner as the default controller. A save with empty province entries still has to list the entire map. Two maps with different geometry can pass the ID check. For multiplayer, keep the exact versions of the game and mods with the campaign. Chronos doesn’t replicate the full launcher or process every mod script.
 
 ```bash
 # Inspect keys without loading a map or exporting data. * matches any key and @0 selects the first item.

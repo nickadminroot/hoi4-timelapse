@@ -25,5 +25,6 @@ campaign.json
 .venv/
 /web/playwright-report/
 
-# Standalone Windows recorder (distributed via Releases)
+# Windows recorder packages and legacy single-file build (distributed via Releases)
+/Chronos-Recorder.msi
 /hoi4-watch.exe

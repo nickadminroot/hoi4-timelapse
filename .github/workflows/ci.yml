@@ -35,19 +35,20 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.14'
+          python-version: '3.14.11'
           architecture: x64
       - run: python -m pip install pyinstaller==6.22.3
-      - run: >-
-          python -m PyInstaller --onefile --noupx --specpath build
-          --workpath build/pyinstaller --distpath build/windows hoi4-watch.py
+      - run: dotnet tool install wix --version 5.0.2 --tool-path build/wix
+      - run: python windows/build.py --wix build/wix/wix.exe
       - run: python -m unittest discover -s tests
         env:
-          HOI4_WATCH_EXE: build/windows/hoi4-watch.exe
+          HOI4_WATCH_EXE: build/windows/hoi4-watch/hoi4-watch.exe
       - uses: actions/upload-artifact@v7
         with:
           name: hoi4-watch-windows-x64
-          path: build/windows/hoi4-watch.exe
+          path: |
+            build/windows/Chronos-Recorder.msi
+            build/windows/HOI4-Timelapse.zip
           if-no-files-found: error
 
   web:

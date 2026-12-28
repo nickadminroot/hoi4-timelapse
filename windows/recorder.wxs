@@ -1,0 +1,30 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Chronos HOI4 Recorder" Manufacturer="Chronos" Version="1.1.0"
+           UpgradeCode="9936093A-AF26-4AC2-8D52-E9607F24D62B" Scope="perUser" InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+                  Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Chronos.ico" SourceFile="hoi4-watch.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Chronos.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/nickadminroot/hoi4-timelapse" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Chronos HOI4 Recorder" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+    <Feature Id="Recorder" Title="Chronos HOI4 Recorder">
+      <Files Include="$(Payload)\**" Directory="INSTALLFOLDER" />
+      <Component Id="Shortcuts" Directory="INSTALLFOLDER" Guid="15BFB603-472D-4039-9FE9-86F71390687F">
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Chronos HOI4 Recorder"
+                  Target="[INSTALLFOLDER]hoi4-watch.exe" WorkingDirectory="INSTALLFOLDER" Icon="Chronos.ico" />
+        <Shortcut Id="Desktop" Directory="DesktopFolder" Name="Chronos HOI4 Recorder"
+                  Target="[INSTALLFOLDER]hoi4-watch.exe" WorkingDirectory="INSTALLFOLDER" Icon="Chronos.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Chronos\Recorder" Name="InstallFolder"
+                       Value="[INSTALLFOLDER]" Type="string" KeyPath="yes" />
+        <RemoveFolder Id="INSTALLFOLDER" On="uninstall" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>
