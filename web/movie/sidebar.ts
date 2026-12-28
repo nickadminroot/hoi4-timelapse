@@ -6,9 +6,15 @@ import { hex, rgb } from '../src/style'
 import { advantage, chartLabel, frontNumber, rowLabel } from '../src/frontDisplay'
 import { filmDisplay, type FilmSide, type frontSummary } from './fronts'
 import { column, smooth, wrap, type Scene, type Schedule } from './scene'
+import { troopCurve } from './reconstruction'
 import { sidebarLabels, sidebarUnits, type Column, type SidebarUnits } from './sidebarUnits'
 
-export type Plot = { scale: ChartScale; rows: Column[]; overview?: SidebarUnits }
+export type Plot = {
+  timeline?: Parameters<typeof chartLines>[0]
+  scale: ChartScale
+  rows: Column[]
+  overview?: SidebarUnits
+}
 export type Trend = Plot & { key: string }
 export type Summary = NonNullable<ReturnType<typeof frontSummary>>
 export const sans = '"Roboto Condensed Variable",sans-serif'
@@ -82,6 +88,10 @@ export class Sidebar {
   ) {
     this.codes = Object.keys(scene.legend)
     this.plots = alliancePlots(repo, this.codes, chartScale(scene.plotScale))
+    if (scene.reconstruction?.length) {
+      const plot = this.plots.find((p) => p.key === 'soldiers')!
+      Object.assign(plot, troopCurve(repo, this.codes, plot.rows, scene.reconstruction))
+    }
     ctx.font = `760 28px ${face}`
     this.captions = timeline.captions.map((c) => ({
       ...c,
@@ -183,8 +193,9 @@ export class Sidebar {
     const c = this.ctx,
       { overview, scale } = plot,
       rows = overview?.costs ?? plot.rows
-    const range = chartWindow(this.repo.clock, rows, scale, m.clock)
-    const { lines, lo, hi } = chartLines(this.repo, rows, scale, range, current)
+    const axisTime = plot.timeline ?? this.repo
+    const range = chartWindow(axisTime.clock, rows, scale, m.clock)
+    const { lines, lo, hi } = chartLines(axisTime, rows, scale, range, current)
     const compact = space < 130
     const w = compact ? space : space - 85
     // Keep the newest sample on the right even in the first hour of a series.

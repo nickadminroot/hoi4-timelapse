@@ -1,4 +1,5 @@
 import { clamp, lerp, type Dict, type Replay } from '../src/data'
+import type { Interval } from './reconstruction'
 import type { Side } from './finaleData'
 import type { ChartScale } from '../src/chartWindow'
 import type { FrontSpec } from './fronts'
@@ -7,7 +8,7 @@ import { incidents, shotTime, type Cut, type Feature } from './events'
 export type View = [x: number, y: number, scale: number]
 export type City = [province: number, title?: string, dx?: number, dy?: number]
 export type Inset = { slot?: InsetSlot; view: View; cities?: City[]; events?: Feature[] } & (
-  | { from: number; to: number; clip?: boolean }
+  | { from: number; to: number; fromHours?: number; toHours?: number; clip?: boolean }
   | { track: number; clip?: never }
   | { event: string; clip?: never }
 )
@@ -26,6 +27,7 @@ export type Scene = Cut & {
   front?: FrontSpec
   insets?: Inset[]
   pace?: [number, number][]
+  reconstruction?: Interval[]
 }
 export const productionCharts = {
   all: 'production',
@@ -169,8 +171,9 @@ export function schedule(repo: Replay, scene: Scene) {
           !(from >= scene.from && from <= to && to <= scene.to)
         )
           throw Error('Invalid inset interval')
-        start = second(from)
-        end = second(to)
+        start = shotTime(repo, scene, clockAt, from, hasStart ? spec.fromHours : 0)
+        end = shotTime(repo, scene, clockAt, to, hasStart ? spec.toHours : 0)
+        if (end < start) throw Error('Invalid inset interval')
       }
       // Leave enough time to read a battle result even if its front disappeared.
       // A director cut has an explicit boundary. A hold on the final save

@@ -174,10 +174,13 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
   }
   const a = labels(m.left),
     b = m.t ? labels(m.right) : a
-  const current = m.t < 0.5 ? m.left : m.right
+  // Numbers follow the original series. Label contrast and territory checks
+  // must follow the actual painted surface, including movie keyframes.
+  const surface = ground.painted ?? m
+  const current = surface.t < 0.5 ? surface.left : surface.right
   const who = ownership ? current.owner : current.controller
-  const pa = ground.frames.get(m.left)!.shades,
-    pb = m.t ? ground.frames.get(m.right)!.shades : pa
+  const pa = ground.frames.get(surface.left)!.shades,
+    pb = surface.t ? ground.frames.get(surface.right)!.shades : pa
   c.save()
   c.font = font
   const density = c.getTransform().a
@@ -235,7 +238,7 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
     const total = mode === 'total',
       column = mode === 'column'
     const text = total ? [sum] : parts
-    const ink = contrast(tint(background(pa[id], o), background(pb[id], o), m.t))
+    const ink = contrast(tint(background(pa[id], o), background(pb[id], o), surface.t))
     const outline = ink === '#000' ? '#fffbe698' : '#3825198c'
     c.shadowColor = ink === '#000' ? '#fffbe670' : '#211c16c2'
     c.globalAlpha = moving || count ? 1 : Math.abs(2 * m.t - 1)

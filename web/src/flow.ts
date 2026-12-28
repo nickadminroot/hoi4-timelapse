@@ -1,10 +1,16 @@
 import type { Moment, Replay, Snapshot } from './data'
 
+// The film can insert visual keyframes without adding game observations to Replay.
+export type MotionSource = Pick<
+  Replay,
+  'clock' | 'at' | 'clashesAt' | 'index' | 'codes' | 'prov' | 'raster' | 'atlas'
+> & { meta: { frames: { run: number }[] } }
+
 // Four controller palettes span three waves. Momentum for their arrival
 // fields is computed over an eight-save window within the same run.
 // Replay.at intentionally returns left===right on a save for the inspector.
 // Only the drawing layer looks past it. Never borrow from a different run.
-export function timeline(repo: Replay, m: Moment) {
+export function timeline(repo: MotionSource, m: Moment) {
   const l = m.left,
     i = l.i
   const near = (n: number, fallback: Snapshot) =>
@@ -38,7 +44,7 @@ export function phaseTime([past, span, next]: number[], t: number) {
 // A transfer between non-belligerents (annexation, peace settlement,
 // change of tag) has no military front to propagate out of a province.
 // Use the war list of the receiving save, including newly declared wars.
-export function handover(repo: Replay, to: Snapshot) {
+export function handover(repo: MotionSource, to: Snapshot) {
   const n = repo.codes.length,
     wars = new Set<number>()
   for (const [left, right] of to.data.wars) {
@@ -57,7 +63,7 @@ export function handover(repo: Replay, to: Snapshot) {
 type Gain = [number, number, number]
 type Gains = Map<number, Gain[]>
 const cache = new WeakMap<Snapshot, Gains>()
-function gains(repo: Replay, n: number, run: number) {
+function gains(repo: MotionSource, n: number, run: number) {
   const prev = repo.meta.frames[n - 1],
     curr = repo.meta.frames[n]
   if (prev?.run !== run || curr?.run !== run) return
@@ -83,7 +89,7 @@ function gains(repo: Replay, n: number, run: number) {
 
 // Every transfer is keyed by its own two endpoints. Its support is the
 // same whether it is currently leading, crossing or trailing the playhead.
-export function momentum(repo: Replay, from: Snapshot) {
+export function momentum(repo: MotionSource, from: Snapshot) {
   const n = from.i,
     run = from.stamp.run,
     w = repo.raster.w
@@ -158,7 +164,7 @@ export function arrival(table: Float32Array, f: number, x: number, y: number, wo
 // Restrict their light to an existing hostile edge. Search in game hours,
 // even across very short saves, and stop at the boundary of this run.
 const pulseRadius = 21
-export function activeReports(repo: Replay, l: Snapshot, r: Snapshot) {
+export function activeReports(repo: MotionSource, l: Snapshot, r: Snapshot) {
   const marks: [number, number][] = []
   if (!repo.clashesAt) return marks
   const { clock, meta } = repo,

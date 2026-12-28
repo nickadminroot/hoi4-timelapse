@@ -41,10 +41,11 @@ type ResourcePage = {
 const peakWidth = 269
 export function economyHeading(a: PageArt, title: string, codes: readonly Side[] = camps, width = W) {
   a.headingText(title, 108, 91, 785)
-  const col = (width - 108 - 940) / codes.length
+  const legend = codes.length === 4 ? 858 : 940
+  const col = (width - 108 - legend) / codes.length
   for (const [j, k] of codes.entries()) {
     const sign = codes.length === 2 && j === 1 ? -1 : 1
-    const x = sign < 0 ? width - 108 : 940 + j * col
+    const x = sign < 0 ? width - 108 : legend + j * col
     a.bar(x, 85, sign * 41, 18, a.accent[k])
     a.label(a.names[k], x + sign * 55, 94, 29, 770, sign < 0 ? 'right' : 'left', a.accent[k], col - 75, face)
   }

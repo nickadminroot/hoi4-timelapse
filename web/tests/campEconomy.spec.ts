@@ -179,3 +179,45 @@ test('three alliances share the film frame for construction, fuel and resource p
     }
   }
 })
+
+test('the fourth camp stays on all economic movie charts throughout the same sweep', () => {
+  const selected = sides.slice(0, 4)
+  for (const key of ['construction', 'fuel', 'resources'] as const) {
+    const { art, labels, paths } = fixture()
+    const film = economySection(art, key, selected)
+    expect(film.seconds).toBe(key === 'resources' ? 10 : 13)
+    for (const time of [3, film.seconds - 0.4]) {
+      labels.length = paths.length = 0
+      film.draw(time)
+      for (const side of selected) {
+        expect(labels.some(({ text }) => text === art.names[side])).toBeTruthy()
+        expect(paths.filter(({ color }) => color.startsWith(art.accent[side]))).toHaveLength(
+          key === 'resources' ? 1 : 3,
+        )
+      }
+      if (key !== 'resources') expect(labels.filter(({ text }) => text.startsWith('Country'))).toHaveLength(4)
+      expect(labels.every(({ x, y }) => x >= 0 && x <= W && y >= 0 && y <= H)).toBeTruthy()
+    }
+  }
+})
+
+test('four full tables fit inside a single movie frame with space between rows', () => {
+  const selected = sides.slice(0, 4)
+  for (const key of ['construction', 'fuel'] as const) {
+    const { art, labels } = fixture()
+    for (const side of selected) {
+      const camp = art.stats.economy!.sides[side]
+      const [leader] = camp.leaders[key]
+      for (let n = 2; n <= 6; n++) {
+        const name = `${leader} #${n}`
+        camp.leaders[key].push(name)
+        camp.countries[name] = camp.countries[leader]
+      }
+    }
+    economySection(art, key, selected).draw(12)
+    const table = labels.filter(({ text, y }) => y > 155 && /^(Country|Camp) /.test(text))
+    expect(table).toHaveLength(24)
+    expect(table.at(-1)!.y).toBeLessThan(H - 24)
+    for (let j = 1; j < table.length; j++) expect(table[j].y - table[j - 1].y).toBeGreaterThanOrEqual(28)
+  }
+})

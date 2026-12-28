@@ -163,41 +163,47 @@ function trend(
     a.label(dateLabel(date, 'month'), edge, 1033 + extraHeight, 25, 700, 'center', ink, 174)
   }
 }
+function countries(s: EconomySide, key: Metric) {
+  return s.leaders[key]
+    .filter((tag) => {
+      const country = s.countries[tag]
+      return country && series[key](country).some((v) => v != null && v > 0)
+    })
+    .slice(0, 5)
+}
 function table(
   a: PageArt,
-  key: 'construction' | 'fuel',
+  key: Metric,
   side: Side,
   s: EconomySide,
+  ranked: string[],
   y0: number,
   t: number,
   compact = false,
+  rowHeight = 0,
 ) {
   const tone = a.accent[side],
     labels = columns[key],
     totals = series[key](s),
     step = 510 / labels.length
-  const ranked = s.leaders[key].filter((tag) => {
-    const country = s.countries[tag]
-    return country && series[key](country).some((v) => v != null && v > 0)
-  })
   const value = (n: number | null) => (n == null ? fmt(n) : abbreviated(n))
   a.label(a.names[side], panel, y0, 33, 800, 'left', tone, 285, face, -0.55)
   for (const [i, label] of labels.entries()) {
     const x = panel + width - step * (labels.length - 1 - i)
-    a.label(label, x, y0 - 22, 23, 610, 'right', muted, step - 14)
-    a.label(value(totals[i]), x, y0 + 17, 31, 760, 'right', tone, step - 14)
+    if (!rowHeight) a.label(label, x, y0 - 22, 23, 610, 'right', muted, step - 14)
+    a.label(value(totals[i]), x, rowHeight ? y0 : y0 + 17, 31, 760, 'right', tone, step - 14)
   }
-  const line = y0 + (compact ? 45 : 51)
+  const line = y0 + (rowHeight ? 22 : compact ? 45 : 51)
   a.line(panel, line, panel + width, line, tone + '9d', 1.7)
-  for (const [j, tag] of ranked.slice(0, 5).entries()) {
-    const y = y0 + (compact ? 73 + j * 35 : 94 + j * 53),
+  for (const [j, tag] of ranked.entries()) {
+    const y = rowHeight ? line + (j + 0.65) * rowHeight : y0 + (compact ? 73 + j * 35 : 94 + j * 53),
       vals = series[key](s.countries[tag]),
       q = enter(t, 0.32 + 0.14 * j, 0.6)
     a.layer(q, 0, 12 * (1 - q), () => {
-      a.country(tag, side, panel, y, 306, 27)
+      a.country(tag, side, panel, y, 306, rowHeight ? Math.min(27, rowHeight - 4) : 27)
       for (const [i, v] of vals.entries()) {
         const x = panel + width - step * (labels.length - 1 - i)
-        a.label(value(v), x, y, 29, 640, 'right', ink, step - 14)
+        a.label(value(v), x, y, rowHeight ? Math.min(29, rowHeight - 2) : 29, 640, 'right', ink, step - 14)
       }
     })
   }
@@ -213,9 +219,29 @@ function overview(
   compact = false,
 ) {
   const lines = trend(a, data, metric, sides, peaks, extraHeight)
+  // Four camps share column headings. Allocate height to actual country rows
+  // so a single-country camp never takes the space of a full five-row table.
+  const ranked = sides.map((s) => countries(data.sides[s], metric))
+  const total = ranked.reduce((n, tags) => n + tags.length, 0)
+  const rowHeight = Math.min(44, 580 / Math.max(1, total))
   return (t: number) => {
     a.line(962, 195, 962, 1008 + extraHeight, mix('#edece1', ink, 0.2))
     lines(t)
+    if (compact && sides.length === 4) {
+      const labels = columns[metric],
+        step = 510 / labels.length
+      a.small(tr('За партию', 'Over the game'), panel, 177)
+      for (const [j, label] of labels.entries()) {
+        const x = panel + width - step * (labels.length - 1 - j)
+        a.label(label, x, 177, 24, 610, 'right', muted, step - 14)
+      }
+      let y = 231
+      for (const [j, side] of sides.entries()) {
+        table(a, metric, side, data.sides[side], ranked[j], y, t - j * 0.45, true, rowHeight)
+        y += 64 + rowHeight * ranked[j].length
+      }
+      return
+    }
     if (!compact)
       a.small(
         (metric === 'construction'
@@ -224,8 +250,10 @@ function overview(
         panel,
         214,
       )
-    for (const [j, k] of sides.entries())
-      table(a, metric, k, data.sides[k], compact ? 211 + 277 * j : 301 + tableStep * j, t - j * 0.7, compact)
+    for (const [j, k] of sides.entries()) {
+      const y = compact ? 211 + 277 * j : 301 + tableStep * j
+      table(a, metric, k, data.sides[k], ranked[j], y, t - j * 0.7, compact)
+    }
   }
 }
 
@@ -272,8 +300,8 @@ export function economySection(
   if (metric === 'industry') return industrySection(a, data, annualSides)
   const screens: ((t: number) => void)[] = []
   const peaks = metric === 'resources' ? [] : chartPeaks(data, metric, annualSides)
-  for (let i = 0; i < annualSides.length; i += 3) {
-    const group = annualSides.slice(i, i + 3)
+  for (let i = 0; i < annualSides.length; i += 4) {
+    const group = annualSides.slice(i, i + 4)
     if (metric === 'resources') {
       screens.push(...resourceCharts(a, data, group).screens)
       continue

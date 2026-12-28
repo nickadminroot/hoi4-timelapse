@@ -40,6 +40,7 @@ import { frontCenter, visibleSection, Overlay, type Mark } from '../src/overlay'
 import { locateFigure } from '../src/paper'
 import { motionWindow, planTilts, trajectory, type Pose } from '../src/paperMotion'
 import { captures } from '../src/captures'
+import { reconstruction, type Reconstruction } from './reconstruction'
 import { Ground } from '../src/renderer'
 import { drawIndustry } from '../src/industry'
 import { hex, pigment } from '../src/style'
@@ -76,6 +77,7 @@ let repo: Replay, scene: Scene, timeline: Schedule, sidebar: Sidebar, plan: Plan
 let finale: Finale | undefined
 let output: HTMLCanvasElement
 let main: MapLayer
+let staging: Reconstruction | undefined
 const layers = new Map<InsetSlot, MapLayer>()
 // Keep cameras, collision tests and layout in 1920 × 1080 coordinates. Only
 // the backing stores (including the WebGL viewport) use physical pixels.
@@ -92,12 +94,12 @@ const video = document.createElement('canvas'),
 class MapLayer extends Overlay {
   readonly ground: Ground
   readonly callouts: (() => void)[] = []
-  constructor(canvas: HTMLCanvasElement, w: number, h: number, ground?: Ground) {
+  constructor(canvas: HTMLCanvasElement, w: number, h: number, ground?: Ground, motion?: Reconstruction) {
     super(canvas, repo, () => {})
     this.w = w
     this.h = h
     sizeCanvas(this.ctx, w, h)
-    this.ground = ground ?? new Ground(document.createElement('canvas'), repo, true)
+    this.ground = ground ?? new Ground(document.createElement('canvas'), repo, true, motion)
   }
   begin(m: Moment, view: View, paint: boolean, track?: number[]) {
     this.cam = camera(view)
@@ -214,12 +216,14 @@ export async function open(c: Campaign, p: Plan, scale = 0, armor: Record<string
       [500, 590, 620, 700, 760, 800].map((w) => document.fonts.load(`${w} 30px ${family}`, 'ЯA12')),
     ),
   )
-  main = new MapLayer(video, W, H)
+  staging = reconstruction(repo, scene)
+  main = new MapLayer(video, W, H, undefined, staging)
   layers.clear()
   for (const { spec } of timeline.insets) {
     const slot = spec.slot ?? 'top'
     const { width, height } = insetSlots[slot]
-    if (!layers.has(slot)) layers.set(slot, new MapLayer(document.createElement('canvas'), width, height))
+    if (!layers.has(slot))
+      layers.set(slot, new MapLayer(document.createElement('canvas'), width, height, undefined, staging))
   }
   sidebar = new Sidebar(ctx, repo, scene, timeline, ink)
   const gl = main.ground.gl
@@ -490,8 +494,15 @@ function layoutEvents(layer: MapLayer, events: Schedule['events'], m: Moment, se
   const latest = new Map<Mark, (typeof events)[number]>()
   for (const event of events) {
     const { spec, e, start, end, until } = event
-    if (sec < start || sec >= until || m.left.i + 1 < event.frame) continue
-    const info = e ? incidentBadge(repo, m, e, spec, pocketArmor[spec.key]) : event.marker
+    if (sec < start || sec >= until) continue
+    // A dated outcome can precede the save which first recorded it. Use that
+    // save only for this one badge, including its original division roster.
+    const sample =
+      spec.resultLeadHours && sec >= end && e?.episode?.end === m.right.i + 1 && m.t
+        ? { left: m.right, right: m.right, t: 0, clock: repo.clock[m.right.i] }
+        : m
+    if (sample.left.i + 1 < event.frame) continue
+    const info = e ? incidentBadge(repo, sample, e, spec, pocketArmor[spec.key]) : event.marker
     if (!info) continue
     const { id, badge } = info,
       point = layer.project(id),
@@ -581,6 +592,7 @@ async function draw(t: number, paint = true) {
   await Promise.all([repo.fetch(i), repo.fetchWindow(i)])
   const m = repo.at(clock)!,
     { left } = m
+  const figures = staging?.figures(m) ?? m
   palette(left)
   main.begin(m, scene.view, paint)
   const reserved = column.x + column.width + 13
@@ -598,7 +610,7 @@ async function draw(t: number, paint = true) {
   if (paint) {
     const summary = scene.front && frontSummary(repo, m, scene.front)
     if (summary) drawStrength(scene, summary, scene.view, m)
-    else main.fronts(m, { kind: 'summary' }, options)
+    else main.fronts(figures, { kind: 'summary' }, options)
     drawCities(main, scene.cities, m, sec)
     drawIndustry(main, main.ground, m, options, industryTime)
     localWar(m.left)
@@ -612,7 +624,7 @@ async function draw(t: number, paint = true) {
     const badges = layoutEvents(layer, cut.cues, m, sec, paint)
     if (opacity >= 0.5) visible.push(...badges)
     if (paint) {
-      layer.fronts(m, { kind: 'summary' }, options)
+      layer.fronts(figures, { kind: 'summary' }, options)
       drawCities(layer, spec.cities, m, sec)
       drawIndustry(layer, layer.ground, m, options, industryTime)
       layer.compose()
@@ -829,7 +841,8 @@ async function paint(t: number) {
   if (!finale) return draw(t)
   const front = finale.frontAt(t)
   if (!front) return finale.draw(t)
-  lens ??= new FrontMap(document.createElement('canvas'), mapWidth, mapHeight, main.ground)
+  // Analytical chapters always draw the original campaign timeline.
+  lens ??= new FrontMap(document.createElement('canvas'), mapWidth, mapHeight, staging ? undefined : main.ground)
   finale.draw(t, await lens.frame(front))
 }
 export async function preview(t: number) {

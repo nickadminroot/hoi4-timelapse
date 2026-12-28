@@ -5,23 +5,34 @@ import { episodeBadge, type Badge } from '../src/eventBadge'
 import { signs, type Sign } from '../src/symbols'
 import type { Box, Point, Placement, Size } from '../src/eventPulse'
 
-type Marker = { frame: number; province: number; tag: string; icon: Sign; text: string }
+type Marker = { frame: number; hours?: number; province: number; tag: string; icon: Sign; text: string }
 export type Feature = {
   key: string
   sides?: string[]
   offset?: [number, number]
   hold?: number
+  resultLeadHours?: number
   marker?: Marker
 }
 export type Cut = { from: number; to: number; seconds: number; events?: Feature[] }
-export function shotTime(r: Replay, cut: Cut, clockAt: (t: number) => number, n: number) {
+export function shotTime(r: Replay, cut: Cut, clockAt: (t: number) => number, n: number, hours = 0) {
+  if (
+    hours !== 0 &&
+    (!Number.isSafeInteger(hours) ||
+      hours < 0 ||
+      n >= cut.to ||
+      !(hours < r.meta.frames[n].hours - r.meta.frames[n - 1].hours) ||
+      r.meta.frames[n].run !== r.meta.frames[n - 1].run)
+  )
+    throw Error('Time outside save interval: ' + n)
+  const target = r.clock[n - 1] + hours
   // Invert the scene's pacing curve once, so even a battle shorter than
   // one film frame gets a readable result without stretching the game clock.
   let a = 0,
     b = 1
   for (let i = 0; i < 30; i++) {
     const t = (a + b) / 2
-    if (clockAt(t) < r.clock[n - 1]) a = t
+    if (clockAt(t) < target) a = t
     else b = t
   }
   return a === 0 ? 0 : cut.seconds * b
@@ -36,6 +47,7 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
       if (
         !/^cue-.+/.test(spec.key) ||
         spec.sides ||
+        spec.resultLeadHours != null ||
         !Number.isInteger(frame) ||
         frame < cut.from ||
         frame > cut.to ||
@@ -49,7 +61,7 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
         spec.hold === 0
       )
         throw Error('Check director marker: ' + spec.key)
-      const start = second(frame),
+      const start = shotTime(r, cut, clockAt, frame, spec.marker.hours),
         until = Math.min(cut.seconds, start + (spec.hold ?? 4))
       if (until <= start) throw Error('No screen time for marker: ' + spec.key)
       const badge: Badge = { icon, title: '', rows: [[{ flags: [tag] }, text]], small: [{ flags: [tag] }] }
@@ -74,8 +86,22 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
     if (items.length !== 1 || !items[0].province) throw Error('Check event and save range: ' + spec.key)
     const e = items[0],
       ep = e.episode!,
-      start = second(e.frame),
-      end = second(lastFrame(e))
+      last = lastFrame(e),
+      lead = spec.resultLeadHours ?? 0
+    if (
+      lead !== 0 &&
+      (!ep.end ||
+        last <= cut.from ||
+        last > cut.to ||
+        !Number.isSafeInteger(lead) ||
+        lead < 0 ||
+        !(lead < r.meta.frames[last - 1].hours - r.meta.frames[last - 2].hours))
+    )
+      throw Error('Invalid result time: ' + spec.key)
+    const end = lead
+        ? shotTime(r, cut, clockAt, last - 1, r.clock[last - 1] - r.clock[last - 2] - lead)
+        : second(last),
+      start = e.frame === last ? end : second(e.frame)
     // Keep results readable even for encounters known only from the ship log.
     const until = ep.end
       ? end + (spec.hold ?? Math.max(2.4, 2.75 - (end - start)))

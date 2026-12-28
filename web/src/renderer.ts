@@ -1,6 +1,15 @@
 import { msg } from './i18n'
 import { controlNet, provinceAt, wrap } from './contours'
-import { timeline, windows, phaseTime, handover, momentum, activeReports, battleLight } from './flow'
+import {
+  timeline,
+  windows,
+  phaseTime,
+  handover,
+  momentum,
+  activeReports,
+  battleLight,
+  type MotionSource,
+} from './flow'
 import { Advance, type Rect } from './advance'
 import { type Camera, type Moment, type Options, type Replay, type Snapshot } from './data'
 import { excursion, pressureSites } from './frontPressure'
@@ -66,6 +75,7 @@ export class Ground {
   key = ''
   left?: Snapshot
   right?: Snapshot
+  painted?: Moment
   pal: Uint32Array
   rows: number
   war: Uint8Array
@@ -77,6 +87,7 @@ export class Ground {
     readonly canvas: HTMLCanvasElement,
     readonly repo: Replay,
     film = false,
+    readonly motion: MotionSource = repo,
   ) {
     const gl = canvas.getContext('webgl2', {
       alpha: false,
@@ -167,7 +178,7 @@ export class Ground {
     this.gl.deleteProgram(this.p)
   }
   #prepare(m: Moment, o: Options, sel: MapSelection) {
-    const [a, l, r, b] = timeline(this.repo, m),
+    const [a, l, r, b] = timeline(this.motion, m),
       { gl, repo, pal, war, movement } = this,
       { w } = repo.raster
     const key = [
@@ -192,7 +203,7 @@ export class Ground {
     this.#after = b
     const samples = [a, l, r, b]
     const peaceful = [l, r, b].map((v) => handover(repo, v))
-    this.#hours = windows(repo.clock, samples)
+    this.#hours = windows(this.motion.clock, samples)
     // Rotate textures instead of solving all three geodesic transfers on
     // every autosave. Values outside transferred provinces are never read.
     const active = new Set(samples.slice(0, -1).filter((s, k) => s !== samples[k + 1]))
@@ -210,7 +221,7 @@ export class Ground {
           from.controller,
           to.controller,
           peaceful[k],
-          momentum(repo, from),
+          momentum(this.motion, from),
         )) {
           gl.texSubImage2D(
             gl.TEXTURE_2D,
@@ -287,9 +298,9 @@ export class Ground {
     gl.activeTexture(gl.TEXTURE8)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, this.rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, this.outer)
     if (changed) movement.changedBorders(l.controller, changes, n, dirty, moving)
-    this.#reports = activeReports(repo, l, r)
+    this.#reports = activeReports(this.motion, l, r)
     for (const [id] of this.#reports) moving[id] = dirty[id] = 1
-    this.#fights = pressureSites(repo, l, r, this.#shapes)
+    this.#fights = pressureSites(this.motion, l, r, this.#shapes)
     if (this.#fights.length) {
       // Only the two active banks read these parameters. Both must be
       // repainted on the return, even if only one side reported the fight.
@@ -325,11 +336,13 @@ export class Ground {
       canvas.height = ht
     }
     gl.viewport(0, 0, wt, ht)
+    if (this.motion !== this.repo) m = this.motion.at(m.clock)!
+    this.painted = m
     this.#prepare(m, o, sel)
     if (this.#lit || this.#reports.length) {
       battleLight(this.#reports, m.clock, this.#light, 4)
-      const first = this.repo.clock[this.left!.i],
-        last = this.repo.clock[this.right!.i]
+      const first = this.motion.clock[this.left!.i],
+        last = this.motion.clock[this.right!.i]
       for (const { a, b, peaks, counter } of this.#fights) {
         this.#light[4 * a + 1] = this.#light[4 * b + 1] = Math.round(
           255 * excursion(peaks, m.clock, first, last),

@@ -1,4 +1,5 @@
-import type { Raster, Replay, Snapshot } from './data'
+import type { Raster, Snapshot } from './data'
+import type { MotionSource } from './flow'
 import { wrap } from './contours'
 
 // A combat log names a province, not an axis or a distance. Fit one local
@@ -61,7 +62,7 @@ function site({ ids, w, h }: Raster, border: number[], a: number, b: number) {
   return best
 }
 
-export function pressureSites(repo: Replay, left: Snapshot, right: Snapshot, shapes: Float32Array) {
+export function pressureSites(repo: MotionSource, left: Snapshot, right: Snapshot, shapes: Float32Array) {
   const fights: Fight[] = []
   if (right.i !== left.i + 1 || left.stamp.run !== right.stamp.run) return fights
   const reports = repo.clashesAt?.(right.i)
