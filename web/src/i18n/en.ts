@@ -1780,6 +1780,7 @@ export const en: typeof ru = {
     total: 'Total',
     noData: 'No data',
   },
+  movieCoops: (category) => (category === 'one' ? 'COOP' : 'COOPS'),
   movieEurope: 'Europe',
   movieArea: (area: string) => `${area} · manpower`,
   movieProduction: 'Military output · IC',

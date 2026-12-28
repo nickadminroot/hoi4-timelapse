@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { languages } from '../src/i18n'
 import { drawRoster, rosterPages, type Roster } from '../movie/roster'
 import { column, insetSlots } from '../movie/scene'
 
@@ -32,7 +33,20 @@ test('credits reject invalid intervals, blank names, missing roles and overlappi
     expect(() => rosterPages([{ ...page, countries: [{ ...entry, ...invalid }] }], 9, [])).toThrow(/entry/)
 })
 
-test('each country gets its own flag, main player and attributed generals', () => {
+test('roster headings distinguish a single coop from several in both languages', () => {
+  for (const [code, singular, plural] of [
+    ['en', 'COOP', 'COOPS'],
+    ['ru', 'ГЕНЕРАЛ', 'ГЕНЕРАЛЫ'],
+  ] as const) {
+    const { locale, messages } = languages[code]
+    const rules = new Intl.PluralRules(locale)
+    expect(messages.movieCoops(rules.select(1))).toBe(singular)
+    expect(messages.movieCoops(rules.select(2))).toBe(plural)
+    expect(messages.movieCoops(rules.select(5))).toBe(plural)
+  }
+})
+
+test('each country gets its own flag, main player and coops', () => {
   const second = { tag: 'BBB', name: 'Другая', player: 'Player2', generals: ['Three'] }
   const [credits] = rosterPages([{ ...page, countries: [entry, second] }], 9, [])
   const lines: string[] = [],
@@ -87,7 +101,7 @@ test('two complete teams keep their own headings and fit beside the charts', () 
   expect(() => rosterPages([{ ...page, title: 'Север', countries: full }], 9, [])).toThrow(/Split/)
 })
 
-test('a long player handle wraps before generals without losing its separator', () => {
+test('a long player handle wraps before the coops without losing its separator', () => {
   const player = 'Player_Second_Surname'
   const [credits] = rosterPages([{ ...page, title: 'Команда', countries: [{ ...entry, player }] }], 9, [])
   const lines: [string, number][] = []

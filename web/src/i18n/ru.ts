@@ -1778,6 +1778,7 @@ export const ru = {
     total: 'Всего',
     noData: 'Нет данных',
   },
+  movieCoops: (category: Intl.LDMLPluralRule): string => (category === 'one' ? 'ГЕНЕРАЛ' : 'ГЕНЕРАЛЫ'),
   movieEurope: 'Европа',
   movieArea: (area: string) => `${area} · личный состав`,
   movieProduction: 'Военная выработка · IC',

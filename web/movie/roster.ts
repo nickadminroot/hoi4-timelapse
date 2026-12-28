@@ -1,4 +1,4 @@
-import { language } from '../src/i18n'
+import { msg, plural } from '../src/i18n'
 import { column, H, insetSlots, smooth, type InsetSlot } from './scene'
 import { face, sans } from './sidebar'
 
@@ -94,18 +94,7 @@ export function drawRoster(
     ctx.fillStyle = muted
     ctx.font = `720 19px ${sans}`
     ctx.letterSpacing = '1.5px'
-    ctx.fillText(
-      language === 'ru'
-        ? generals.length > 1
-          ? 'ГЕНЕРАЛЫ'
-          : 'ГЕНЕРАЛ'
-        : generals.length > 1
-          ? 'GENERALS'
-          : 'GENERAL',
-      x,
-      base + 89,
-      width,
-    )
+    ctx.fillText(msg.movieCoops(plural.select(generals.length)), x, base + 89, width)
     ctx.letterSpacing = '0px'
     ctx.font = `650 24px ${sans}`
     ctx.fillStyle = ink
