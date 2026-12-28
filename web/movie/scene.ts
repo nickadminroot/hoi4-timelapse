@@ -1,4 +1,5 @@
 import { clamp, lerp, type Dict, type Replay } from '../src/data'
+import type { Roster } from './roster'
 import type { Interval } from './reconstruction'
 import type { Side } from './finaleData'
 import type { ChartScale } from '../src/chartWindow'
@@ -19,6 +20,7 @@ export type Scene = Cut & {
   cities?: City[]
   industry?: boolean
   notes?: [fraction: number, name: string, text: string][]
+  rosters?: Roster[]
   comments?: [frame: number, text: string, seconds?: number, offset?: number, heading?: string][]
   plot?: string[]
   plotArea?: string
@@ -245,7 +247,9 @@ export function wrap(text: string, width: number, measure: (s: string) => number
       .trim()
       .split(/\r?\n/)
       .map((line) => line.trim())
-    if (rows.length > 4 || rows.some((row) => measure(row) > width * 1.08))
+    // An unbroken handle can occupy its own line. Canvas fits it to the
+    // column without inserting spaces or changing the player's spelling.
+    if (rows.length > 4 || rows.some((row) => measure(row) > width * (/\s/.test(row) ? 1.08 : 1.2)))
       throw Error(`Shorten the comment: ${text}`)
     return rows
   }

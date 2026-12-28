@@ -62,7 +62,7 @@ test('every efficiency header shows the formula and only land applies a signed a
           expect(text.join(' ')).not.toContain('Δ')
         } else {
           expect(text.join(' ')).toContain('Индекс = среднее баллов по людям и технике (IC) + Δ воздух')
-          expect(text.join(' ')).toContain('до поправки')
+          expect(text.join(' ')).not.toContain('В дробях')
         }
       }
     }

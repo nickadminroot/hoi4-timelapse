@@ -214,7 +214,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
   // the neighbouring columns show raw counts and replacement costs.
   function formula() {
     const output = air ? tr('вклад', 'impact') : tr('урон', 'damage')
-    const y = air ? 105 : 79
+    const y = air ? 105 : 95
     function fraction(x: number, cost: string) {
       text(`2 × ${output}`, x, y - 24, 30, 188, 'center', accent, 720)
       rect(x - 96, y - 1, 192, 2, accent)
@@ -243,13 +243,8 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
       'Индекс = среднее баллов по людям и технике (IC)',
       'Index = mean of manpower and equipment (IC) scores',
     )
-    text(mean, 1660, 150, 30, 709, 'right', ink, 670)
-    text(`+ ${t.honoursAdjustment}`, 1669, 150, 30, 143, 'left', accent, 760)
-    const shares = tr(
-      'В дробях — доли урона, потерь и сил до поправки на авиацию.',
-      'The fractions use shares of damage, losses and force before air adjustment.',
-    )
-    text(shares, 1812, 189, 25, 865, 'right', muted, 560)
+    text(mean, 1660, 173, 30, 709, 'right', ink, 670)
+    text(`+ ${t.honoursAdjustment}`, 1669, 173, 30, 143, 'left', accent, 760)
   }
   medal(141, 84)
   text(t.hall.toUpperCase(), 195, 85, 29, 600, 'left', gold, 820, face, 3.2)

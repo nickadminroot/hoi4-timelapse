@@ -212,6 +212,8 @@ test('short commentary follows pacing, clears on its own and keeps short preposi
   ])
   expect(() => wrap('A\nB\nC\nD\nE', 10, (s) => s.length)).toThrow(/Shorten/)
   expect(() => wrap('A\nToo wide', 5, (s) => s.length)).toThrow(/Shorten/)
+  expect(wrap('AAA\nname_1234567', 10, (s) => s.length)).toEqual(['AAA', 'name_1234567'])
+  expect(() => wrap('AAA\nname_12345678', 10, (s) => s.length)).toThrow(/Shorten/)
   const lines = wrap('Фронт в Карелии. 100 000 человек', 15, (s) => s.length)
   expect(lines.join(' ')).toContain('в\u00a0Карелии')
   expect(lines.join(' ')).toContain('100\u202f000')

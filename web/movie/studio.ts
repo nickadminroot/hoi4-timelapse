@@ -1,3 +1,4 @@
+import { drawRoster, rosterPages } from './roster'
 import { nv12Reader } from './nv12'
 import { language, msg } from '../src/i18n'
 import { loadFonts } from '../src/fonts'
@@ -76,6 +77,7 @@ const flagAt = (m: Moment) => (tag: string) => flags.get(repo.flag(tag, m.left) 
 let repo: Replay, scene: Scene, timeline: Schedule, sidebar: Sidebar, plan: Plan
 let finale: Finale | undefined
 let output: HTMLCanvasElement
+let rosters: ReturnType<typeof rosterPages> = []
 let main: MapLayer
 let staging: Reconstruction | undefined
 const layers = new Map<InsetSlot, MapLayer>()
@@ -209,7 +211,14 @@ export async function open(c: Campaign, p: Plan, scale = 0, armor: Record<string
     if (!scene.legend[k]) throw Error('Missing legend: ' + k)
   }
   for (const [id] of cities()) if (!repo.prov[id]) throw Error(`No province ${id}`)
-  if (repo.plan || timeline.events.length || timeline.insets.some((c) => c.cues.length) || cities().length)
+  rosters = rosterPages(scene.rosters ?? [], scene.seconds, timeline.insets)
+  if (
+    rosters.length ||
+    repo.plan ||
+    timeline.events.length ||
+    timeline.insets.some((c) => c.cues.length) ||
+    cities().length
+  )
     await loadFlags()
   await Promise.all(
     [sans, face].flatMap((family) =>
@@ -597,6 +606,8 @@ async function draw(t: number, paint = true) {
   main.begin(m, scene.view, paint)
   const reserved = column.x + column.width + 13
   main.marks.push({ x: reserved / 2, y: H / 2, w: reserved, h: H })
+  const roster = rosters.find((r) => sec >= r.start && sec < r.end)
+  if (roster) main.marks.push(roster.box)
   const shots = Array.from(layers, ([slot, layer]) => {
     const shot = insetAt(timeline, sec, slot)
     const { x, y, width: w, height: h } = insetSlots[slot]
@@ -614,6 +625,7 @@ async function draw(t: number, paint = true) {
     drawCities(main, scene.cities, m, sec)
     drawIndustry(main, main.ground, m, options, industryTime)
     localWar(m.left)
+    if (roster) drawRoster(ctx, roster, sec, flagAt(m))
     sidebar.draw(m, sec, active?.opacity ?? 0, summary, trends, regional, secondary?.opacity)
   }
   for (const { shot, layer, x, y } of shots) {
