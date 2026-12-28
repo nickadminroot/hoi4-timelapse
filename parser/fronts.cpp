@@ -154,18 +154,22 @@ map<string, int> Frame::palette(const Map &world) const {
   return colors;
 }
 void assign_fronts(const Map &m, Frame &f, Land mode, Geography limits) {
-  if (f.states.size() != m.states.size() ||
-      f.province_ids.size() != m.provinces.size())
+  // A sparse save omits provinces without data, including owner-held land.
+  // Still require the full state list and a unique map ID for every entry.
+  if (f.states.size() != m.states.size() || f.province_ids.empty() ||
+      (f.has_empty_province && f.province_ids.size() != m.provinces.size()))
     throw std::runtime_error(
         "Wrong map: save has " + std::to_string(f.province_ids.size()) +
         " provinces and " + std::to_string(f.states.size()) +
         " states, map has " + std::to_string(m.provinces.size()) + " and " +
         std::to_string(m.states.size()));
-  size_t i = 0;
+  auto next = f.province_ids.begin();
   for (auto &[id, province] : m.provinces)
-    if (id != f.province_ids[i++])
-      throw std::runtime_error("Wrong map: different province IDs at " +
-                               std::to_string(id));
+    if (next != f.province_ids.end() && *next == id)
+      ++next;
+  if (next != f.province_ids.end())
+    throw std::runtime_error("Wrong map: unknown or duplicate province " +
+                             std::to_string(*next));
   for (auto id : m.states)
     if (!f.states.contains(id))
       throw std::runtime_error("Map state not in save: " + std::to_string(id));

@@ -954,10 +954,13 @@ struct Decoder {
             r.each([&](Token p, Token) {
               int province = p.text() ? std::stoi(p.raw()) : p.num();
               frame.province_ids.push_back(province);
+              bool empty = true;
               r.each([&](Token a, Token b) {
+                empty = false;
                 if (a.code == key::controller)
                   frame.province_controllers[province] = b.str();
               });
+              frame.has_empty_province |= empty;
             });
             break;
           case key::states:

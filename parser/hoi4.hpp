@@ -171,7 +171,9 @@ struct Frame {
   // Derived by assign_fronts with the campaign map. Only differences from
   // State::control() are exposed in Python and in the SQLite overrides table.
   map<int, string> overrides;
+  // Some saves list only provinces with data. Empty objects mark a full list.
   vector<int> province_ids;
+  bool has_empty_province = false;
   map<string, Country> countries;
   map<string, string> overlords;
   vector<War> wars;

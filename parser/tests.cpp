@@ -445,6 +445,24 @@ void national_data() {
   check(f.fronts.size() == 1 && f.fronts.at(0).edges == vector<Pair>{{0, 1}} &&
             f.overrides == map<int, string>{{2, "B"}},
         "front inside partially occupied state, no units required");
+  // The same front encoded without an empty object for province 2.
+  auto data = sample::save(1, false);
+  auto empty = sample::entry("2", "");
+  data.erase(data.find(empty), empty.size());
+  auto sparse = parse_save(data, {});
+  sparse.wars = f.wars;
+  assign_fronts(m, sparse);
+  check(sparse.province_ids == vector<int>{1} &&
+            sparse.overrides == f.overrides && sparse.fronts.size() == 1 &&
+            sparse.fronts[0].edges == f.fronts[0].edges,
+        "sparse saves inherit state ownership for omitted provinces");
+  for (auto ids : {vector<int>{}, vector<int>{1, 1}, vector<int>{1, 3}}) {
+    sparse.province_ids = ids;
+    rejects([&] { assign_fronts(m, sparse); });
+  }
+  m.provinces[3].state = 1;
+  rejects([&] { assign_fronts(m, f); }); // Full list must still match exactly.
+  m.provinces.erase(3);
   f.countries["C"] = {};
   f.province_controllers[2] = "C";
   assign_fronts(m, f);
