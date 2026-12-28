@@ -124,7 +124,7 @@ export function honoursPages(
 }
 
 // Both services show the unadjusted replacement cost of equipment lost.
-// Force sizes and damage to other targets retain their original units.
+// Average army equipment uses the same IC-days as the land index.
 function scoreLabels(row: Row, air: boolean) {
   const v = row.values
   function value(n?: number | null, partial = false) {
@@ -137,7 +137,10 @@ function scoreLabels(row: Row, air: boolean) {
   const partial = row.gap
   const dealt = value(v.ic, partial || !!v.icGap)
   const lost = value(v.icLost, partial || !!(v.icLostGap || v.unpricedLoss))
-  if (!air) return [average('soldierDays'), average('unitDays'), value(v.men), dealt, value(v.menLost), lost]
+  if (!air) {
+    const equipment = v.unpricedDays ? '—' : average('icDays')
+    return [average('soldierDays'), equipment, value(v.men), dealt, value(v.menLost), lost]
+  }
   const transport = [v.trucks, v.trains, v.railway_guns]
   return [
     average('planeDays'),
@@ -279,7 +282,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
             'Combat losses at equipment replacement cost in IC, before air adjustment.',
           )
   const incomplete = rows.some(
-    ({ gap, values: v }) => gap || v?.unitDaysGap || v?.unpricedLoss || v?.icGap || v?.icLostGap,
+    ({ gap, values: v }) => gap || v?.unpricedDays || v?.unpricedLoss || v?.icGap || v?.icLostGap,
   )
   const foot = [note, incomplete ? tr('В журналах есть пропуски.', 'Some records are missing.') : '']
     .filter(Boolean)
@@ -434,7 +437,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
         t.honoursShips,
         t.honoursSupply,
       ]
-    : [t.honoursMen, msg.lossesUnits, t.honoursMen, 'IC', t.honoursMen, 'IC']
+    : [t.honoursMen, 'IC', t.honoursMen, 'IC', t.honoursMen, 'IC']
   const ends = air ? [515, 666, 824, 965, 1094, 1201, 1349] : [564, 714, 884, 1034, 1201, 1351]
   if (air) {
     group(t.honoursFighters, 405, 427)

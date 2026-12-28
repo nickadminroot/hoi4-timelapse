@@ -56,7 +56,7 @@ test('the sidebar plots the more expensive air force higher even with fewer plan
   sidebar.draw(moment(repo, 0), 0, 0, null, [])
   expect(
     Object.keys(movieTitles).filter((k) => movieTitles[k as keyof typeof movieTitles].includes('IC')),
-  ).toEqual(['est_mil_ic', 'loss_ground_ic'])
+  ).toEqual(['est_mil_ic', 'owned_ground_ic', 'loss_ground_ic'])
   for (const [index, expected] of [
     [3, ['2', '8']],
     [7, ['1', '5']],
@@ -68,7 +68,7 @@ test('the sidebar plots the more expensive air force higher even with fewer plan
   }
 })
 
-test('ground inventory counts disjoint categories while losses show the IC of the plotted curve', () => {
+test('ground inventory and loss labels follow the plotted IC even when counts differ', () => {
   const repo = replay({
     owned_ground_ic: [700, 701, 702],
     tanks: [4, 5],
@@ -87,8 +87,10 @@ test('ground inventory counts disjoint categories while losses show the IC of th
     observed_equipment: [500],
     loss_infantry_ic: [100],
   })
-  expect(sample(repo, 'owned_ground_ic', 0)).toEqual({ ends: [700, null], text: ['10к', '—'] })
-  expect(sample(repo, 'owned_ground_ic', 1).text[0]).toBe('5')
+  expect(sample(repo, 'owned_ground_ic', 0)).toEqual({ ends: [700, null], text: ['700', '—'] })
+  expect(sample(repo, 'owned_ground_ic', 1).text[0]).toBe('701')
+  expect(sample(repo, 'owned_ground_ic', 0, 0.5).text[0]).toBe('701')
+  expect(sample(repo, 'owned_ground_ic', 2).text[0]).toBe('702')
   expect(sample(repo, 'loss_ground_ic', 0)).toEqual({ ends: [600, null], text: ['600', '—'] })
   expect(sample(repo, 'loss_ground_ic', 2).text[0]).toBe('602')
   expect(sample(repo, 'loss_ground_ic', 0, 0.5).text[0]).toBe('601')
@@ -147,7 +149,9 @@ test('an unpriced inventory is a gap, and labels follow the same cut as the cost
     { owned_aircraft: [20, 25, 0], owned_air_ic: [80, 0, 0], owned_ground_ic: [0], tanks: [3] },
     { owned_naval_ic: [500], ships: [0] },
   )
-  expect(sample(repo, 'owned_ground_ic', 0).ends[0]).toBeNull()
+  expect(sample(repo, 'owned_ground_ic', 0)).toEqual({ ends: [null, null], text: ['—', '—'] })
+  const empty = replay({ owned_ground_ic: [0], tanks: [0] }, { owned_ground_ic: [0], store_tank: [3] })
+  expect(sample(empty, 'owned_ground_ic', 0)).toEqual({ ends: [0, null], text: ['0', '—'] })
   expect(sample(repo, 'owned_aircraft', 0, 0.5).text[0]).toBe('20')
   expect(sample(repo, 'owned_aircraft', 1).text[0]).toBe('—')
   expect(sample(repo, 'owned_aircraft', 2).text[0]).toBe('0')

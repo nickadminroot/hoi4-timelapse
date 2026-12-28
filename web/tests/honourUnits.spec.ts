@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { drawHonours, honoursPages, type HonourPage, type Honours } from '../movie/honours'
+import { fmt } from '../src/data'
 import { msg } from '../src/i18n'
 import { contributionAt, contributionHistory } from '../movie/honourHistory'
 
@@ -70,7 +71,7 @@ test('every efficiency header shows the formula and only land applies a signed a
   expect(labels(syntheticImpact()).text).not.toContain('0,65 ×')
 })
 
-test('loss columns show unadjusted IC while average army size retains head and equipment counts', () => {
+test('average army shows personnel and field equipment IC alongside unadjusted loss values', () => {
   const first = country(
     'A',
     {
@@ -95,21 +96,33 @@ test('loss columns show unadjusted IC while average army size retains head and e
   expect(pages.map((p) => p.rows[0].tag)).toEqual(['A', 'B'])
   for (const legend of [undefined, 0]) {
     const { text, cells } = labels(pages[0], legend)
-    expect(cells).toEqual(['25', '33', '4', '610', '7', '750'])
-    expect(text.filter((s) => s === msg.lossesUnits)).toHaveLength(1)
-    expect(text.filter((s) => s === 'IC')).toHaveLength(2)
+    expect(cells).toEqual(['25', '460', '4', '610', '7', '750'])
+    expect(text).not.toContain(msg.lossesUnits)
+    expect(text.filter((s) => s === 'IC')).toHaveLength(3)
   }
 })
 
 test('old IC-only rows, missing values, lower bounds and explicit zeros stay distinct', () => {
   const [legacy] = page([country('A', { days: 2, icDays: 4000, ic: 500, icLost: 99, men: 0 })])
-  expect(labels(legacy).cells).toEqual(['—', '—', '0', '500', '—', '99'])
+  expect(labels(legacy).cells).toEqual(['—', fmt(2000), '0', '500', '—', '99'])
   const [partial] = page([country('A', { icLost: 12.99, unpricedLoss: 1, menLost: 17, ic: 0.1 })])
   expect(labels(partial).text.join(' ')).not.toContain('В журналах есть пропуски.')
   expect(labels(partial, 0).text.join(' ')).toContain('В журналах есть пропуски.')
   expect(labels(partial).cells).toEqual(['—', '—', '—', '0,1', '17', '12'])
   const [incompleteArmy] = page([country('A', { unitDays: 33, days: 2, unitDaysGap: 1 })])
-  expect(labels(incompleteArmy).cells[1]).toBe('16')
+  expect(labels(incompleteArmy).cells[1]).toBe('—')
+  for (const [values, expected] of [
+    [{ days: 2, icDays: 0 }, '0'],
+    [{ days: 0, icDays: 50 }, '—'],
+    [{ days: 2, icDays: 50, unpricedDays: 1 }, '—'],
+    [{ days: 2, icDays: 50, unitDaysGap: 1 }, '25'],
+  ] as const) {
+    const [sheet] = page([country('A', values)])
+    expect(labels(sheet).cells[1]).toBe(expected)
+    const png = labels(sheet, 0)
+    expect(png.cells[1]).toBe(expected)
+    expect(png.text.join(' ').includes('В журналах есть пропуски.')).toBe('unpricedDays' in values)
+  }
 })
 
 test('aviation keeps damage in the original units and never fills missing history with zeros', () => {

@@ -25,7 +25,7 @@ const { x: left, top, width, step } = column,
 export const movieTitles: Record<(typeof mainCurves)[number], string> = {
   est_mil_ic: msg.movieProduction,
   soldiers: msg.manpower,
-  owned_ground_ic: `${msg.groundEquipment} · ${msg.lossesUnits}`,
+  owned_ground_ic: `${msg.groundEquipment} · IC`,
   owned_aircraft: msg.aircraft,
   owned_naval_ic: msg.warships,
   observed_casualties: msg.dashboardCasualties,

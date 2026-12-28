@@ -2,12 +2,11 @@ import { abbreviated, blend, type Moment, type Replay } from '../src/data'
 
 type Value = number | null
 export type Column = { values: Value[] }
-type Count = { value: Value; lower?: boolean; estimated?: boolean }
-export type SidebarUnits = { costs: Column[]; counts: Count[][] }
+type Count = { value: Value; lower?: boolean }
+export type SidebarUnits = { costs: Column[]; counts?: Count[][] }
 
-// timeline._group assigns each model to at most one of these classes. Guns,
-// rocket artillery and SPGs are already in field_artillery. Aircraft, other
-// subtypes and observed_equipment would overlap or mix separate ledgers.
+// A positive field or depot count rules out a genuine zero when prices
+// are missing. These series never substitute for the cost of the inventory.
 const ground = [
   'tank',
   'artillery',
@@ -22,20 +21,6 @@ const ground = [
 ]
 const inventory = ground.flatMap((k) => [k === 'tank' ? 'tanks' : 'field_' + k, 'store_' + k])
 
-function groundCount(repo: Replay, code: string, i: number, keys: string[], cost: Value): Count {
-  // No physical series for issued deployment orders, unclassified models,
-  // supply losses or combat reports recovered outside the national log.
-  let value = 0,
-    missing = false
-  for (const k of keys) {
-    const n = repo.atIndex(code, k, i)
-    if (n == null) missing = true
-    else if (n > 0) value += n
-  }
-  if (value) return { value, lower: true }
-  return { value: !missing && cost === 0 ? 0 : null }
-}
-
 // Prepare once from the columns already loaded by Replay. The player and
 // selected-front plots keep their original fields, labels and scales.
 export function sidebarUnits(
@@ -44,9 +29,17 @@ export function sidebarUnits(
   key: string,
   rows: Column[],
 ): SidebarUnits | undefined {
-  // For military output and ground losses the label uses the same IC as the curve.
-  if (key === 'est_mil_ic' || key === 'loss_ground_ic')
-    return { costs: rows, counts: rows.map((row) => row.values.map((value) => ({ value, estimated: true }))) }
+  // Use the plotted IC value itself for production, ground inventory and
+  // ground losses. Only aircraft and ships need a separate count series.
+  if (key === 'est_mil_ic' || key === 'loss_ground_ic') return { costs: rows }
+  if (key === 'owned_ground_ic') {
+    const costs = rows.map(({ values }, j) => ({
+      values: values.map((price, i) =>
+        price === 0 && inventory.some((field) => (repo.atIndex(codes[j], field, i) ?? 0) > 0) ? null : price,
+      ),
+    }))
+    return { costs }
+  }
   if (key === 'soldiers' || key === 'observed_casualties') return
   const airCost = key === 'owned_aircraft' ? 'owned_air_ic' : key === 'loss_aircraft' ? 'loss_air_ic' : null
   const costs = airCost
@@ -59,8 +52,7 @@ export function sidebarUnits(
       return prices.map((_, i) => ({ value: hulls?.[i] ?? null }))
     }
     let gap = false
-    return prices.map((price, i): Count => {
-      if (key === 'owned_ground_ic') return groundCount(repo, code, i, inventory, price)
+    return prices.map((_, i): Count => {
       if (key === 'owned_naval_ic') return { value: repo.atIndex(code, 'ships', i) }
       const value = rows[j].values[i]
       if (key === 'loss_aircraft' && repo.losses?.keys.includes('week_aircraft')) {
@@ -86,6 +78,7 @@ function minimum(n: number) {
 }
 
 export function sidebarLabels({ counts, costs: history }: SidebarUnits, m: Moment, costs: Value[]) {
+  if (!counts) return costs.map((cost) => (cost == null ? '—' : abbreviated(cost)))
   return counts.map((row, j) => {
     const a = row[m.left.i],
       b = row[m.right.i]
