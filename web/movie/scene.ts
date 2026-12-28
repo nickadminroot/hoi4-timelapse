@@ -19,7 +19,7 @@ export type Scene = Cut & {
   cities?: City[]
   industry?: boolean
   notes?: [fraction: number, name: string, text: string][]
-  comments?: [frame: number, text: string, seconds?: number, offset?: number][]
+  comments?: [frame: number, text: string, seconds?: number, offset?: number, heading?: string][]
   plot?: string[]
   plotArea?: string
   plotScale?: Partial<ChartScale>
@@ -201,22 +201,29 @@ export function schedule(repo: Replay, scene: Scene) {
     keys.add(spec.key)
   }
   const comments = [
-    ...(scene.notes ?? []).map(([t, , text]) => ({ start: t * scene.seconds, text, seconds: undefined })),
-    ...(scene.comments ?? []).map(([n, text, seconds, offset = 0]) => {
+    ...(scene.notes ?? []).map(([t, , text]) => ({
+      start: t * scene.seconds,
+      text,
+      seconds: undefined,
+      heading: undefined,
+    })),
+    ...(scene.comments ?? []).map(([n, text, seconds, offset = 0, heading]) => {
       if (!Number.isInteger(n) || n < scene.from || n > scene.to) throw Error(`Comment outside scene: ${n}`)
       // An offset moves only the caption. Battles and map labels keep their game dates.
       const start = second(n) + offset
       if (!Number.isFinite(offset) || start < 0 || start >= scene.seconds)
         throw Error(`Invalid comment timing: ${text}`)
-      return { start, text, seconds }
+      if (heading !== undefined && (typeof heading !== 'string' || !heading.trim() || /[\r\n]/.test(heading)))
+        throw Error(`Invalid comment heading: ${heading}`)
+      return { start, text, seconds, heading }
     }),
   ].sort((a, b) => a.start - b.start)
-  const captions = comments.map(({ start, text, seconds }, i) => {
+  const captions = comments.map(({ start, text, seconds, heading }, i) => {
     const hold = seconds ?? clamp(text.length / 13 + 1, 3.75, 7)
     const end = Math.min(start + hold, comments[i + 1]?.start ?? scene.seconds, scene.seconds)
     if (!(start >= 0 && end > start && text.trim() && Number.isFinite(hold)))
       throw Error(`Invalid comment timing: ${text}`)
-    return { start, end, text }
+    return { start, end, text, heading }
   })
   return { clockAt, second, events, insets, captions }
 }

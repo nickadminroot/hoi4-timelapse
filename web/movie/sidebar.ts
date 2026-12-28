@@ -97,6 +97,10 @@ export class Sidebar {
       ...c,
       lines: wrap(c.text, width, (s) => ctx.measureText(s).width),
     }))
+    ctx.font = `800 30px ${face}`
+    for (const { heading } of this.captions)
+      if (heading && ctx.measureText(heading).width > width * 1.08)
+        throw Error(`Shorten the comment heading: ${heading}`)
   }
   private label(
     text: string,
@@ -120,17 +124,26 @@ export class Sidebar {
     this.ctx.fillStyle = color
     this.ctx.fillRect(x, y - h / 2, w, h)
   }
-  private date(m: Moment, sec: number) {
+  private clock(m: Moment) {
     const [date, time] = this.repo.date(m.clock).split(' ')
     const [year, month, day] = date.split('-')
     for (const [i, text] of [day, msg.movieMonths[Number(month) - 1], year].entries())
       this.label(text, left + [0, 54, 141][i], 24, 29, 800, 'left', [44, 78, 102][i], ink, face)
     this.label(time, left, 56, 20, 760, 'left', 82, ink, face)
+  }
+  private date(m: Moment, sec: number) {
     const note = this.captions.find((c) => c.start <= sec && sec < c.end)
+    if (!note?.heading) this.clock(m)
     if (!note) return
     const c = this.ctx
     c.save()
-    c.globalAlpha = smooth(Math.min(sec - note.start, note.end - sec) / 0.26)
+    const fadeIn = note.heading && note.start === 0 ? 1 : sec - note.start
+    const fadeOut = note.heading && note.end === this.scene.seconds ? 1 : note.end - sec
+    c.globalAlpha = smooth(Math.min(fadeIn, fadeOut) / 0.26)
+    if (note.heading) {
+      this.label(note.heading, left, 32, 30, 800, 'left', width, ink, face)
+      this.line(left, 63, 72, '#236656', 4)
+    }
     for (const [i, line] of note.lines.entries())
       this.label(line, left, 94 + 32 * i, 28, 760, 'left', width, ink, face)
     c.restore()

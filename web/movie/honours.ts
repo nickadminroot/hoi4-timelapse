@@ -210,10 +210,53 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
     }
     c.restore()
   }
+  // Keep the terms of replay.honours.efficiency in shares, even though
+  // the neighbouring columns show raw counts and replacement costs.
+  function formula() {
+    const output = air ? tr('вклад', 'impact') : tr('урон', 'damage')
+    const y = air ? 105 : 79
+    function fraction(x: number, cost: string) {
+      text(`2 × ${output}`, x, y - 24, 30, 188, 'center', accent, 720)
+      rect(x - 96, y - 1, 192, 2, accent)
+      text(`${output} + ${cost}`, x, y + 23, 28, 188, 'center', ink, 610)
+    }
+    const label = air ? t.honoursScore : tr('Балл', 'Score')
+    text(`${label} = 100 ×`, 1151, y, 32, 199, 'right', ink, 740)
+    text('(', 1168, y - 4, 71, 19, 'center', muted, 400)
+    text(`${fmt(0.65, 2)} ×`, 1222, y, 31, 84, 'center', ink, 690)
+    fraction(1369, tr('потери', 'losses'))
+    text('+', 1486, y, 36, 32, 'center')
+    text(`${fmt(0.35, 2)} ×`, 1549, y, 31, 84, 'center', ink, 690)
+    fraction(1694, tr('силы', 'force'))
+    text(')', 1804, y - 4, 71, 19, 'center', muted, 400)
+    if (air) {
+      const units = tr(
+        'Потери и силы — доли потерянных самолётов и самолёто-суток на заданиях.',
+        'Losses and force are shares of aircraft lost and aircraft-days on missions.',
+      )
+      text(units, 1812, 178, 25, 865, 'right', muted, 560)
+      return
+    }
+    // airDelta is the signed difference between the final and raw averages.
+    // Never add it to a score that already uses air-adjusted damage.
+    const mean = tr(
+      'Индекс = среднее баллов по людям и технике (IC)',
+      'Index = mean of manpower and equipment (IC) scores',
+    )
+    text(mean, 1660, 150, 30, 709, 'right', ink, 670)
+    text(`+ ${t.honoursAdjustment}`, 1669, 150, 30, 143, 'left', accent, 760)
+    const shares = tr(
+      'В дробях — доли урона, потерь и сил до поправки на авиацию.',
+      'The fractions use shares of damage, losses and force before air adjustment.',
+    )
+    text(shares, 1812, 189, 25, 865, 'right', muted, 560)
+  }
   medal(141, 84)
   text(t.hall.toUpperCase(), 195, 85, 29, 600, 'left', gold, 820, face, 3.2)
   const title = mode === 'impact' ? (air ? t.airShare : t.landShare) : air ? t.airRating : t.landRating
-  text(title, 108, 166, 61, 1570, 'left', ink, 810, face, -1.5)
+  const showFormula = mode === 'score' && rows.length > 0
+  text(title, 108, 166, 61, showFormula ? 810 : 1570, 'left', ink, 810, face, -1.5)
+  if (showFormula) formula()
   rect(108, 222, 1704, 2, rule)
   rect(108, 221, 154 * smooth(time / 1.15), 5, accent)
   if (!rows.length) {
@@ -410,7 +453,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
     text(label, ends[i], 345, 26, ends[i] - (ends[i - 1] ?? 396) - 14, 'right', muted, 620)
   small(t.honoursShare, 1493, 345, 120, 'right')
   small(t.honoursScore, 1812, 345, 176, 'right')
-  if (!air) small(t.honoursAdjustment, 1558, 345, 108)
+  if (!air) text(t.honoursAdjustment.toUpperCase(), 1558, 345, 23, 108, 'center', accent, 760, sans, 1.8)
   const start = air ? 1533 : 1623,
     length = 1706 - start,
     mid = start + length / 2

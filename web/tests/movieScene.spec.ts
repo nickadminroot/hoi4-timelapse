@@ -219,6 +219,28 @@ test('short commentary follows pacing, clears on its own and keeps short preposi
   expect(() => schedule(repo, { ...scene, comments: [[12, 'Минск']] })).toThrow(/outside/)
 })
 
+test('intro and result headings replace only the caption clock during a hold', () => {
+  const cut: Scene = {
+    ...scene,
+    pace: [
+      [0.25, 1],
+      [0.75, 9],
+    ],
+    comments: [
+      [1, 'Формат', 7, 0, 'Дата встречи'],
+      [3, 'Надпись'],
+      [9, 'Результат', 5, 2, 'Итог'],
+    ],
+  }
+  const { captions, clockAt } = schedule(repo, cut)
+  expect(captions.map((c) => c.heading)).toEqual(['Дата встречи', undefined, 'Итог'])
+  expect(captions[2]).toMatchObject({ start: 23, end: 28 })
+  expect(clockAt(0.1)).toBe(clock[0])
+  expect(clockAt(0.9)).toBe(clock.at(-1))
+  for (const bad of [' ', 'Две\nстроки'])
+    expect(() => schedule(repo, { ...cut, comments: [[1, 'Текст', 4, 0, bad]] })).toThrow(/heading/)
+})
+
 test('film-second offsets move only the commentary, independently of both map speeds', () => {
   const cut: Scene = {
     ...scene,

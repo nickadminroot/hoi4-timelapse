@@ -40,6 +40,36 @@ function labels(page: HonourPage, legend?: number) {
   return { text, cells: text.slice(index + 1, index + (page.air ? 8 : 7)) }
 }
 
+test('every efficiency header shows the formula and only land applies a signed air delta', () => {
+  const rows = [country('A', {}, 111), country('B', {}, 92)]
+  for (const air of [false, true]) {
+    const amount = air ? 'вклад' : 'урон'
+    for (const sheet of page(rows, air, 1)) {
+      for (const legend of [undefined, 0]) {
+        const { text } = labels(sheet, legend)
+        expect(text).toEqual(
+          expect.arrayContaining([
+            air ? 'Индекс = 100 ×' : 'Балл = 100 ×',
+            '0,65 ×',
+            `${amount} + потери`,
+            '0,35 ×',
+            `${amount} + силы`,
+          ]),
+        )
+        expect(text.filter((t) => t === `2 × ${amount}`)).toHaveLength(2)
+        if (air) {
+          expect(text.join(' ')).toContain('самолёто-суток')
+          expect(text.join(' ')).not.toContain('Δ')
+        } else {
+          expect(text.join(' ')).toContain('Индекс = среднее баллов по людям и технике (IC) + Δ воздух')
+          expect(text.join(' ')).toContain('до поправки')
+        }
+      }
+    }
+  }
+  expect(labels(syntheticImpact()).text).not.toContain('0,65 ×')
+})
+
 test('loss columns show unadjusted IC while average army size retains head and equipment counts', () => {
   const first = country(
     'A',
