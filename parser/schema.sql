@@ -23,6 +23,11 @@ CREATE TABLE factions(frame INTEGER, faction INTEGER, name TEXT, icon TEXT, rgb 
 CREATE TABLE faction_leaders(frame INTEGER, faction INTEGER, tag TEXT, PRIMARY KEY(frame,faction)) WITHOUT ROWID;
 CREATE TABLE countries(frame INTEGER, tag TEXT, original TEXT, cosmetic TEXT, capital INTEGER, faction INTEGER,
  side TEXT, fighting INTEGER, rgb INTEGER, PRIMARY KEY(frame,tag)) WITHOUT ROWID;
+-- Cumulative IC (given/received), delivered model quantities and mod counters.
+-- Keep both mirrors for verification. All readings use 1/100000 units.
+CREATE TABLE lend_lease(frame INTEGER, field TEXT, tag TEXT, partner TEXT, agreement INTEGER,
+ since INTEGER, model INTEGER, value_raw INTEGER);
+CREATE INDEX lend_lease_frame ON lend_lease(frame);
 CREATE TABLE wars(frame INTEGER, a TEXT, b TEXT, start_hours INTEGER, casualties_a INTEGER, casualties_b INTEGER, a_started INTEGER, unknown_a INTEGER, unknown_b INTEGER);
 CREATE TABLE bases(frame INTEGER, base INTEGER, state INTEGER, carrier INTEGER, carrier_province INTEGER, capacity INTEGER,
  PRIMARY KEY(frame,base)) WITHOUT ROWID;

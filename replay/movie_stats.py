@@ -291,6 +291,10 @@ def report(db, path, plan, first, last, root, film, *, images=False, quick=False
         prepare(db, data, first, last, root, path, film)
         compare = {p.get("compare") for p in parts if not p.get("side")}
         history = "frontHistory" in compare
+        if compare & {None, "production", "lendLease", "aircraft", "equipment"}:
+            from . import lend_lease
+
+            lend_lease.prepare(db, data, first, last, root, plan)
         if camps_shown or compare & {None, "production", "aircraft", "equipment"}:
             from . import movie_output
 

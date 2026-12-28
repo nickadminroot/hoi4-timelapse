@@ -1,3 +1,4 @@
+import { arrows, balanceTitle, leaseSection, receiptTitle, leaseLegend, leaseBalance } from './lendLeasePage'
 // All motion is a function of chapter time. Seeking a proof frame and encoding
 // the same frame in sequence must produce the same page, including the grain.
 import {
@@ -241,6 +242,10 @@ export class Finale extends PageArt {
         else if (metric === 'construction' || metric === 'fuel')
           this.campPages = campEconomySheets(this, sides, metric, title)
         if (this.campPages) return
+      }
+      if (metric === 'lendLease') {
+        this.section = leaseSection(this, this.ticks)
+        return
       }
       if (metric === 'camps') {
         let time = 0
@@ -535,20 +540,25 @@ export class Finale extends PageArt {
     balance = false,
   ) {
     const dir = down ? 1 : -1
-    if (!split || !row.bands.length) {
+    if ((!split && !row.bands.some((b) => b.donor)) || !row.bands.length) {
       this.bar(x - w / 2, base, w, dir * height, this.accent[side])
       return
     }
     const sum = row.bands.reduce((n, b) => n + b.amount, 0)
     let y = base
-    for (const [i, { key, amount, units }] of row.bands.entries()) {
+    for (const [i, { key, amount, units, donor }] of row.bands.entries()) {
       const country = chart.metric === 'casualties' && key !== 'rest'
       const fraction = amount / sum,
         h = height * fraction,
-        gap = i ? Math.min((down && !balance ? 2.5 : 1.6) * split, h * 0.1) : 0
+        gap =
+          donor && i && donor !== row.bands[i - 1].donor
+            ? Math.min(2.7, h * 0.14)
+            : i
+              ? Math.min((down && !balance ? 2.5 : 1.6) * split, h * 0.1)
+              : 0
       const center = y + (dir * (h + gap)) / 2
       const tone = country ? i * 0.155 : this.keyTone(chart, key)
-      const color = this.shade(side, tone * split)
+      const color = donor ? this.accent[donor] : this.shade(side, tone * split)
       this.bar(x - w / 2, y + dir * gap, w, dir * (h - gap), color)
       y += dir * h
       const available = h - gap
@@ -626,16 +636,8 @@ export class Finale extends PageArt {
           this.line(margin, y, right, y, hair, 1)
       this.line(margin, base, right, base, '#263d47c9', 2.1)
       this.label('0', margin - 14, base, 22, 670, 'right', muted)
-      this.label(
-        tr('Баланс · выпуск − потери', 'Balance · output − losses'),
-        margin,
-        divider + 128,
-        30,
-        730,
-        'left',
-        ink,
-        665,
-      )
+      this.label(balanceTitle(chart), margin, divider + 128, 30, 730, 'left', ink, 665)
+      leaseBalance(this, chart, right, divider + 128, right - margin - 690)
     })
     const labels: Component[] = [],
       blocked: LabelBox[] = [
@@ -696,7 +698,7 @@ export class Finale extends PageArt {
         if (tip)
           this.layer(enter(split, 0.5, 0.5), 0, 0, () => {
             const y = base + (negative ? -1 : 1) * (h + 23),
-              color = mix(this.accent[side], ink, 0.23)
+              color = mix(this.accent[tip.donor ?? side], ink, 0.23)
             this.glyph(tip.key, x, y - 10, 29, color)
             barLabel(this, signed(tip.units!.value), x, y + 11, 20, 670, 'center', color, barW - 3)
           })
@@ -741,13 +743,14 @@ export class Finale extends PageArt {
     const pitch = Math.min(105, (space * (n === 2 ? 0.79 : 0.9)) / n),
       barW = pitch - Math.min(8, pitch * 0.1)
     const center = (i: number, j: number) => margin + space * (i + 0.5) + (j - (n - 1) / 2) * pitch
-    const top = 318
+    const top = chart.transfers?.visible ? 356 : 318
     const layout = annualGeometry(chart, top, losses ? 957 + extra : 905, 199)
     const { divider: bottom, scale, base } = layout
     const blocked: LabelBox[] = [],
       labels: Component[] = []
     const val = (row: Omit<Column, 'bands'>) => reading(row, metric)
     this.colorKey(chart, t)
+    leaseLegend(this, chart, margin + 26, 281, span - 52)
     const slot = span / n
     for (const [j, k] of sides.entries()) {
       const x = margin + slot * j,
@@ -964,13 +967,10 @@ export class Finale extends PageArt {
   }
   private annualTitle(chart: Comparison) {
     const guide = annualGuide(chart.metric)
-    const line =
-      chart.metric === 'casualties'
-        ? guide
-        : tr('↑ Выпуск    ↓ Потери     ', '↑ Output    ↓ Losses     ') + guide
+    const line = chart.metric === 'casualties' ? guide : arrows(chart) + '     ' + guide
     this.label(line, margin, 129, 24, 620, 'left', muted, 680)
     this.label(
-      titles[chart.metric],
+      receiptTitle(chart, titles[chart.metric]),
       margin,
       74,
       60,
@@ -986,7 +986,7 @@ export class Finale extends PageArt {
     const extra = chart.losses ? 560 : 0
     return {
       key: chart.metric.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()),
-      title: titles[chart.metric],
+      title: receiptTitle(chart, titles[chart.metric]),
       width: W,
       height: H + extra,
       draw: () => {

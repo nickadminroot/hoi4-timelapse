@@ -69,6 +69,10 @@ class LibraryReport(unittest.TestCase):
             [({"from": 3, "to": 4}, "B"), ({"from": 5, "to": 6}, "X")],
         )
         self.assertTrue(all(p["language"] == "en" and p["quick"] for p in self.plans))
+        for plan in self.plans:
+            self.assertEqual(
+                [p.get("compare") for p in plan["finale"]].count("lendLease"), 1
+            )
         self.assertTrue(all("playerCountries" not in p for p in self.plans))
         self.assertFalse((self.folder / "camps.json").exists())
         job = self.lib.listing()["job"]
@@ -109,6 +113,7 @@ class LibraryReport(unittest.TestCase):
             self.assertEqual(
                 [p.get("compare") for p in chapters[1 + len(leaders) :]],
                 [
+                    "lendLease",
                     None,
                     "naval",
                     "industry",

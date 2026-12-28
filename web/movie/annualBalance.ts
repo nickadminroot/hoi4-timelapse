@@ -1,3 +1,4 @@
+import { donorBands } from './lendLease'
 import { camps } from '../src/camps'
 import { fmt, type Dict, type Replay } from '../src/data'
 import {
@@ -154,6 +155,7 @@ export function annualBalance(
       return { value: total.value, lower: !!total.lower, bands }
     }),
   )
+  donorBands(output.columns, columns, output.transfers)
   return { ...output, losses: { columns, totals: columnTotals(columns) } }
 }
 
@@ -164,16 +166,17 @@ export function balanceBands(made: Column, lost: Column, metric: AnnualMetric) {
   const net = balanceValue(made, lost)
   const gain: Column = { value: 0, lower: false, bands: [] }
   const deficit: Column = { value: 0, lower: false, bands: [] }
+  const id = (key: string, donor?: Side) => JSON.stringify([key, donor])
   const split = (row: Column) => {
     const bands = new Map<string, Band>()
     let sum = 0
     for (const part of row.bands) {
-      const prev = bands.get(part.key)
+      const prev = bands.get(id(part.key, part.donor))
       bands.set(
-        part.key,
+        id(part.key, part.donor),
         prev
           ? {
-              key: part.key,
+              ...part,
               amount: part.amount + prev.amount,
               units: combine([part.units ?? { value: null }, prev.units ?? { value: null }]),
             }
@@ -190,17 +193,21 @@ export function balanceBands(made: Column, lost: Column, metric: AnnualMetric) {
     b = split(lost)
   if (net != null && a && b) {
     const qty = (band?: Band): Quantity => (band ? (band.units ?? { value: null }) : { value: 0 })
-    for (const key of families(metric)) {
-      const start = a.get(key),
-        end = b.get(key)
-      const change = (start?.amount ?? 0) - (end?.amount ?? 0)
-      if (!change) continue
-      const units = { value: balanceValue(qty(start), qty(end)) }
-      const dest = change > 0 ? gain : deficit,
-        amount = Math.abs(change)
-      dest.value = dest.value! + amount
-      dest.bands.push({ key, amount, units })
-    }
+    // Domestic bars first, then each donor's contribution at the outer edge.
+    // A deficit from older equipment must not cancel a domestic gain.
+    const donors = new Set([undefined, ...made.bands.map((b) => b.donor), ...lost.bands.map((b) => b.donor)])
+    for (const donor of donors)
+      for (const key of families(metric)) {
+        const start = a.get(id(key, donor)),
+          end = b.get(id(key, donor))
+        const change = (start?.amount ?? 0) - (end?.amount ?? 0)
+        if (!change) continue
+        const units = { value: balanceValue(qty(start), qty(end)) }
+        const dest = change > 0 ? gain : deficit,
+          amount = Math.abs(change)
+        dest.value = dest.value! + amount
+        dest.bands.push({ key, amount, units, ...(donor ? { donor } : {}) })
+      }
   } else if (net != null) (net > 0 ? gain : deficit).value = Math.abs(net)
   return { net, gain, deficit }
 }

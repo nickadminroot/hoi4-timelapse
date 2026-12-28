@@ -1,3 +1,4 @@
+import { receipts, type Ledger } from './lendLease'
 import { annualCount, combine, type OutputUnits, type Quantity } from './quantities'
 import { camps } from '../src/camps'
 import { dateLabel, parts, type Dict, type Replay } from '../src/data'
@@ -25,6 +26,7 @@ type GroundLosses = Record<
   }>
 >
 export type Totals = {
+  lendLease?: Ledger
   naval?: import('./navalData').NavalData
   designs?: import('../src/designData').DesignData
   economy?: import('./economyData').EconomyData
@@ -75,7 +77,11 @@ export function outputYears(
     return `${dateLabel(start, 'mini')} – ${dateLabel(end, 'short')}`
   })
 }
-export const groups: Dict<string> = { general: text.general, air: msg.aircraft, tanks: msg.lossesArmour }
+export const groups: Dict<string> = {
+  general: text.general,
+  air: msg.aircraft,
+  tanks: msg.lossesArmour,
+}
 export const equipmentName: Dict<string> = {
   infantry: msg.infantry,
   support: msg.supportEquipment,
@@ -112,7 +118,11 @@ export const equipmentName: Dict<string> = {
 export const total = (rows: Slice[]) => rows.reduce((s, row) => s + row.value, 0)
 export function rank(matrix: Matrix, limit = 9): Slice[] {
   const rows = Object.entries(matrix)
-    .map(([key, parts]) => ({ key, parts, value: Object.values(parts).reduce((s, n) => s + n, 0) }))
+    .map(([key, parts]) => ({
+      key,
+      parts,
+      value: Object.values(parts).reduce((s, n) => s + n, 0),
+    }))
     .filter((d) => d.value > 0)
     .sort((a, b) => b.value - a.value)
   const rest = rows.findIndex((r) => r.key === 'rest')
@@ -215,7 +225,7 @@ export function fronts(
 
 // A stack is a partition of one camp's annual value. Separate the cost
 // ledger's equipment families from its overlapping causes and recoveries.
-export type Band = { key: string; amount: number; units?: Quantity }
+export type Band = { donor?: Side; key: string; amount: number; units?: Quantity }
 export type Column = {
   value: number | null
   bands: Band[]
@@ -224,6 +234,7 @@ export type Column = {
   units?: Quantity
 }
 export type Comparison = {
+  transfers?: ReturnType<typeof receipts>
   metric: AnnualMetric
   columns: Column[][]
   totals: Omit<Column, 'bands'>[]
@@ -379,7 +390,13 @@ export function comparison(
           }))
         const amount = combine(entries.map((row) => row ?? { value: null }))
         const units = combine(entries.map(quantity))
-        return { value: amount.value, lower: !!amount.lower, estimated: !!amount.estimated, bands, units }
+        return {
+          value: amount.value,
+          lower: !!amount.lower,
+          estimated: !!amount.estimated,
+          bands,
+          units,
+        }
       }
       const data = stats.sides[side]
       if (isDetailed(metric)) {
@@ -404,7 +421,11 @@ export function comparison(
         }
         const bands = ordered[metric]
           .filter((key) => values[key] > 0)
-          .map((key) => ({ key, amount: values[key], units: combine(counts[key]) }))
+          .map((key) => ({
+            key,
+            amount: values[key],
+            units: combine(counts[key]),
+          }))
         const units = annualCount({ [group]: costs }, data.units, year)
         return { value: amount, bands, lower: false, units }
       }
@@ -414,7 +435,10 @@ export function comparison(
         if (!data.equipmentUnits) return row
         return {
           ...row,
-          units: { value: data.equipmentUnits[year] ?? null, lower: data.equipmentGaps?.includes(year) },
+          units: {
+            value: data.equipmentUnits[year] ?? null,
+            lower: data.equipmentGaps?.includes(year),
+          },
         }
       }
       if (metric !== 'production' && end == null) return missing
@@ -455,7 +479,16 @@ export function comparison(
     if (end != null) before = end
     return row
   })
-  return { metric, columns, totals: columnTotals(columns) }
+  const transfers = receipts(
+    stats,
+    sides,
+    metric,
+    columns,
+    families(metric),
+    isDetailed(metric) ? detailed[metric] : undefined,
+    subtypeName,
+  )
+  return { metric, columns, totals: columnTotals(columns), transfers }
 }
 
 export function columnTotals(columns: Column[][]) {

@@ -88,6 +88,7 @@ def multi_finale(database, first, last, chapters):
             and p.get("compare")
             in (
                 None,
+                "lendLease",
                 "naval",
                 "industry",
                 "construction",

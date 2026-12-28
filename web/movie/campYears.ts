@@ -1,3 +1,4 @@
+import { arrows, balanceTitle, receiptTitle, leaseLegend, leaseBalance } from './lendLeasePage'
 import { barLabel } from './barNumber'
 import { fmt } from '../src/data'
 import { msg } from '../src/i18n'
@@ -99,7 +100,7 @@ function sheets(
     space = span / columns.length
   const perLine = Math.floor(span / 300),
     legendRows = Math.ceil(keys.length / perLine)
-  const top = 366 + legendRows * 50
+  const top = 366 + legendRows * 50 + (chart.transfers?.visible ? 50 : 0)
   const below = layout.divider - layout.base
   const up = layout.balanceBase - layout.divider,
     down = layout.bottom - layout.balanceBase
@@ -211,7 +212,7 @@ function sheets(
       const h = (height * b.amount) / sum,
         gap = i ? Math.min(dir > 0 && !net ? 2.5 : 1.5, h * 0.1) : 0
       const center = y + (dir * (h + gap)) / 2
-      const fill = tone(side, b.key, i),
+      const fill = b.donor ? a.accent[b.donor] : tone(side, b.key, i),
         fg = contrast(fill, 135)
       a.bar(x - w / 2, y + dir * gap, w, dir * (h - gap), fill)
       y += dir * h
@@ -226,7 +227,7 @@ function sheets(
       const dx = w / line.length
       for (const [j, b] of line.entries()) {
         const cx = x + (j - (line.length - 1) / 2) * dx
-        const fill = tone(side, b.key, row.bands.indexOf(b))
+        const fill = b.donor ? a.accent[b.donor] : tone(side, b.key, row.bands.indexOf(b))
         a.bar(cx - 18, cy - 22, 36, 21, fill)
         marker(b, cx, cy - 11.5, 30, contrast(fill, 135))
         barLabel(a, detail(b, net), cx, cy + 11, 20, 680, 'center', color, dx - 10)
@@ -237,7 +238,8 @@ function sheets(
   return Array.from({ length: pages }, (_, p) => {
     const start = p * perPage,
       page = sides.slice(start, start + perPage)
-    const label = pages === 1 ? titles[metric] : `${titles[metric]} · ${p + 1}/${pages}`
+    const name = receiptTitle(chart, titles[metric])
+    const label = pages === 1 ? name : `${name} · ${p + 1}/${pages}`
     const stride = Math.min(116, (space - gap) / page.length),
       w = stride - 12
     return {
@@ -262,9 +264,10 @@ function sheets(
           a.glyph(k, x + 32, y, 52, contrast(tone(page[0], k), 135))
           a.label(names[k], x + 77, y, 25, 620, 'left', ink, dx - 88)
         }
-        const head = top - 181,
+        const head = top - 181 - (chart.transfers?.visible ? 50 : 0),
           slot = span / page.length
         a.line(left, head - 34, left + span, head - 34)
+        leaseLegend(a, chart, left + 25, head + 95, span - 50)
         a.label(tr('За весь период', 'Full period'), left - 14, head + 46, 20, 620, 'right', muted, left - 32)
         for (const [j, side] of page.entries()) {
           const cx = left + slot * (j + 0.5),
@@ -279,17 +282,9 @@ function sheets(
         }
         if (losses) {
           a.line(left, divider, left + span, divider)
-          a.label(tr('Баланс · выпуск − потери', 'Balance · output − losses'), left, divider + 42, 34, 760)
-          a.label(
-            tr('↑ Выпуск     ↓ Потери', '↑ Output     ↓ Losses'),
-            left + span / 2,
-            76,
-            33,
-            750,
-            'center',
-            ink,
-            span * 0.23,
-          )
+          a.label(balanceTitle(chart), left, divider + 42, 34, 760)
+          leaseBalance(a, chart, left + span, divider + 42, span - 800)
+          a.label(arrows(chart), left + span / 2, 76, 33, 750, 'center', ink, span * 0.23)
         }
         a.label(axis, left - 14, top - 84, 23, 710, 'right', muted, left - 32)
         if (losses) a.label(axis, left - 14, divider + 84, 23, 710, 'right', muted, left - 32)

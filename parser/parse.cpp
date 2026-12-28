@@ -178,13 +178,56 @@ struct Decoder {
       r.fail("Incomplete war relation");
     frame.wars.push_back(std::move(w));
   }
-  void diplomacy(Nation &n) {
+  // Text imports can encode whole IC as integers even when another frame
+  // has a fixed-point value for exactly the same field.
+  static int64_t scaled(Token v) {
+    return v.code == 12 || v.code == 20 ? v.num() * scale : v.num();
+  }
+  void history(const string &tag, const string &partner) {
+    r.each([&](Token k, Token v) {
+      if (k.code == key::ic_given || k.code == key::ic_received)
+        frame.leases.push_back({k.code == key::ic_given ? "given" : "received",
+                                tag, partner, 0, 0, 0, scaled(v)});
+    });
+  }
+  void agreement(const string &tag) {
+    string receiver;
+    int contract = 0, since = 0;
+    vector<Stock> delivered;
+    r.each([&](Token k, Token v) {
+      if (k.code == key::id)
+        contract = id(v);
+      if (k.code == key::active_since && !v.text())
+        since = v.num();
+      if (k.code == key::receiver && v.text())
+        receiver = v.str();
+      if (k.code == key::total_delivered && v.object())
+        stock(delivered);
+    });
+    for (auto [model, amount] : delivered)
+      if (model && amount > 0 && !receiver.empty())
+        frame.leases.push_back(
+            {"delivered", tag, receiver, contract, since, model, amount});
+  }
+  void script_ledger(const string &tag, const ScriptValues &vars) {
+    // Origion keeps a shared ledger. Never interpret arbitrary *_sent
+    // variables from other mods as deliveries.
+    if (tag != "ENG" || !vars.contains("lend_lease_side_progress"))
+      return;
+    for (auto &[name, value] : vars)
+      if (name.ends_with("_sent") || name == "lend_lease_side_progress")
+        frame.leases.push_back({name, tag, "", 0, 0, 0, value});
+  }
+  void diplomacy(Nation &n, const string &tag) {
     r.each([&](Token k, Token v) {
       nation.diplomacy(n, k, v);
       if (k.code == key::active_relations)
-        r.each([&](Token, Token v) {
+        r.each([&](Token other, Token v) {
           if (v.object())
-            r.each([&](Token a, Token) {
+            r.each([&](Token a, Token b) {
+              if (a.code == key::lend_lease_to_allies_history && b.object() &&
+                  other.text())
+                history(tag, string(other.str()));
               if (a.code == key::war_relation)
                 war();
               if (a.code == key::puppet) {
@@ -211,7 +254,7 @@ struct Decoder {
         if (a.code == key::id)
           item.model = id(b);
         if (a.code == key::amount)
-          item.amount = b.num();
+          item.amount = scaled(b);
       });
       items.push_back(item);
     });
@@ -510,8 +553,12 @@ struct Decoder {
         });
     });
   }
-  void resources(Industry &ind, Nation &n) {
-    r.each([&](Token k, Token) {
+  void resources(Industry &ind, Nation &n, const string &tag) {
+    r.each([&](Token k, Token v) {
+      if (k.code == key::lend_lease && v.object()) {
+        agreement(tag);
+        return;
+      }
       if (k.code != key::trade_export) {
         nation.resources(n, k);
         return;
@@ -708,6 +755,7 @@ struct Decoder {
       case key::variables:
         if (b.object())
           variables(c.industry.variables);
+        script_ledger(tag, c.industry.variables);
         break;
       case key::buildings:
         buildings(c.industry.offsite);
@@ -720,7 +768,7 @@ struct Decoder {
           deployment(tag);
         break;
       case key::resources:
-        resources(c.industry, n);
+        resources(c.industry, n, tag);
         break;
       case key::country_reports:
         reports(c.industry.report);
@@ -736,7 +784,7 @@ struct Decoder {
         c.capital = b.num();
         break;
       case key::diplomacy:
-        diplomacy(n);
+        diplomacy(n, tag);
         break;
       case key::theatres:
         if (b.object())
@@ -1000,6 +1048,39 @@ DeploymentStock deployment_stock(View bytes) {
       },
       true);
   return std::move(d.frame.deploying);
+}
+// Supplement old indexes from the verified recording. Use the same decoders
+// as a fresh import without needing the original profile or dictionary.
+vector<LeaseReading> lend_lease(View bytes) {
+  const Names names;
+  Decoder d(bytes, names);
+  d.r.each(
+      [&](Token root, Token) {
+        if (root.code != key::countries)
+          return;
+        d.r.each([&](Token country, Token) {
+          const string tag(country.str());
+          d.r.each([&](Token k, Token v) {
+            if (!v.object())
+              return;
+            if (k.code == key::diplomacy) {
+              Nation n;
+              d.diplomacy(n, tag);
+            } else if (k.code == key::resources) {
+              d.r.each([&](Token field, Token block) {
+                if (field.code == key::lend_lease && block.object())
+                  d.agreement(tag);
+              });
+            } else if (k.code == key::variables && tag == "ENG") {
+              ScriptValues vars;
+              d.variables(vars);
+              d.script_ledger(tag, vars);
+            }
+          });
+        });
+      },
+      true);
+  return std::move(d.frame.leases);
 }
 // Older imports recorded building conversions but missed is_converting on
 // military lines. Reuse the import decoder without requiring the mod profile.

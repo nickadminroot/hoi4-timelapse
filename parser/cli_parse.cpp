@@ -70,7 +70,8 @@ int main(int argc, char **argv) try {
               View(argv[3]) == "--tokens";
   bool supply = argc == 3 && View(argv[1]) == "--division-supply";
   bool conversions = argc == 3 && View(argv[1]) == "--equipment-conversions";
-  if (grid || supply || conversions ||
+  bool leases = argc == 3 && View(argv[1]) == "--lend-lease";
+  if (grid || supply || conversions || leases ||
       (argc == 3 && View(argv[1]) == "--deployment-stock")) {
     // Read one uncompressed save supplied by the replay library.
     auto size = std::stoul(argv[2]);
@@ -83,6 +84,17 @@ int main(int argc, char **argv) try {
     string data(size, '\0');
     if (!std::cin.read(data.data(), size))
       throw std::runtime_error("Truncated save");
+    if (leases) {
+      for (const auto &l : lend_lease(data)) {
+        for (const auto *field : {&l.field, &l.tag, &l.partner})
+          if (field->find_first_of("\t\r\n") != string::npos)
+            throw std::runtime_error("Invalid lend-lease field");
+        std::cout << l.field << '\t' << l.tag << '\t' << l.partner << '\t'
+                  << l.agreement << '\t' << l.since << '\t' << l.model << '\t'
+                  << l.raw << '\n';
+      }
+      return 0;
+    }
     if (conversions) {
       for (const auto &[tag, lines] : equipment_conversions(data)) {
         if (tag.find_first_of("\t\r\n") != string::npos)

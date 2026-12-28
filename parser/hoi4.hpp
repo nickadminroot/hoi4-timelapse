@@ -77,6 +77,15 @@ struct Stock {
   int model = 0;
   int64_t amount = 0;
 }; // Fixed point, units of 1/100000
+// Cumulative readings, not flows. A script variable belongs to its record
+// keeper. Its interpretation (including the actual recipient) is mod-specific.
+struct LeaseReading {
+  string field, tag, partner;
+  int agreement, since, model;
+  int64_t raw;
+  bool operator==(const LeaseReading &) const = default;
+};
+vector<LeaseReading> lend_lease(std::string_view bytes);
 struct Personnel {
   string tag;
   int actual = 0, required = 0;
@@ -172,6 +181,7 @@ struct Frame {
   map<int, Base> bases;
   vector<Unit> units;
   DeploymentStock deploying;
+  vector<LeaseReading> leases;
   vector<Front> fronts;
   vector<Pocket> pockets;
   map<std::pair<int, string>, FrontTotals> front_totals;

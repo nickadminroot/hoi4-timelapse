@@ -68,6 +68,7 @@ export type FinalePart = { title: string; seconds: number } & (
           compare?:
             | Exclude<AnnualMetric, 'aircraftProduction' | 'tankProduction' | 'equipmentProduction'>
             | 'camps'
+            | 'lendLease'
             | 'fronts'
             | 'honours'
             | 'designs'

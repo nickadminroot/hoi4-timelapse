@@ -152,11 +152,15 @@ string save(int day, bool complete, bool divisions = false) {
   }
   country += obj(k::equipment_market,
                  obj(k::market_stockpile, obj(k::equipments, eq(700000))));
-  country +=
-      obj(k::resources,
+  country += obj(
+      k::resources,
+      obj(k::lend_lease, field(k::receiver, str("B")) +
+                             obj(k::total_delivered, eq(3 * scale)) +
+                             obj(12622, eq(9 * scale)) + field(k::id, num(42)) +
+                             field(k::active_since, num(1234))) +
           obj(k::produced, supply(6)) + obj(k::to_export, supply(3)) +
-              obj(k::exported, supply(1)) +
-              obj(k::to_use, block(supply(3)) + block("") + block(supply(-4))));
+          obj(k::exported, supply(1)) +
+          obj(k::to_use, block(supply(3)) + block("") + block(supply(-4))));
   country += obj(k::manpower,
                  field(k::current, num(9)) + field(k::exile_manpower, num(4)));
   country += obj(k::experience_status, field(k::air_experience, xp(49152)));
@@ -233,8 +237,11 @@ string save(int day, bool complete, bool divisions = false) {
                             obj(k::compliance_modifiers, str("shared"))))) +
       obj(k::diplomacy,
           obj(k::active_relations,
-              entry("B", obj(k::puppet, field(k::first, str("A")) +
-                                            field(k::second, str("B")))))) +
+              entry("B", obj(k::lend_lease_to_allies_history,
+                             field(k::ic_given, num(7)) +
+                                 field(k::ic_received, fp(550000))) +
+                             obj(k::puppet, field(k::first, str("A")) +
+                                                field(k::second, str("B")))))) +
       obj(k::variables,
           field(str("share"), fp(25000)) + field(str("unrelated"), fp(50000))) +
       obj(k::country_reports,
@@ -376,6 +383,29 @@ void national_data() {
   check(!parse_save(no_pool, {}).nations.at("A").manpower(),
         "unavailable state pool makes the reserve unknown");
   auto f = parse_save(sample::save(1, false), {});
+  check(
+      f.leases ==
+              vector<LeaseReading>{
+                  {"delivered", "A", "B", 42, 1234, 77, 3 * scale},
+                  {"given", "A", "B", 0, 0, 0, 7 * scale},
+                  {"received", "A", "B", 0, 0, 0, 550000}} &&
+          lend_lease(sample::save(1, false)) == f.leases,
+      "only delivered units and separate IC histories on new and old imports");
+  {
+    using namespace sample;
+    auto ledger = [](const string &marker) {
+      return lend_lease(
+          "HOI4bin" + obj(key::countries,
+                          entry("ENG", obj(key::variables,
+                                           marker + field(str("infantry_sent"),
+                                                          fp(5 * scale))))));
+    };
+    check(
+        ledger("").empty() &&
+            ledger(field(str("lend_lease_side_progress"), fp(scale))).size() ==
+                2,
+        "require mod-specific ledger signature");
+  }
   check(equipment_conversions(sample::save(1, false)) ==
             map<string, vector<Pair>>{{"A", {{30, 77}}}},
         "recover converting military lines on old imports");
@@ -533,6 +563,9 @@ void national_data() {
   expect("SELECT count(*) FROM country_stats WHERE tag='A' AND active_mil=1 "
          "AND mil_ic=4 AND active_dock=0 AND naval_ic=0 AND ships_built=0 "
          "AND observed_hulls=0 AND observed_refits=0",
+         3);
+  expect("SELECT count(*) FROM lend_lease WHERE field='delivered' AND tag='A' "
+         "AND partner='B' AND model=77 AND value_raw=300000",
          3);
   expect("SELECT count(*) FROM deployment_stock WHERE tag='A' AND model=77 AND "
          "amount_raw=625000",

@@ -527,6 +527,9 @@ struct Writer {
     for (const auto &[tag, equipment] : f.deploying)
       for (const auto &[model, amount] : equipment)
         db.row("deployment_stock", n, tag, model, amount);
+    for (auto &l : f.leases)
+      db.row("lend_lease", n, l.field, l.tag, l.partner, l.agreement, l.since,
+             l.model, l.raw);
     for (auto &w : f.wars)
       db.row("wars", n, w.a, w.b, w.start, w.losses_a, w.losses_b, w.a_started,
              w.unknown_a, w.unknown_b);
