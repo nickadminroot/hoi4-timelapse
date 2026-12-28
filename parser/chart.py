@@ -9,14 +9,22 @@ from pathlib import Path
 
 # Codes are campaign-specific. Resolve names from the archive, never by faction ID.
 FACTIONS = {
-    "faction_template_axis": "Ось",
-    "faction_template_allies": "Союзники",
-    "faction_template_comintern": "Коминтерн",
-    "faction_template_chinese_united_front": "Китайский фронт",
+    "en": {
+        "faction_template_axis": "Axis",
+        "faction_template_allies": "Allies",
+        "faction_template_comintern": "Comintern",
+        "faction_template_chinese_united_front": "Chinese United Front",
+    },
+    "ru": {
+        "faction_template_axis": "Ось",
+        "faction_template_allies": "Союзники",
+        "faction_template_comintern": "Коминтерн",
+        "faction_template_chinese_united_front": "Китайский фронт",
+    },
 }
 
 
-def extract(path, codes, run):
+def extract(path, codes, run, language="ru"):
     data = {k: {} for k in codes}
     names = dict(zip(codes, codes))
     clock = {}
@@ -34,7 +42,7 @@ def extract(path, codes, run):
             ):
                 continue
             if kind == "side" and name:
-                names[code] = FACTIONS.get(name, name)
+                names[code] = FACTIONS[language].get(name, name)
             data[code][frame] = [
                 int(x) if x.lstrip("-").isdigit() else float(x) for x in row[9:]
             ]
@@ -42,6 +50,7 @@ def extract(path, codes, run):
         if not series:
             raise ValueError(f"No rows for {k} in run {run}")
     return {
+        "language": language,
         "cols": cols,
         "names": names,
         "times": list(clock.values()),
@@ -57,10 +66,13 @@ def main():
         "codes", nargs="+", help="Two or more countries (GER) and/or factions (F:1)"
     )
     p.add_argument("--run", type=int, default=1)
+    p.add_argument(
+        "--language", choices=tuple(FACTIONS), default="ru", help="Chart language"
+    )
     args = p.parse_args()
     if len(set(args.codes)) < 2:
         p.error("Specify at least two distinct codes")
-    dataset = extract(args.csv, args.codes, args.run)
+    dataset = extract(args.csv, args.codes, args.run, args.language)
     payload = json.dumps(
         dataset, allow_nan=False, ensure_ascii=False, separators=(",", ":")
     ).replace("<", "\\u003c")

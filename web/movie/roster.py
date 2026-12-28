@@ -9,7 +9,7 @@ import subprocess
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
-from itertools import groupby, zip_longest
+from itertools import groupby, pairwise, zip_longest
 from pathlib import Path
 
 
@@ -87,10 +87,10 @@ def stamp(f):
     return f"#{f.n} {f.date}"
 
 
-def jump(frames, tag, start, days):
+def jump(frames, tag, start, days, language="ru"):
     # A lead for manual review. A battle plan or a front split can do the same.
     candidates = []
-    for a, b in zip(frames, frames[1:]):
+    for a, b in pairwise(frames):
         if (
             not 0 <= start.hours - a.hours <= days * 24
             or b.n > start.n
@@ -106,17 +106,28 @@ def jump(frames, tag, start, days):
                 (
                     (gb - ga) * (ob - oa),
                     a.n,
-                    f"#{a.n} → {stamp(b)} · группы {ga} → {gb}, приказы {oa} → {ob}",
+                    f"#{a.n} → {stamp(b)} · "
+                    + (
+                        f"army groups {ga} → {gb}, orders {oa} → {ob}"
+                        if language == "en"
+                        else f"группы {ga} → {gb}, приказы {oa} → {ob}"
+                    ),
                 )
             )
     return max(candidates)[2] if candidates else "—"
 
 
-def report(history, tags, idea, days):
+def report(history, tags, idea, days, language="ru"):
+    en = language == "en"
     lines = [
-        "# Лобби и признаки управления",
+        "# Lobby and signs of human control" if en else "# Лобби и признаки управления",
         "",
-        f"Проверено сейвов по SHA-256 — {len(history)}. Номера P связывают одинаковые имена внутри записи. "
+        f"Verified {len(history)} saves against their SHA-256 hashes. "
+        "Each P number links identical names within this recording. "
+        "An asterisk marks `country_leader`. The `---` tag means a slot with no country. "
+        "Players can remain in the lobby after leaving. A question mark means data is missing."
+        if en
+        else f"Проверено сейвов по SHA-256 — {len(history)}. Номера P связывают одинаковые имена внутри записи. "
         "Звёздочка означает `country_leader`. Тег `---` означает место без страны. "
         "В лобби могут оставаться вышедшие игроки. Знак вопроса означает отсутствие данных.",
     ]
@@ -124,7 +135,12 @@ def report(history, tags, idea, days):
         lines.extend(
             [
                 "",
-                f"Отметка мода — `{idea}`. В последней колонке показан наибольший одновременный рост числа групп и приказов "
+                f"Mod marker `{idea}`. The last column shows the largest simultaneous increase "
+                f"in army groups and orders over the {days} in-game days leading up to the first "
+                "save with the marker, including that save. The ranking uses the product of the "
+                "two increases. Check the neighbouring saves. The disconnect date is unknown."
+                if en
+                else f"Отметка мода — `{idea}`. В последней колонке показан наибольший одновременный рост числа групп и приказов "
                 f"за {days} игровых суток до появления отметки, включая первый сейв с ней. "
                 "Ранжирование по произведению приростов. Это повод проверить соседние сейвы. Дата отключения неизвестна.",
             ]
@@ -133,7 +149,9 @@ def report(history, tags, idea, days):
         lines.extend(
             [
                 "",
-                "В лобби нет доступных мест. Для проверки отдельных стран используйте `--tag`.",
+                "No lobby slots are available. Use `--tag` to check individual countries."
+                if en
+                else "В лобби нет доступных мест. Для проверки отдельных стран используйте `--tag`.",
             ]
         )
     for run, group in groupby(history, lambda f: f.run):
@@ -141,31 +159,46 @@ def report(history, tags, idea, days):
         lines.extend(
             [
                 "",
-                f"## Ветка {run} · {stamp(frames[0])} — {stamp(frames[-1])}",
+                f"## {'Branch' if en else 'Ветка'} {run} · {stamp(frames[0])} — {stamp(frames[-1])}",
                 "",
-                "| Тег | Места в лобби | Первый сейв | Последний сейв |",
+                "| Tag | Lobby slots | First save | Last save |"
+                if en
+                else "| Тег | Места в лобби | Первый сейв | Последний сейв |",
                 "|---|---|---|---|",
             ]
         )
         for tag in tags:
-            for s, a, b in spans(frames, lambda f: seats(f, tag)):
+            for s, a, b in spans(frames, lambda f, tag=tag: seats(f, tag)):
                 if s != "—":
                     lines.append(f"| {tag} | `{s}` | {stamp(a)} | {stamp(b)} |")
         if not idea:
             continue
         lines.extend(
-            ["", "| Тег | Отметка с | По | Что проверить |", "|---|---|---|---|"]
+            [
+                "",
+                "| Tag | Marked from | Through | What to check |"
+                if en
+                else "| Тег | Отметка с | По | Что проверить |",
+                "|---|---|---|---|",
+            ]
         )
         found = False
         for tag in tags:
-            for marked, a, b in spans(frames, lambda f: tag in f.marked):
+            for marked, a, b in spans(frames, lambda f, tag=tag: tag in f.marked):
                 if marked:
                     found = True
                     lines.append(
-                        f"| {tag} | {stamp(a)} | {stamp(b)} | {jump(frames, tag, a, days)} |"
+                        f"| {tag} | {stamp(a)} | {stamp(b)} | {jump(frames, tag, a, days, language)} |"
                     )
         if not found:
-            lines.extend(["", "У выбранных стран отметка не найдена."])
+            lines.extend(
+                [
+                    "",
+                    "No marker found for the selected countries."
+                    if en
+                    else "У выбранных стран отметка не найдена.",
+                ]
+            )
     return "\n".join(lines)
 
 
@@ -205,6 +238,12 @@ def trace(file, history, tags, idea):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("campaign", type=Path)
+    parser.add_argument(
+        "--language",
+        choices=("ru", "en"),
+        default="ru",
+        help="Markdown report language",
+    )
     parser.add_argument(
         "--recording",
         type=Path,
@@ -256,7 +295,7 @@ def main():
     if args.csv:
         with args.csv.open("x", newline="", encoding="utf-8") as file:
             trace(file, history, tags, args.bot_idea)
-    print(report(history, tags, args.bot_idea, args.lookback))
+    print(report(history, tags, args.bot_idea, args.lookback, args.language))
 
 
 if __name__ == "__main__":

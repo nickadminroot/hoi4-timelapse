@@ -24,13 +24,15 @@ def frame_summary(snapshot, cities, region):
     return control, soldiers
 
 
-def scan(root, first, last, query, view, kinds):
+def scan(root, first, last, query, view, kinds, language="ru"):
     meta = read(root, "meta")
     frames = meta["frames"]
     last = len(frames) if last is None else last
     if not 1 <= first <= last <= len(frames):
         raise ValueError(f"Choose a range within 1..{len(frames)}")
-    labels = read(root, "labels")
+    # Older imports may only have the original dictionary. Province IDs work in both.
+    english = language == "en" and (root / "labels-en.gz").is_file()
+    labels = read(root, "labels-en" if english else "labels")
     atlas = read(root, "atlas")["provinces"]
     coordinates = {p[0]: p[1:3] for p in atlas}
     cities = {}
@@ -94,6 +96,12 @@ def scan(root, first, last, query, view, kinds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument(
+        "--language",
+        choices=("ru", "en"),
+        default="ru",
+        help="City names for search and output",
+    )
     parser.add_argument("--first", type=int, default=1)
     parser.add_argument("--last", type=int)
     parser.add_argument(
@@ -107,7 +115,15 @@ def main():
         "--kind", action="append", default=[], help="Journal event type. Repeatable."
     )
     args = parser.parse_args()
-    for row in scan(args.root, args.first, args.last, args.place, args.view, args.kind):
+    for row in scan(
+        args.root,
+        args.first,
+        args.last,
+        args.place,
+        args.view,
+        args.kind,
+        args.language,
+    ):
         print(json.dumps(row, ensure_ascii=False))
 
 

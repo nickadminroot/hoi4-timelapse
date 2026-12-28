@@ -54,6 +54,13 @@ class Production(unittest.TestCase):
                 )
             result = list(scan(path, 1, None, ["ГОРОД"], None, []))
             self.assertEqual([row["frame"] for row in result[1:]], [1, 3])
+            fallback = list(scan(path, 1, None, ["2"], None, [], "en"))
+            self.assertEqual(fallback, result)
+            save("labels-en", {"cities": {"2": "Town"}})
+            english = list(scan(path, 1, None, ["town"], None, [], "en"))
+            self.assertEqual(english[0]["name"], "Town")
+            self.assertEqual(english[1:], result[1:])
+            self.assertEqual(list(scan(path, 1, None, ["2"], None, [])), result)
 
     def test_recordings_and_captions_follow_cut_positions(self):
         plan = {

@@ -41,6 +41,16 @@ class Roster(unittest.TestCase):
         self.assertEqual(rows[-1]["ai_targets"], "1")
         self.assertFalse(read(self.db, self.lines)[0][2].marked)
 
+    def test_report_language_preserves_lobby_evidence(self):
+        history, tags = read(self.db, self.lines, "bot")
+        english = report(history, tags, "bot", 35, "en")
+        self.assertIn("## Branch 2", english)
+        self.assertIn("| AAA | `P1* P2` | #1 a | #3 c |", english)
+        self.assertIn("#1 → #2 b · army groups 2 → 6, orders 3 → 11", english)
+        self.assertNotRegex(english, "[А-Яа-яЁё]")
+        self.assertIn("группы 2 → 6, приказы 3 → 11", report(history, tags, "bot", 35))
+        self.assertIn("Use `--tag`", report(history, [], "bot", 35, "en"))
+
     def test_return_unassigned_seat_and_absent_lobby_remain_distinct(self):
         history, tags = read(
             self.db,

@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HOI4 · Сравнение показателей</title>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HOI4</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:var(--foreground,CanvasText);font:14px var(--font-sans,system-ui);font-variant-numeric:tabular-nums}
 main{max-width:1024px;margin:auto}header,footer,.pair,.entry{display:flex;align-items:center;gap:10px;justify-content:space-between}
@@ -12,33 +12,131 @@ small,footer,p{font-size:12px;color:var(--muted-foreground,GrayText);line-height
 @media(max-width:530px){.pair{gap:10px}.entry{display:grid;grid-template-columns:11px minmax(0,1fr);gap:1px 6px}strong{grid-column:2;padding-left:4px;font-size:16px}.entry select{width:100%}header select{width:100%}header{gap:6px}}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark}}
 </style></head><body><main>
-<header><select aria-label="Показатель" id="metric"></select><time id="stamp"></time></header>
+<header><select id="metric"></select><time id="stamp"></time></header>
 <div class="pair">
-<div class="entry"><i></i><select aria-label="Первая сторона" id="left"></select><strong id="a"></strong></div>
-<div class="entry"><i></i><select aria-label="Вторая сторона" id="right"></select><strong id="b"></strong></div>
+<div class="entry"><i></i><select id="left"></select><strong id="a"></strong></div>
+<div class="entry"><i></i><select id="right"></select><strong id="b"></strong></div>
 </div>
-<svg role="img" aria-label="Динамика показателя по игровым датам"></svg>
-<input aria-label="Номер снимка" type="range" id="seek" min="0" step="1">
-<footer><span id="step"></span><span>Пунктир · перерыв более суток</span></footer>
+<svg role="img"></svg>
+<input type="range" id="seek" min="0" step="1">
+<footer><span id="step"></span><span id="gap"></span></footer>
 <p id="note"></p>
 </main><script>
 const data=/*DATA*/null;
-const labels={
-  mil_ic:'Военные заводы · IC в сутки',naval_ic:'Верфи · IC в сутки',civ_ic:'Строительство · IC в сутки',repair_ic:'Ремонт построек · IC в сутки',
-  est_mil_ic:'Военное производство · IC за запись',est_naval_ic:'Верфи · IC за запись',est_civ_ic:'Строительство · IC за запись',
-  military:'Военные заводы',civilian:'Гражданские фабрики',dockyards:'Верфи',healthy_mil:'Исправные военные заводы',healthy_civ:'Исправные фабрики',healthy_dock:'Исправные верфи',
-  active_mil:'Военные заводы на линиях',active_dock:'Верфи на линиях',active_civ:'Фабрики на стройках',civ_after_trade:'Фабрики после торговли и лицензий',
-  soldiers:'Личный состав дивизий',required:'Штатная численность дивизий',divisions:'Дивизии',tanks:'Танки в дивизиях',wings:'Авиакрылья',planes:'Самолёты в крыльях',air_crew:'Люди в авиакрыльях',
-  ships:'Корабли в строю',submarines:'Подводные лодки',sailors:'Экипажи кораблей',convoys:'Конвои',observed_hulls:'Новые корпуса за запись',observed_refits:'Смены модели корабля за запись',
-  observed_casualties:'Потери людей за запись',observed_equipment:'Потери техники за запись',war_casualties:'Потери людей в текущих войнах',unknown_casualties:'Неатрибутированные потери',logged_equipment:'Потери техники в журнале',
-  ships_built:'Выпуск кораблей по отчётам',convoys_built:'Выпуск конвоев по отчётам',ships_lost:'Потеряно кораблей',convoys_lost:'Потеряно конвоев',ships_sunk:'Потоплено кораблей',
-  trade_in:'Получено фабрик за ресурсы',trade_out:'Отдано фабрик за ресурсы',license_in:'Фабрики за выданные лицензии',license_out:'Фабрики за купленные лицензии',
-  offsite_civ:'Фабрики вне карты',offsite_mil:'Военные заводы вне карты',offsite_dock:'Верфи вне карты',market_in_ic:'Оружейный рынок · входящий CIC',market_out_ic:'Оружейный рынок · исходящий CIC',cic_bank:'Резерв CIC'
+const tr = (ru, en) => data.language === 'en' ? en : ru;
+document.documentElement.lang = data.language;
+document.title = 'HOI4 · ' + tr('Сравнение показателей', 'Compare statistics');
+const labels = {
+  mil_ic: tr('Военные заводы · IC в сутки', 'Military factories · IC per day'),
+  naval_ic: tr('Верфи · IC в сутки', 'Dockyards · IC per day'),
+  civ_ic: tr('Строительство · IC в сутки', 'Construction · IC per day'),
+  repair_ic: tr('Ремонт построек · IC в сутки', 'Building repairs · IC per day'),
+  est_mil_ic: tr('Военное производство · IC за запись', 'Military output · cumulative IC'),
+  est_naval_ic: tr('Верфи · IC за запись', 'Dockyard output · cumulative IC'),
+  est_civ_ic: tr('Строительство · IC за запись', 'Construction · cumulative IC'),
+  military: tr('Военные заводы', 'Military factories'),
+  civilian: tr('Гражданские фабрики', 'Civilian factories'),
+  dockyards: tr('Верфи', 'Dockyards'),
+  healthy_mil: tr('Исправные военные заводы', 'Undamaged military factories'),
+  healthy_civ: tr('Исправные фабрики', 'Undamaged civilian factories'),
+  healthy_dock: tr('Исправные верфи', 'Undamaged dockyards'),
+  active_mil: tr('Военные заводы на линиях', 'Military factories on production lines'),
+  active_dock: tr('Верфи на линиях', 'Dockyards on production lines'),
+  active_civ: tr('Фабрики на стройках', 'Civilian factories assigned to construction'),
+  civ_after_trade: tr('Фабрики после торговли и лицензий', 'Civilian factories after trade and licences'),
+  soldiers: tr('Личный состав дивизий', 'Division manpower'),
+  required: tr('Штатная численность дивизий', 'Required division manpower'),
+  divisions: tr('Дивизии', 'Divisions'),
+  tanks: tr('Танки в дивизиях', 'Tanks in divisions'),
+  wings: tr('Авиакрылья', 'Air wings'),
+  planes: tr('Самолёты в крыльях', 'Aircraft in wings'),
+  air_crew: tr('Люди в авиакрыльях', 'Air wing personnel'),
+  ships: tr('Корабли в строю', 'Ships in service'),
+  submarines: tr('Подводные лодки', 'Submarines'),
+  sailors: tr('Экипажи кораблей', 'Ship crews'),
+  convoys: tr('Конвои', 'Convoys'),
+  observed_hulls: tr('Новые корпуса за запись', 'New hulls since the first save'),
+  observed_refits: tr('Смены модели корабля за запись', 'Ship model changes since the first save'),
+  observed_casualties: tr('Потери людей за запись', 'Casualties since the first save'),
+  observed_equipment: tr('Потери техники за запись', 'Equipment losses since the first save'),
+  war_casualties: tr('Потери людей в текущих войнах', 'Casualties in ongoing wars'),
+  unknown_casualties: tr('Неатрибутированные потери', 'Unattributed casualties'),
+  logged_equipment: tr('Потери техники в журнале', 'Equipment losses in the log'),
+  ships_built: tr('Выпуск кораблей по отчётам', 'Reported ship production'),
+  convoys_built: tr('Выпуск конвоев по отчётам', 'Reported convoy production'),
+  ships_lost: tr('Потеряно кораблей', 'Ships lost'),
+  convoys_lost: tr('Потеряно конвоев', 'Convoys lost'),
+  ships_sunk: tr('Потоплено кораблей', 'Ships sunk'),
+  trade_in: tr('Получено фабрик за ресурсы', 'Factories received for resources'),
+  trade_out: tr('Отдано фабрик за ресурсы', 'Factories paid for resources'),
+  license_in: tr('Фабрики за выданные лицензии', 'Factories received for licences'),
+  license_out: tr('Фабрики за купленные лицензии', 'Factories paid for licences'),
+  offsite_civ: tr('Фабрики вне карты', 'Off-map civilian factories'),
+  offsite_mil: tr('Военные заводы вне карты', 'Off-map military factories'),
+  offsite_dock: tr('Верфи вне карты', 'Off-map dockyards'),
+  market_in_ic: tr('Оружейный рынок · входящий CIC', 'Arms market · incoming CIC'),
+  market_out_ic: tr('Оружейный рынок · исходящий CIC', 'Arms market · outgoing CIC'),
+  cic_bank: tr('Резерв CIC', 'CIC reserve'),
 };
+const notes = {
+  estimated: tr(
+    'Оценка с начала записи. Между снимками используется скорость на начало интервала.',
+    'Estimated since the first save. Each interval uses the rate at the start of that interval.'
+  ),
+  observed_equipment: tr(
+    'Сумма изменений собственного журнала по всем моделям, включая исправления. Исчезнувшие между кадрами записи могли не попасть в подсчёт.',
+    'Sum of changes in the equipment loss log across all models, including corrections. Entries removed between saves can be missed.'
+  ),
+  observed_casualties: tr(
+    'Учитывается прирост потерь по парам противников с первого снимка. Потери между последним снимком войны и её окончанием могут быть пропущены.',
+    'Increases in casualties for each pair of opponents since the first save. Losses between the last wartime save and the end of a war can be missed.'
+  ),
+  civ_after_trade: tr(
+    'Исправные фабрики с учётом торгового баланса и лицензий. Потребительские товары и ограничения оккупации здесь не вычтены.',
+    'Undamaged civilian factories after trade and licences, before deductions for consumer goods and occupation restrictions.'
+  ),
+  ships_built: tr(
+    'Счётчик игры включает модернизации. Отдельно доступны новые корпуса за запись.',
+    'The in-game counter includes refits. Select new hulls to see newly observed ships separately.'
+  ),
+  logged_equipment: tr(
+    'Объём текущего журнала может сокращаться при удалении старых записей.',
+    'The current log total can fall when older entries expire.'
+  ),
+  observed: tr(
+    'Изменения между снимками с начала записи. Новые корпуса определяются по ID, модернизации по смене модели.',
+    'Changes between saves since the recording began. A new ID identifies a new hull. A change of model identifies a refit.'
+  ),
+  daily: tr(
+    'IC — промышленные очки («молотки»). Показана сумма скоростей линий на дату сохранения.',
+    'IC stands for industrial capacity. The chart adds up the rates of individual lines at the time of the save.'
+  ),
+  faction: tr(
+    'Для альянса суммируются значения стран, входящих в него на дату снимка.',
+    'Faction totals include the countries that belonged to that faction at the time of each save.'
+  ),
+};
+function note(field) {
+  if (Object.hasOwn(notes, field)) return notes[field];
+  if (field.startsWith('est_')) return notes.estimated;
+  if (field.startsWith('observed_')) return notes.observed;
+  if (['mil_ic', 'naval_ic', 'civ_ic', 'repair_ic'].includes(field)) return notes.daily;
+  return notes.faction;
+}
 const $=s=>document.querySelector(s), svg=$('svg'), seek=$('#seek'), m=$('#metric'), picks=[$('#left'),$('#right')], times=data.times, last=times.length-1;
-const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
-const short=new Intl.NumberFormat('ru-RU',{notation:'compact',maximumFractionDigits:1});
-const fmt=i=>times[i][1].slice(0,10).split('-').reverse().join('.');
+m.setAttribute('aria-label', tr('Показатель', 'Metric'));
+picks[0].setAttribute('aria-label', tr('Первая сторона', 'First side'));
+picks[1].setAttribute('aria-label', tr('Вторая сторона', 'Second side'));
+svg.setAttribute('aria-label', tr('Динамика показателя по игровым датам', 'Metric by in-game date'));
+seek.setAttribute('aria-label', tr('Номер снимка', 'Snapshot number'));
+$('#gap').textContent = tr('Пунктир · перерыв более суток', 'Dashed line · more than a day between saves');
+const locale = tr('ru-RU', 'en-GB');
+const number=new Intl.NumberFormat(locale,{maximumFractionDigits:2});
+const short=new Intl.NumberFormat(locale,{notation:'compact',maximumFractionDigits:1});
+const fmt = i => {
+  const date = times[i][1].slice(0, 10);
+  return data.language === 'en' ? date : date.split('-').reverse().join('.');
+};
 for(const [key,label] of Object.entries(labels)) if(data.cols.includes(key))m.add(new Option(label,key));
 for(const [j,sel] of picks.entries()){
   for(const [code,name] of Object.entries(data.names))sel.add(new Option(name,code));
@@ -53,7 +151,7 @@ function add(tag,attrs,parent=svg){const e=document.createElementNS('http://www.
 function highlight(){
   const i=+seek.value; marker.replaceChildren();
   $('#stamp').textContent=fmt(i)+' · '+times[i][1].slice(11);
-  $('#step').textContent='Снимок '+times[i][3]+' / '+times[last][3];
+  $('#step').textContent=tr('Снимок ', 'Snapshot ')+times[i][3]+' / '+times[last][3];
   add('path',{d:`M${x(i)},${topPad}v${h}`,stroke:'currentColor',opacity:.38},marker);
   curves.forEach((rows,j)=>{
     const v=rows[i]; $(j?'#b':'#a').textContent=v==null?'—':number.format(v);
@@ -82,15 +180,7 @@ function draw(){
     }
     for(const [d,dash] of [[regular,'none'],[gap,'4 5']])add('path',{d,fill:'none',stroke:colors[j],'stroke-width':2.1,'stroke-linejoin':'round','stroke-linecap':'round','stroke-dasharray':dash});
   });
-  $('#note').textContent=field.startsWith('est_')?'Оценка с начала записи. Между снимками используется скорость на начало интервала.':
-    field==='observed_equipment'?'Сумма изменений собственного журнала по всем моделям, включая исправления. Исчезнувшие между кадрами записи могли не попасть в подсчёт.':
-    field==='observed_casualties'?'Учитывается прирост потерь по парам противников с первого снимка. Потери между последним снимком войны и её окончанием могут быть пропущены.':
-    field==='civ_after_trade'?'Исправные фабрики с учётом торгового баланса и лицензий. Потребительские товары и ограничения оккупации здесь не вычтены.':
-    field==='ships_built'?'Счётчик игры включает модернизации. Отдельно доступны новые корпуса за запись.':
-    field==='logged_equipment'?'Объём текущего журнала может сокращаться при удалении старых записей.':
-    field.startsWith('observed_')?'Изменения между снимками с начала записи. Новые корпуса определяются по ID, модернизации по смене модели.':
-    ['mil_ic','naval_ic','civ_ic','repair_ic'].includes(field)?'IC — промышленные очки («молотки»). Показана сумма скоростей линий на дату сохранения.':
-    'Для альянса суммируются значения стран, входящих в него на дату снимка.';
+  $('#note').textContent = note(field);
   marker=add('g',{});highlight();
 }
 svg.onpointermove=svg.onpointerdown=e=>{const px=e.clientX-svg.getBoundingClientRect().left;let i=0;while(i<last&&px>(x(i)+x(i+1))/2)i++;seek.value=i;highlight()};
