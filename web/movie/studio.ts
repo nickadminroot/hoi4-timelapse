@@ -5,7 +5,7 @@ import { loadFonts } from '../src/fonts'
 import { campCodes } from '../src/camps'
 import { Finale, type Totals } from './finale'
 import { paperSize, type Sheet } from './sheets'
-import { drawStaticFront, staticFrontSize } from './staticFront'
+import { drawStaticFront, frontSheets, staticFrontSize } from './staticFront'
 import {
   historyAt,
   finish,
@@ -804,22 +804,26 @@ async function baseMap(hour: number, view: View, width: number, height: number) 
   layer.compose()
   return layer.canvas
 }
-function frontSheet(row: FrontHistory): Sheet {
-  const [width, height] = staticFrontSize(row, repo)
-  const sheet: Sheet = {
-    key: 'front-' + row.track,
-    title: row.title ?? String(row.track),
-    width,
-    height,
-    draw: async () => {
-      lens ??= new FrontMap(document.createElement('canvas'), mapWidth, mapHeight)
-      const page = historyAt([row], finish)
-      const frame = await lens.frame(page, true)
-      sheet.title = frame.title
-      await drawStaticFront(finale!.c, repo, frame, baseMap, flags, finale!.stats.pocketUnits)
-    },
-  }
-  return sheet
+function frontSheet(history: FrontHistory): Sheet[] {
+  return frontSheets(history, repo, finale!.stats.pocketUnits).map((part) => {
+    const { row, index, count, label } = part
+    const [width, height] = staticFrontSize(row, repo, part)
+    const suffix = index ? ` · ${index}/${count} · ${label}` : ''
+    const sheet: Sheet = {
+      key: 'front-' + row.track + (index ? `-stage-${index}` : ''),
+      title: (row.title ?? String(row.track)) + suffix,
+      width,
+      height,
+      draw: async () => {
+        lens ??= new FrontMap(document.createElement('canvas'), mapWidth, mapHeight)
+        const page = historyAt([row], finish)
+        const frame = await lens.frame(page, true)
+        sheet.title = frame.title + suffix
+        await drawStaticFront(finale!.c, repo, frame, baseMap, flags, part)
+      },
+    }
+    return sheet
+  })
 }
 let pages: Sheet[] = []
 export function sheets() {

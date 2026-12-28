@@ -186,6 +186,7 @@ export function mapArt(
   steps: Position[],
   events: Incident[],
   arrows: Shift[],
+  firstEvent = 0,
 ) {
   const { w, h } = map,
     colors = colorsFor(steps),
@@ -235,7 +236,7 @@ export function mapArt(
     if (!repo.prov[event.sample.province]) return []
     const p = map.province(event.sample.province)
     grid.mark(p, 8, 4)
-    return [{ p, event, index }]
+    return [{ p, event, index: firstEvent + index }]
   })
   const labels = pins.map((pin) => ({ ...pin, q: grid.callout(pin.p) }))
   for (const { p, q } of labels)

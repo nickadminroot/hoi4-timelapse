@@ -8,7 +8,7 @@ import {
   type HistorySource,
 } from '../movie/staticFrontData'
 import { extent, projection, shifts, smoothLine, transferred } from '../movie/staticFrontMap'
-import { staticFrontSize } from '../movie/staticFront'
+import { incidentLayout, staticFrontSize } from '../movie/staticFront'
 import { drawCountries, extraCountryHeight } from '../movie/staticFrontArt'
 import { type Occurrence, Replay } from '../src/data'
 import type { Pocket } from '../src/episodes'
@@ -71,6 +71,28 @@ function occurrence(ids: number[], n = 1, province = 2) {
     episode: ep,
   }
 }
+
+test('dense theatres keep every event with its own map and numbered row', () => {
+  const repo = replay(Array.from({ length: 99 }, (_, i) => occurrence([i + 1], (i % 4) + 1)))
+  const row = rowOf(repo)
+  const events = incidents(repo, row, positions(row, repo))
+  expect(events).toHaveLength(99)
+  expect(incidentLayout([], 2, 5).height).toBe(0)
+  expect(incidentLayout(events.slice(0, 20), 2, 5).panels).toHaveLength(0)
+  for (const n of [21, 27, 28, 29, 56, 99]) {
+    const selection = events.slice(0, n)
+    const { panels, cells, height } = incidentLayout(selection, 2, 5)
+    expect(panels.flatMap((panel) => panel.items)).toEqual(selection)
+    expect(new Set(cells.map(({ column, top }) => `${column}/${top}`)).size).toBe(n)
+    for (const { first, column, top, items } of panels) {
+      expect(items.length).toBeGreaterThan(0)
+      expect(items.length).toBeLessThanOrEqual(14)
+      expect(items[0]).toBe(events[first])
+      const group = cells.slice(first, first + items.length)
+      expect(group.every((cell) => cell.column === column && cell.top > top && cell.top < height)).toBe(true)
+    }
+  }
+})
 
 test('inherits sparse positions at real saves, keeps both ends and never bridges cuts', async () => {
   const repo = replay()

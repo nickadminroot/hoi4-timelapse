@@ -88,10 +88,11 @@ export function overview(row: History, frames: Pick<Replay['meta']['frames'][num
   }
   damage.forEach((key, index) => {
     series[key] = pair((j) => {
-      const delta = samples.map((s) => s.inflicted?.[j]?.[index] ?? null)
+      const observations = samples.map((s) => s.inflicted?.[j]?.[index] ?? missing)
+      const delta = observations.map((v) => v.value)
       const values = delta.filter((v) => v != null)
       const sum = values.reduce((a, b) => a + b, 0)
-      const partial = values.length !== samples.length
+      const partial = values.length !== samples.length || observations.some((v) => v.sign === '≥')
       return rates(delta, partial && !sum ? missing : { value: sum, sign: partial ? '≥' : '' })
     })
   })

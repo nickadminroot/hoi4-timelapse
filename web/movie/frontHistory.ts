@@ -69,7 +69,7 @@ type Sample = {
   supply: Counts[]
   ledger?: Counts[]
   battles: number | null
-  inflicted?: (number[] | undefined)[]
+  inflicted?: Reading[][]
 }
 export type History = {
   area?: FrontTheatre
@@ -258,7 +258,9 @@ function history(
       const aligned = align(hits[n])
       // A scenario starts at a snapshot. Its first interval ends at the
       // next save, even if the first counters already contain old damage.
-      sample.inflicted = codes.map((k) => (n === from ? [0, 0] : aligned.get(k)))
+      sample.inflicted = codes.map((k) =>
+        damage.map((_, i) => ({ value: n === from ? 0 : (aligned.get(k)?.[i] ?? null), sign: '' })),
+      )
     }
     samples.push(sample)
     const total = (key: string) => values[key].reduce((sum, v) => sum + (v.value ?? 0), 0)
@@ -345,8 +347,7 @@ function grouped(
         for (const [i, key] of cumulative.entries())
           addReading(changes, weekly[i], j, reading(s.ledger![side], s.previous?.[side], key))
         if (intervals) {
-          for (const [i, key] of damage.entries())
-            addReading(changes, key, j, { value: s.inflicted?.[side]?.[i] ?? null, sign: '' })
+          for (const [i, key] of damage.entries()) addReading(changes, key, j, s.inflicted![side][i])
         }
       }
       if (period && s.period) {
@@ -406,6 +407,8 @@ function grouped(
       period,
       gap,
       tags: local?.tags,
+      // Static averages use the current interval, not the rolling week in values.
+      inflicted: intervals ? codes.map((_, j) => damage.map((key) => changes[key][j])) : undefined,
       tracks: [...tracks.keys()],
     })
   }
@@ -526,9 +529,11 @@ export function participants(repo: Pick<Replay, 'series' | 'clock' | 'radius' | 
     for (const [start, until, tag, side, , track, km, , men] of repo.series.postings) {
       const line = km <= repo.radius ? lines.get(track) : undefined
       if (!line || !men) continue
-      const single = line.first === line.last
-      const stop = single ? line.last : line.last - 1
-      for (let i = Math.max(line.first - 1, start); i < Math.min(until, stop); i++) {
+      const first = Math.max(row.first, line.first),
+        last = Math.min(row.last, line.last)
+      const single = first === last
+      const stop = single ? last : last - 1
+      for (let i = Math.max(first - 1, start); i < Math.min(until, stop); i++) {
         const time = repo.clock[i],
           sample = line.samples[locate(line.hours, time)]
         if (sample.tags) continue

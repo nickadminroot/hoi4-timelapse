@@ -27,6 +27,7 @@ import {
   type HistorySource,
   type Incident,
 } from './staticFrontData'
+import { frontParts, type FrontPart } from './staticFrontStages'
 import { extent, projection, shifts } from './staticFrontMap'
 
 const ru = language === 'ru'
@@ -41,25 +42,62 @@ const tr = (russian: string, english: string) => (ru ? russian : english)
 const source = (hour: string) =>
   dateLabel(hour, 'numbers') + (hour.slice(11, 16) === '00:00' ? '' : ' ' + hour.slice(11, 16))
 
-function layout(row: History, repo: HistorySource, units?: PocketUnits) {
+// On a crowded map, put each run of consecutive event numbers above its
+// own column of the key. Keep the dates, global numbering and parent links.
+const detailHeight = 540
+export function incidentLayout(events: Incident[], columns: number, across: number, stage = false) {
+  const cells: { column: number; top: number }[] = []
+  const panels: { column: number; top: number; first: number; items: Incident[] }[] = []
+  let height = events.length ? eventHead : 0
+  const dense = events.length > 20 || (stage && events.length > 1)
+  const rows = Math.ceil(events.length / columns)
+  const bands = dense ? Math.ceil(rows / 14) : 1
+  for (let b = 0; b < bands; b++) {
+    const start = Math.round((b * rows) / bands) * columns
+    const end = Math.min(events.length, Math.round(((b + 1) * rows) / bands) * columns)
+    const count = Math.ceil((end - start) / columns)
+    if (dense) {
+      for (let column = 0; column < columns; column++) {
+        const first = start + column * count
+        const items = events.slice(first, Math.min(end, first + count))
+        panels.push({ column, top: height, first, items })
+      }
+      height += detailHeight + 92
+    }
+    for (let j = 0; j < count; j++) {
+      let extra = 0
+      for (let column = 0; column < columns; column++) {
+        const i = start + (dense ? column * count + j : j * columns + column)
+        if (i >= end) continue
+        cells[i] = { column, top: height }
+        extra = Math.max(extra, extraCountryHeight(events[i].tags.length, across))
+      }
+      height += eventHeight + extra
+    }
+  }
+  return { height, cells, panels }
+}
+
+export function frontSheets(row: History, repo: HistorySource, units?: PocketUnits) {
+  const events = incidents(repo, row, positions(row, repo), units)
+  return frontParts(row, events, (n) => repo.meta.frames[n - 1].date)
+}
+
+function layout(row: History, repo: HistorySource, part?: FrontPart) {
   const all = positions(row, repo)
-  const steps = keyPositions(row, all)
-  const events = incidents(repo, row, all, units)
+  const stage = !!part?.index
+  const steps = keyPositions(row, all, stage ? 3 : 6)
+  const events = part?.events ?? incidents(repo, row, all)
   const bounds = extent(repo, steps, events)
   const ratio = bounds ? bounds.w / Math.max(1, bounds.h) : 1
-  const wide = ratio > 1.4 || !events.length || events.length > 15
+  const wide = stage || ratio > 1.4 || !events.length || events.length > 15
   const columns = wide ? 2 : 1
   const mapWidth = wide ? inside : 1128
   // Sheet dimensions are fixed before loading the event saves. Allow for
   // names as well as flags, and keep the two columns aligned on each row.
   const acrossCountries = wide ? 5 : 3
-  const offsets: number[] = []
-  let keyHeight = events.length ? eventHead : 0
-  for (let i = 0; i < events.length; i += columns) {
-    offsets.push(keyHeight)
-    const count = Math.max(...events.slice(i, i + columns).map((e) => e.tags.length))
-    keyHeight += eventHeight + extraCountryHeight(count, acrossCountries)
-  }
+  const key = incidentLayout(events, columns, acrossCountries, stage)
+  const keyHeight = key.height
   const ideal = Math.round((mapWidth - 148) / ratio + 144)
   const mapHeight = wide ? clamp(ideal, 624, 1230) : clamp(Math.max(ideal, keyHeight), 824, 1460)
   const main = wide && events.length ? mapHeight + 46 + keyHeight : Math.max(keyHeight, mapHeight)
@@ -80,7 +118,8 @@ function layout(row: History, repo: HistorySource, units?: PocketUnits) {
     mapWidth,
     mapHeight,
     columns,
-    offsets,
+    key,
+    all,
     acrossCountries,
     wide,
     extra:
@@ -103,8 +142,8 @@ function layout(row: History, repo: HistorySource, units?: PocketUnits) {
     statsY: mapY + main + previewHeight + 52,
   }
 }
-export function staticFrontSize(row: History, repo: HistorySource): [number, number] {
-  return [width, layout(row, repo).statsY + summaryHeight]
+export function staticFrontSize(row: History, repo: HistorySource, part?: FrontPart): [number, number] {
+  return [width, layout(row, repo, part).statsY + summaryHeight]
 }
 
 type BaseMap = (hour: number, view: View, width: number, height: number) => Promise<HTMLCanvasElement>
@@ -130,11 +169,11 @@ export async function drawStaticFront(
   frame: FrontFrame,
   baseMap: BaseMap,
   flags: ReadonlyMap<string, HTMLImageElement>,
-  units?: PocketUnits,
+  part: FrontPart,
 ): Promise<void> {
   const { page } = frame,
     { row } = page
-  const sheet = layout(row, repo, units)
+  const sheet = layout(row, repo, part)
   const { steps, events, bounds, mapWidth, mapHeight, wide, columns, statsY } = sheet
   const colors = colorsFor(steps)
   const date = (n: number) => source(repo.meta.frames[n - 1].date)
@@ -182,7 +221,12 @@ export async function drawStaticFront(
   const interval = row.first === row.last ? last : `${first}  —  ${last}`
   label(interval, right, 61, 36, 770, ink, 685, 'right')
   const battles = page.battles == null ? '' : `   ·   ${msg.battles}   ${fmt(page.battles)}`
-  label(status + battles, right, 101, 25, 615, muted, 685, 'right')
+  const phase = part.index
+    ? tr(`Этап ${part.index} из ${part.count}`, `Stage ${part.index} of ${part.count}`)
+    : part.count
+      ? tr(`Обзор · ${part.count} этапов`, `Overview · ${part.count} stages`)
+      : status
+  label(phase + battles, right, 101, 25, 615, muted, 685, 'right')
   line(margin, 130, inside)
   const stepWidth = inside / Math.max(1, steps.length)
   for (const [i, s] of steps.entries()) {
@@ -204,7 +248,7 @@ export async function drawStaticFront(
     c.drawImage(ground, 0, 0, mapWidth, mapHeight)
     c.fillStyle = '#faf9ef57'
     c.fillRect(0, 0, mapWidth, mapHeight)
-    const paths = mapArt(c, repo, map, steps, events, arrows)
+    const paths = mapArt(c, repo, map, steps, sheet.key.panels.length ? [] : events, arrows, part.offset)
     c.restore()
     // Small multiples give each line an unobstructed reading, even when
     // several saves share the same border or the reader cannot use colour.
@@ -304,11 +348,36 @@ export async function drawStaticFront(
       muted,
       keyWidth,
     )
+    for (const { column, top, first, items } of sheet.key.panels) {
+      const step = sheet.all.find((s) => s.n === items[0].start)!
+      const area = extent(repo, [], items) ?? bounds
+      if (!area) continue
+      const map = projection(repo, area, colWidth, detailHeight)
+      const ground = await baseMap(row.hours[step.i], map.view, colWidth, detailHeight)
+      const x = keyX + column * (colWidth + 48),
+        y = keyY + top
+      const start = date(step.n),
+        end = date(items.at(-1)!.start)
+      const range = start === end ? start : `${start} — ${end}`
+      const ids = `${part.offset + first + 1}–${part.offset + first + items.length}`
+      line(x, y + 6, colWidth, ink, 2.5)
+      label(tr(`Эпизоды ${ids}`, `Events ${ids}`), x, y + 30, 27, 780, ink, 300, 'left', face)
+      label(range, x + colWidth, y + 30, 24, 710, ink, colWidth - 310, 'right')
+      label(tr(`Фон и рубеж на ${start}`, `Map and line as of ${start}`), x, y + 58, 21, 600, muted, colWidth)
+      c.save()
+      c.translate(x, y + 77)
+      c.drawImage(ground, 0, 0, colWidth, detailHeight)
+      c.fillStyle = '#faf9ef57'
+      c.fillRect(0, 0, colWidth, detailHeight)
+      mapArt(c, repo, map, [step], items, [], part.offset + first)
+      c.restore()
+    }
     for (const [i, e] of events.entries()) {
-      const x = keyX + (i % columns) * (colWidth + 48),
-        y = keyY + sheet.offsets[Math.floor(i / columns)]
+      const cell = sheet.key.cells[i]
+      const x = keyX + cell.column * (colWidth + 48),
+        y = keyY + cell.top
       line(x, y, colWidth)
-      badge(c, e, i, x + 43, y + 24)
+      badge(c, e, part.offset + i, x + 43, y + 24)
       const p = repo.prov[e.sample.province]
       const place =
         repo.labels.cities[e.sample.province] ?? (p && repo.labels.states[p[3]]) ?? `#${e.sample.province}`

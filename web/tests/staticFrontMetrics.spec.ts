@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { frontHistories, type FrontCounts, type FrontDamage, type FrontStock } from '../movie/frontHistory'
 import { overview } from '../movie/staticFrontMetrics'
+import { frontParts } from '../movie/staticFrontStages'
+import type { Incident } from '../movie/staticFrontData'
 import type { Counts, Replay, Track } from '../src/data'
 
 function report(dates: number[], values: number[], losses: number[], periods = [[1, dates.length]]) {
@@ -150,4 +152,33 @@ test('an individual save has no daily rate', () => {
   expect(s.soldiers[0].mean.value).toBe(100)
   expect(s.people[0].mean.value).toBeNull()
   expect(s.org_damage[0].mean.value).toBeNull()
+})
+
+test('calendar stages keep the full overview and count each interval and incident once', () => {
+  const dates = ['1938-11', '1938-12', '1939-01', '1939-06', '1939-07', '1939-08', '1939-09', '1939-10']
+  const hours = dates.map((_, i) => i * 24)
+  const { row, frames, totals } = report(hours, [3, 7, 5, 2, 9, 10, 6, 2], [0, 20, 27, 36, 50, 76, 90, 101])
+  for (const [i, s] of row.samples.entries()) s.battles = i * 2
+  const events = [1, 4, 5, 6, 7, 8].flatMap((start) =>
+    Array.from({ length: 8 }, () => ({ start, end: start + 2 }) as Incident),
+  )
+  const date = (n: number) => dates[n - 1] + '-01 00:00'
+  const [summary, ...stages] = frontParts(row, events, date)
+  expect(summary.row).toBe(row)
+  expect(summary.events).toEqual([])
+  expect(stages.map((s) => s.row.last)).toEqual([2, 4, 5, 6, 7, 8])
+  expect(stages.map((s) => s.offset)).toEqual([0, 8, 16, 24, 32, 40])
+  expect(stages.flatMap((s) => s.events)).toEqual(events)
+  expect(stages[1].row.peakMen).toEqual([7, 10])
+  expect(stages[1].row.samples[0].values.front_losses[0].value).toBe(0)
+  expect(stages.map((s) => s.row.samples.at(-1)!.battles)).toEqual([2, 4, 2, 2, 2, 2])
+  const views = stages.map((s) => overview(s.row, frames))
+  expect(views.reduce((n, v) => n + v.days, 0)).toBe(7)
+  for (const [i, total] of totals.entries())
+    for (const [j, side] of total.ledger.entries()) {
+      expect(views.reduce((n, v) => n + v.totals[i].ledger[j].mean.value!, 0)).toBeCloseTo(side.mean.value!)
+      expect(views.reduce((n, v) => n + v.totals[i].labels[j].value!, 0)).toBeCloseTo(total.labels[j].value!)
+    }
+  expect(views.reduce((n, v) => n + v.series.org_damage[0].mean.value! * v.days, 0)).toBe(35)
+  expect(frontParts(row, events.slice(0, 5), date)).toHaveLength(1)
 })

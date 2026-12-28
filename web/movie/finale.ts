@@ -290,15 +290,17 @@ export class Finale extends PageArt {
         return
       }
       if (metric === 'frontHistory') {
+        // A film's explicit selection also defines its printed sheets. Only
+        // an automatic report should expand every eligible PvP line.
+        const eligible = this.stats.playerFronts
+        const automatic = eligible != null && !part.fronts
         this.histories = frontHistories(
           this.repo,
           this.plan.scene,
           part.fronts,
           this.stats.frontStock,
-          this.map
-            ? (this.plan.playerFronts ?? this.stats.playerFronts)
-            : (this.stats.playerFronts ?? this.plan.playerFronts),
-          this.stats.playerFronts != null && !(this.map && part.fronts),
+          automatic && !this.map ? eligible : (this.plan.playerFronts ?? eligible),
+          automatic,
           this.stats.frontDamage,
           this.stats.frontCounts,
           this.stats.deployments,
@@ -913,7 +915,7 @@ export class Finale extends PageArt {
   }
   // Use settled panels. The chapter clock would discard intermediate views,
   // fade out the last page and keep the moving wheel's selected year.
-  sheets(front: (row: History) => Sheet): Sheet[] {
+  sheets(front: (row: History) => Sheet | Sheet[]): Sheet[] {
     const part = this.plan.finale![this.index],
       { title } = part
     if (part.side) {
@@ -929,7 +931,7 @@ export class Finale extends PageArt {
     if (this.campPages) return this.campPages
     if (compare === 'designs') return designSheets(this, part.series, title)
     if (this.histories.length || (compare === 'frontHistory' && this.stats.playerFronts))
-      return this.histories.map(front)
+      return this.histories.flatMap(front)
     if (compare === 'frontHistory')
       return [
         panels(this, 'fronts', title, [

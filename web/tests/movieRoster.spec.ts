@@ -61,3 +61,57 @@ test('each country gets its own flag, main player and attributed generals', () =
     'Three',
   ])
 })
+
+test('two complete teams keep their own headings and fit beside the charts', () => {
+  const solo = { ...entry, generals: [] }
+  const countries = [entry, entry, { ...solo, player: 'Sample_Player_Longname' }, ...Array(5).fill(solo)]
+  const [first, second] = rosterPages(
+    [
+      { ...page, title: 'Север', countries },
+      { start: page.end, end: 9, title: 'Юг', countries: countries.slice().reverse() },
+    ],
+    9,
+    [],
+  )
+  expect([first.title, second.title]).toEqual(['Север', 'Юг'])
+  expect(first.groups).toHaveLength(8)
+  expect(first.groups[2].names.join('')).toBe(countries[2].player)
+  expect(first.groups[2].names).toHaveLength(2)
+  expect(second.groups[5].names).toEqual(first.groups[2].names)
+  expect(first.groups[3].y - first.groups[2].y).toBeGreaterThan(first.groups[4].y - first.groups[3].y)
+  expect(first.box.h).toBe(second.box.h)
+  for (const title of [' ', 'Two\nlines'])
+    expect(() => rosterPages([{ ...page, title }], 9, [])).toThrow(/title/)
+  const full = Array(12).fill(solo)
+  expect(rosterPages([{ ...page, countries: full }], 9, [])).toHaveLength(1)
+  expect(() => rosterPages([{ ...page, title: 'Север', countries: full }], 9, [])).toThrow(/Split/)
+})
+
+test('a long player handle wraps before generals without losing its separator', () => {
+  const player = 'Player_Second_Surname'
+  const [credits] = rosterPages([{ ...page, title: 'Команда', countries: [{ ...entry, player }] }], 9, [])
+  const lines: [string, number][] = []
+  const ctx = new Proxy(
+    { globalAlpha: 1 },
+    {
+      get: (target, key) =>
+        key === 'fillText'
+          ? (s: string, _x: number, y: number) => lines.push([s, y])
+          : (Reflect.get(target, key) ?? (() => {})),
+    },
+  ) as unknown as CanvasRenderingContext2D
+  drawRoster(ctx, credits, 2, () => undefined)
+  expect(lines.map(([text]) => text)).toEqual([
+    'Команда',
+    'Страна',
+    'Player_Second_',
+    'Surname',
+    'ГЕНЕРАЛЫ',
+    'One',
+    'Two',
+  ])
+  const y = lines.map(([, top]) => top)
+  expect(y[3] - y[2]).toBe(y[6] - y[5])
+  expect(y[4] - y[3]).toBeGreaterThan(y[3] - y[2])
+  expect(y[6]).toBeLessThan(credits.box.h)
+})
