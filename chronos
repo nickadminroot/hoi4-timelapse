@@ -1,12 +1,68 @@
 #!/usr/bin/env python3
 """Start the local replay viewer and open it in the default browser."""
 
+import argparse
+import subprocess
 import sys
+import time
+import webbrowser
+from pathlib import Path
 
 if sys.version_info < (3, 14):
     sys.exit('Для запуска нужен Python 3.14 или новее с compression.zstd')
 
-from replay.__main__ import run
+from replay.__main__ import run, running
+from replay.library import DEFAULT
+
+
+UNIT = 'hoi4-chronos.service'
+
+
+def active():
+    return subprocess.run(['systemctl', '--user', 'is-active', '--quiet', UNIT]).returncode == 0
+
+
+def shared():
+    parser = argparse.ArgumentParser(description='Общий плеер Хронос (systemd --user)')
+    commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('start').add_argument('--no-open', action='store_true')
+    commands.add_parser('stop')
+    args = parser.parse_args()
+    if args.action == 'stop':
+        if active():
+            subprocess.run(['systemctl', '--user', 'stop', UNIT], check=True)
+        elif running(8642, DEFAULT):
+            sys.exit('Хронос запущен вручную. Нажмите Ctrl+C в его терминале.')
+        return
+
+    if not active() and not running(8642, DEFAULT):
+        launcher = Path(__file__).resolve()
+        result = subprocess.run([
+            'systemd-run', '--user', '--collect', '--unit', UNIT,
+            '--property=KillSignal=SIGINT', '--working-directory', str(launcher.parent),
+            sys.executable, str(launcher), '--no-open', '--library', str(DEFAULT.resolve()),
+        ])
+        # Another caller may have started the same unit concurrently.
+        if result.returncode and not active():
+            sys.exit(result.returncode)
+    deadline = time.monotonic() + 300
+    while not running(8642, DEFAULT):
+        if not active():
+            sys.exit(f'Хронос не запустился. Проверьте журнал: journalctl --user -u {UNIT}')
+        if time.monotonic() >= deadline:
+            sys.exit(f'Хронос не ответил за 5 минут. Проверьте журнал: journalctl --user -u {UNIT}')
+        time.sleep(0.25)
+    url = 'http://127.0.0.1:8642/'
+    print(url, flush=True)
+    if not args.no_open:
+        webbrowser.open(url)
+
 
 if __name__ == '__main__':
-    run(open_browser=True)
+    if len(sys.argv) > 1 and sys.argv[1] in ('start', 'stop'):
+        try:
+            shared()
+        except (OSError, subprocess.CalledProcessError) as exc:
+            sys.exit(str(exc))
+    else:
+        run(open_browser=True)
