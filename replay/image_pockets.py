@@ -4,23 +4,9 @@ import gzip
 import json
 from collections import defaultdict
 
+from .core import saved_rules
+from .division_armor import tank_revisions
 from .prices import Prices
-
-
-def _tank_line(kind, profiles):
-    # A support company, an armoured HQ or towed AT guns do not make a
-    # division armoured. Use line battalions even when their tanks ran out.
-    if kind.startswith("hq_"):
-        return False
-    need = profiles.get(kind, {}).get("need", {})
-    if need:
-        return any(
-            n > 0
-            and not equipment.startswith("anti_tank_")
-            and equipment.endswith(("_tank_chassis", "_tank_equipment"))
-            for equipment, n in need.items()
-        )
-    return kind.endswith("_armor") or kind == "armor"
 
 
 def _gear(db, prices, n, unit):
@@ -94,17 +80,8 @@ def pocket_units(db, root, first, last, additions=()):
                     destroyed[until - 1].add(unit)
     if not wanted:
         return {}
-    rules = {}
-    if (root / "rules.gz").is_file():
-        with gzip.open(root / "rules.gz") as src:
-            rules = json.load(src)
-    armor = {
-        rev
-        for rev, kind in db.execute(
-            "SELECT revision,type FROM battalions WHERE kind='line'"
-        )
-        if _tank_line(kind, rules.get("sub_units", {}))
-    }
+    rules = saved_rules(root)
+    armor = tank_revisions(db, rules)
     result = defaultdict(dict)
     for run_start, run_end in db.execute(
         "SELECT min(frame),max(frame) FROM frames GROUP BY run"

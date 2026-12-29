@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from replay.core import store
-from replay.movie_armor import pocket_armor, tank_battalion
+from replay.movie_armor import pocket_armor
 
 
 class MovieArmor(unittest.TestCase):
@@ -41,18 +41,6 @@ class MovieArmor(unittest.TestCase):
                 {"id": 40, "first": 3, "until": 4, "status": "lost"},
             ],
         }
-
-    def test_line_equipment_and_fallback_names(self):
-        profiles = {
-            "hq_armor": {"need": {"light_tank_chassis": 1}},
-            "anti_tank": {"need": {"anti_tank_equipment": 8}},
-            "foot_armor": {"need": {"heavy_tank_equipment": 0, "rifles": 10}},
-            "custom": {"need": {"infantry_equipment": 3, "medium_tank_equipment": 1}},
-        }
-        self.assertTrue(tank_battalion("custom", profiles))
-        self.assertTrue(tank_battalion("light_armor", profiles))
-        for name in ("hq_armor", "anti_tank", "foot_armor", "infantry"):
-            self.assertFalse(tank_battalion(name, profiles))
 
     def counts(self, first=1, last=4):
         return pocket_armor(self.db, self.root, {"k": self.ep}, first, last)["k"]

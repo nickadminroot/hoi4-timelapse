@@ -6,37 +6,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from .core import packed, snapshot
+from .core import packed, saved_rules, snapshot
+from .division_armor import tank_revisions
 from .movie_pockets import key
 
 
-def tank_battalion(kind, profiles):
-    """Classify a line slot by its requirements, including mod-specific types."""
-    if kind.startswith("hq_"):
-        return False
-    requirements = profiles.get(kind, {}).get("need")
-    if not requirements:
-        return kind == "armor" or kind.endswith("_armor")
-    for equipment, quantity in requirements.items():
-        if quantity <= 0 or equipment.startswith("anti_tank_"):
-            continue
-        if equipment.endswith(("_tank_chassis", "_tank_equipment")):
-            return True
-    return False
-
-
 def pocket_armor(db, root, events, first, last):
-    profiles = {}
-    if (root / "rules.gz").is_file():
-        with gzip.open(root / "rules.gz") as src:
-            profiles = json.load(src).get("sub_units", {})
-    armor = {
-        rev
-        for rev, kind in db.execute(
-            "SELECT revision,type FROM battalions WHERE kind='line'"
-        )
-        if tank_battalion(kind, profiles)
-    }
+    armor = tank_revisions(db, saved_rules(root))
 
     def tank(n, unit):
         row = db.execute(

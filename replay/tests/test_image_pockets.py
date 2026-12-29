@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from replay.core import store
 from replay.image_pockets import pocket_units
+from replay.movie_armor import pocket_armor
 
 
 class PocketUnits(unittest.TestCase):
@@ -60,6 +61,42 @@ class PocketUnits(unittest.TestCase):
                 ],
             },
         }
+
+    def test_movie_and_map_count_amphibious_and_destroyer_losses_once(self):
+        self.db.executescript("""
+            DELETE FROM battalions;
+            INSERT INTO battalions VALUES
+              (1,'line','amphibious_medium_armor'),
+              (2,'support','medium_tank_destroyer_brigade'),
+              (2,'line','infantry'),
+              (3,'line','amphibious_medium_armor'),
+              (3,'line','medium_tank_destroyer_brigade'),
+              (4,'line','medium_tank_destroyer_brigade');
+        """)
+        store(
+            self.root / "rules.gz",
+            {
+                "sub_units": {
+                    "amphibious_medium_armor": {
+                        "need": {"medium_tank_amphibious_chassis": 50}
+                    },
+                    "medium_tank_destroyer_brigade": {
+                        "need": {"medium_tank_destroyer_chassis": 50}
+                    },
+                }
+            },
+        )
+        episode = self.event["episode"]
+        episode["end"] = 3
+        for sample in episode["samples"]:
+            sample["count"] = 3
+        rows = pocket_units(self.db, self.root, 1, 3, [self.event])
+        for frame in (1, 2):
+            self.assertTrue(rows[frame][17]["tank"])
+            self.assertTrue(rows[frame][5]["tank"])
+            self.assertFalse(rows[frame][28]["tank"])
+        counts = pocket_armor(self.db, self.root, {"k": episode}, 1, 3)
+        self.assertEqual(counts["k"], {"samples": {1: 2, 2: 2}, "lost": 2})
 
     def test_issued_stock_and_same_price_on_both_saves(self):
         rows = pocket_units(self.db, self.root, 1, 4, [self.event])

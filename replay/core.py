@@ -21,6 +21,14 @@ def snapshot(path: Path):
     return closing(db)
 
 
+def saved_rules(root: Path) -> dict:
+    path = root / "rules.gz"
+    if not path.is_file():
+        return {}
+    with gzip.open(path) as src:
+        return json.load(src)
+
+
 def packed(obj) -> bytes:
     return json.dumps(
         obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False
