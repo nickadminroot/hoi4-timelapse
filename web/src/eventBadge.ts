@@ -1,6 +1,6 @@
 import { msg } from './i18n'
 import { fmt, type Occurrence } from './data'
-import type { Stage } from './episodes'
+import { overrunTotals, type Stage } from './episodes'
 import { type Box, type Point, type Pulse, type Placement, placeEvent } from './eventPulse'
 import { signs, type Sign } from './symbols'
 
@@ -40,6 +40,13 @@ export function episodeBadge(e: Occurrence, v: Stage, date = '', sides?: string[
     }
   }
   const title = dated(v.title)
+  if (ep.type === 'overrun') {
+    const { direct, area } = overrunTotals(ep)
+    const small: Row = [a, { icon: 'lost' }, direct]
+    rows.push(small)
+    if (area) rows.push([area])
+    return { icon: 'overrun', title, rows, small }
+  }
   if (!v.finished) {
     const [units, men] = v.values
     const row: Row = [a, msg.divisionCount(units.value), { icon: 'soldier' }, men.value]

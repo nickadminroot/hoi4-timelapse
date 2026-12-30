@@ -302,7 +302,7 @@ export async function drawStaticFront(
     const keyWidth = right - keyX
     const colWidth = (keyWidth - (columns - 1) * 48) / columns
     label(
-      tr('Окружения и отсечения', 'Encirclements and cut-offs'),
+      tr('Окружения, отсечения и оверраны', 'Encirclements, cut-offs and overruns'),
       keyX,
       keyY + 18,
       32,
@@ -326,8 +326,8 @@ export async function drawStaticFront(
     )
     label(
       tr(
-        '○ Котёл     ■ Отсечены по суше     ◆ Между сейвами',
-        '○ Pocket     ■ Cut off by land     ◆ Between saves',
+        '○ Котёл     ■ Отсечены по суше     ◆ Между сейвами     ▲ Оверран',
+        '○ Pocket     ■ Cut off by land     ◆ Between saves     ▲ Overrun',
       ),
       keyX,
       keyY + 84,
@@ -381,14 +381,41 @@ export async function drawStaticFront(
       const p = repo.prov[e.sample.province]
       const place =
         repo.labels.cities[e.sample.province] ?? (p && repo.labels.states[p[3]]) ?? `#${e.sample.province}`
-      const symbol = { ring: '○', land: '■', inferred: '◆' }[e.type]
+      const symbol = { ring: '○', land: '■', inferred: '◆', overrun: '▲' }[e.type]
       label(`${symbol}  ${place}`, x + 100, y + 24, 26, 755, ink, colWidth - 300)
-      label(date(e.sample.frame), x + colWidth, y + 24, 24, 710, ink, 187, 'right')
+      label(
+        e.overrun ? source(e.overrun.date) : date(e.sample.frame),
+        x + colWidth,
+        y + 24,
+        24,
+        710,
+        ink,
+        187,
+        'right',
+      )
       const marks = countries.get(e)!
       const used = drawCountries(c, marks, x, y + 62, colWidth, sheet.acrossCountries)
       const dy = extraCountryHeight(marks.length, sheet.acrossCountries)
       const end = e.end === e.sample.frame ? '' : `  ·  ${date(e.end)}`
       label(outcome(e) + end, x + colWidth, y + 62, 21, 660, muted, colWidth - used - 16, 'right')
+      if (e.overrun) {
+        const direct = divisionCount(e.lost, e.estimate.lostTanks)
+        label(
+          `${direct}  ·  ${fmt(e.sample.people)} ${tr('чел.', 'men')}`,
+          x,
+          y + 96 + dy,
+          22,
+          660,
+          ink,
+          colWidth,
+        )
+        const extra = [
+          e.overrun.area,
+          e.overrun.inPocket ? msg.overrunOverlap(e.overrun.inPocket) : '',
+        ].filter(Boolean)
+        if (extra.length) label(extra.join('  ·  '), x, y + 126 + dy, 21, 690, '#8c3429', colWidth)
+        continue
+      }
       const about = []
       if (e.total && e.total !== e.count) about.push(tr(`всего ${fmt(e.total)}`, `${fmt(e.total)} in all`))
       if (e.out) about.push(msg.escapedCount(e.out))

@@ -14,7 +14,7 @@ The player supports **Russian (RU)** and **English (EN)**. Russian is the defaul
 
 - [Player language](replay/README.md#player-language) · [Open the local player in English](http://127.0.0.1:8642/?lang=en) once the server is running
 - [Watch a replay, import mods and compare statistics](replay/README.md)
-- [Follow a pocket or naval battle on the map](replay/README.md#pockets-and-naval-battles)
+- [Follow a pocket, overrun or naval battle on the map](replay/README.md#pockets-overruns-and-naval-battles)
 - [Make a movie of the war in Europe with faction charts and insets for other theatres](web/movie/README.md)
 - [Export a campaign report as PNG images without a timelapse](web/movie/README.md#campaign-analysis-in-png)
 - [Hall of Fame, national contributions and combat effectiveness on land and in the air](web/movie/README.md#hall-of-fame)

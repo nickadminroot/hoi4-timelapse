@@ -3,6 +3,7 @@ import type { Occurrence } from './data'
 import { short } from './common'
 import type { Player } from './player'
 export const eventTypes: Record<string, string> = {
+  overrun: msg.overrun,
   pocket_siege: msg.pocket,
   naval_battle: msg.eventNavalBattle,
   camp_change: msg.campSwitch,

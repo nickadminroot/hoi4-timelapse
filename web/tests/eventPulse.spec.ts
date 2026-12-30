@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Moment, Occurrence, Replay } from '../src/data'
-import { site, stage } from '../src/episodes'
+import { battleDate, episodeKey, site, stage } from '../src/episodes'
 import { eventHold, eventHours, eventPulse, placeEvent } from '../src/eventPulse'
 import { cityBadge, episodeBadge, layoutBadge } from '../src/eventBadge'
 
@@ -122,4 +122,34 @@ test('a tight space keeps the flag and live division count even when the headlin
   )!
   expect(place.small).toBe(true)
   expect(place.rows[0].cells.map((c) => c.cell)).toEqual(live.small)
+})
+
+test('an instant overrun has its own marker, exact journal date and separate local estimate', () => {
+  const e = {
+    ...pocket,
+    kind: 'overrun',
+    episode: {
+      type: 'overrun',
+      end: 1,
+      hours: 60799147,
+      lost: 3,
+      reason: 'overrun',
+      samples: [{ frame: 1, province: 5 }],
+      roster: [{ tank: true }, { tank: true }, { tank: false }],
+      nearby: Array.from({ length: 4 }, () => ({ tank: true })),
+    },
+  } as Occurrence
+  const show = (clock: number) => stage(repo, { left: { i: 0, stamp: { run: 1 } }, clock } as Moment, e)
+  expect(battleDate(60799147)).toBe('1940-07-17 19:00')
+  expect(episodeKey(e)).not.toBe(episodeKey(pocket))
+  expect(episodeBadge(e, show(0)!)).toMatchObject({
+    title: 'Оверран',
+    icon: 'overrun',
+    rows: [
+      [{ flags: ['A', 'B'] }, { icon: 'lost' }, '3 див. (2 танк.)'],
+      ['Всего в районе ≈ 7 див. (6 танк.)'],
+    ],
+  })
+  expect(show(eventHold * eventHours)).toBeUndefined()
+  expect(show(0)?.finished).toBe(true)
 })

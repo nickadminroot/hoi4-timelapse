@@ -2,6 +2,7 @@ import { msg } from './i18n'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Anchor,
+  ChevronsRight,
   Crosshair,
   ArrowDown,
   ArrowUp,
@@ -32,6 +33,7 @@ import { site, present, location, outcome, results, starts } from './episodes'
 import './journal.css'
 
 const kinds = {
+  overrun: [msg.overruns, ChevronsRight, '#ffaf70'],
   pocket: [msg.pockets, Crosshair, '#ff9d84'],
   naval: [msg.navalBattles, Anchor, '#8ad6ff'],
   war: [msg.wars, Swords, '#ff858a'],
@@ -82,9 +84,11 @@ function stories(p: Player) {
       extra: string[] | undefined
     if (e.episode) {
       const ep = e.episode
-      title =
-        ep.type === 'pocket' ? `${place} · ${e.members?.map(name).join(', ')}` : `${place} · ${a} × ${b}`
-      detail = `${starts(ep)} · ${ep.type === 'naval' ? outcome(ep) : results[ep.reason]}`
+      title = ep.type !== 'naval' ? `${place} · ${e.members?.map(name).join(', ')}` : `${place} · ${a} × ${b}`
+      detail =
+        ep.type === 'overrun'
+          ? outcome(ep)
+          : `${starts(ep)} · ${ep.type === 'naval' ? outcome(ep) : results[ep.reason]}`
     } else if (group === 'faction') {
       title = b
       detail = e.members?.map(name).join(', ') || a
@@ -128,6 +132,7 @@ function stories(p: Player) {
             ...(e.episode.type === 'naval'
               ? [e.episode.number, ...e.episode.sunk.map((s) => s.name)]
               : e.episode.roster.map((u) => u.id)),
+            ...(e.episode.type === 'overrun' ? e.episode.nearby.map((u) => u.id) : []),
           ]
         : []),
       stamp(frame).date,

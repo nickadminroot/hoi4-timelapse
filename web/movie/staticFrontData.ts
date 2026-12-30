@@ -1,6 +1,6 @@
 import { campAt } from '../src/camps'
 import type { Front, Occurrence, Replay } from '../src/data'
-import type { Pocket } from '../src/episodes'
+import { battleDate, overrunTotals, type Pocket } from '../src/episodes'
 import type { History } from './frontHistory'
 import { pocketLosses, type PocketUnits } from './pocketLosses'
 
@@ -99,7 +99,8 @@ type Observation = Pocket['samples'][number]
 export type Incident = {
   sample: Observation
   ringStart?: number
-  type: 'ring' | 'land' | 'inferred'
+  type: 'ring' | 'land' | 'inferred' | 'overrun'
+  overrun?: { date: string; area: string; inPocket: number }
   count: number
   tags: string[]
   remaining?: number
@@ -173,7 +174,8 @@ export function incidents(
   for (const e of repo.meta.events) {
     const ep = e.episode
     if (
-      ep?.type !== 'pocket' ||
+      !ep ||
+      ep.type === 'naval' ||
       e.frame > row.last ||
       (ep.end ?? ep.samples.at(-1)?.frame ?? e.frame) < row.first
     )
@@ -186,6 +188,33 @@ export function incidents(
     // Tracks can merge with all their pockets. Attribute the incident once,
     // to its original contact, even when the same troops appear on a new one.
     if (!belongs(repo, row, saves.get(first.frame)!, e, first.province)) continue
+    if (ep.type === 'overrun') {
+      const nearby = ep.nearby.filter((u) => u.until && saves.get(u.until)?.span === span)
+      const { area, tanks } = overrunTotals(ep, nearby)
+      const item: Incident = {
+        sample: first,
+        start: e.frame,
+        end: e.frame,
+        type: 'overrun',
+        overrun: { date: battleDate(ep.hours), area, inPocket: ep.inPocket },
+        tags: e.members?.length ? e.members : [e.a],
+        count: ep.lost,
+        lost: ep.lost,
+        reason: ep.reason,
+        out: 0,
+        unknown: 0,
+        estimate: {
+          people: first.people,
+          peopleGap: false,
+          ic: null,
+          priceGap: true,
+          tanks,
+          lostTanks: tanks,
+        },
+      }
+      found.push({ item, ids: new Set(ep.roster.map((u) => u.id)) })
+      continue
+    }
     // Prefer an actual ring to an earlier, possibly larger coastal group.
     // Both the count and the anchor are from the same observation.
     const ranked = [...visible].sort(
@@ -231,9 +260,15 @@ export function incidents(
   const kept: typeof found = []
   for (const entry of found) {
     const { item, ids } = entry
-    const parent = ids.size
-      ? kept.findIndex((other) => other.item.end >= item.end && [...ids].every((id) => other.ids.has(id)))
-      : -1
+    const parent =
+      ids.size && item.type !== 'overrun'
+        ? kept.findIndex(
+            (other) =>
+              other.item.type !== 'overrun' &&
+              other.item.end >= item.end &&
+              [...ids].every((id) => other.ids.has(id)),
+          )
+        : -1
     if (parent >= 0) {
       if (kept[parent].ids.size === ids.size && kept[parent].item.type === item.type) continue
       item.parent = parent + 1

@@ -1,4 +1,4 @@
-PRAGMA user_version = 9;
+PRAGMA user_version = 10;
 -- Occupied lobby seats per country. No names. A seat may outlast a connection.
 CREATE TABLE player_seats(frame INTEGER,tag TEXT,seats INTEGER,PRIMARY KEY(frame,tag)) WITHOUT ROWID;
 -- Preserve zero counts for occupied seats to detect the first orders after a handover.
@@ -171,7 +171,7 @@ CREATE TABLE land_combat(frame INTEGER,battle INTEGER,province INTEGER,duration 
 CREATE TABLE land_participants(frame INTEGER,battle INTEGER,attacker INTEGER,id_type INTEGER,raw_id INTEGER);
 CREATE INDEX land_participants_frame ON land_participants(frame,battle,attacker);
 CREATE TABLE battles(frame INTEGER,battle INTEGER,hours INTEGER,province INTEGER,defensive_victory INTEGER,player_is_attacker INTEGER,
- snow INTEGER,PRIMARY KEY(frame,battle)) WITHOUT ROWID;
+ snow INTEGER,overrun INTEGER,PRIMARY KEY(frame,battle)) WITHOUT ROWID;
 CREATE TABLE battle_sides(frame INTEGER,battle INTEGER,attacker INTEGER,leader INTEGER,people_lost INTEGER,air_factor REAL);
 CREATE TABLE battle_countries(frame INTEGER,battle INTEGER,attacker INTEGER,tag TEXT);
 CREATE TABLE battle_equipment(frame INTEGER,battle INTEGER,attacker INTEGER,recovered INTEGER,model INTEGER,amount_raw INTEGER);

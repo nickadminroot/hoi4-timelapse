@@ -178,17 +178,17 @@ The `combat_data` log records the report hour and province number. The display a
 
 In **Chronicle**, both labels on a front share the same angle. The player chooses the reading direction in advance using the front's entire uninterrupted history. Returning to a date reproduces the same angle. When you zoom in, the labels move to the visible section without flipping the text. A brief event flash leaves their positions unchanged. Even when only part of a large front is visible, the numbers still cover the entire front. At 6× zoom and above, front labels give way to individual units.
 
-## Pockets and naval battles
+## Pockets, overruns and naval battles
 
 In **Chronicle**, white strokes converge once around the icon at the start of an episode. The icon stays where the episode was first observed, even if the units or ships move. Flags and numbers appear immediately. The heading collapses during the first three in-game days. Select an ongoing episode to see the heading again. For a pocket, the numbers beside the flags show divisions and manpower. In a naval battle, the numbers follow the flags from left to right. Sinkings appear below the fleet sizes. If no ship sank during the entire battle, **No ships sunk** appears when the battle ends. If the exact flag is unavailable, the player shows the country tag.
 
 On the day the episode ends, the outcome appears beside the same icon. It stays on the map for 60 in-game hours, then fades out over the next 24 hours. If only part of an encircled force escapes, the label shows both the number of divisions that escaped and the estimated losses, marked `≈`. For a battle still in progress, the player shows only information available as of the current date.
 
-For major cities, the map marks the moment control of the city province passes between countries at war. The threshold is 30% of the highest victory point value among the labelled cities on the map. Hide these markers under **Configure layers → Pockets, battles and city captures**.
+For major cities, the map marks the moment control of the city province passes between countries at war. The threshold is 30% of the highest victory point value among the labelled cities on the map. Hide these markers under **Configure layers → Pockets, overruns, battles and city captures**.
 
-In **Neon**, the layer is called **Pockets and naval battles**. Flags identify the participants. In a naval battle, ship counts and losses follow the flags from left to right. Hover over the marker to see the country names, what the icons mean and the figures.
+In **Neon**, the layer is called **Pockets, overruns and naval battles**. Flags identify the participants. In a naval battle, ship counts and losses follow the flags from left to right. Hover over the marker to see the country names, what the icons mean and the figures.
 
-Click the label or marker for a pocket or naval battle to open the episode in **Events** on the selected date. The buttons above the timeline jump to the first observation and the outcome. Each segment of the timeline opens an individual save. From here you can download that save, return to the map or copy a link that includes the date. Use the **Pockets** and **Naval battles** tabs to search the entire recording.
+Click the label or marker for a pocket, overrun or naval battle to open the episode in **Events** on the selected date. The buttons above the timeline jump to the first observation and the outcome. Each segment of the timeline opens an individual save. From here you can download that save, return to the map or copy a link that includes the date. Use the **Pockets**, **Overruns** and **Naval battles** tabs to search the entire recording.
 
 ### Encirclements
 
@@ -197,6 +197,14 @@ The player looks for closed encirclements and areas the enemy has cut off from t
 Each snapshot shows the forces inside on that date. **Fate of divisions** and the outcome cover every distinct unit in the pocket over the course of the encirclement, including later reinforcements. Restoring a land connection ends the episode. If the ring closes again after a breakout, the player creates a separate entry.
 
 The estimated number of divisions destroyed is marked **≈**. These divisions disappeared from the army while encircled and never reappeared on the same branch. Saves do not always distinguish destruction from disbandment. For example, a unit's fate remains unknown if the gap exceeds 72 in-game hours or its disappearance coincides with capitulation. A drop in manpower inside a pocket is not enough to establish how many troops were permanently lost.
+
+### Overruns
+
+The double chevron marks the destruction of retreating divisions. No closed ring is required. The event card shows the combat hour from the journal. The timeline points to the snapshot covering that hour. To see overruns in a campaign imported before database version 10, reimport its original saves.
+
+Chronos groups one-sided overrun reports by hour, province and opposing sides. It counts each distinct report once across army journals and successive saves on the same branch. The flags identify the losing countries. With snapshots at most 24 hours apart, Chronos can match divisions that disappeared nearby by country, manpower and equipment. Select a division to see its last position. The card shows how many of these divisions already count towards pocket losses.
+
+**Total in area** includes the overrun itself. The estimate adds other divisions lost in the same or an adjacent province in the preceding 72 hours when their manpower and equipment match a combat report. These additional losses have no overrun flag. The estimate excludes known pocket losses and divisions that reappear on that branch. It does not increase the campaign's recorded losses.
 
 ### Naval battles
 

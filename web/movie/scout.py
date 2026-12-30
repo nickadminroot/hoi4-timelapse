@@ -74,11 +74,15 @@ def scan(root, first, last, query, view, kinds, language="ru"):
             for e in events.get(n, []):
                 row = {**stamp, **e}
                 if ep := e.get("episode"):
-                    row["episodeKey"] = (
-                        f"sea-{ep['number']}-{e['province']}-{n}"
-                        if ep["type"] == "naval"
-                        else f"ring-{n}-{e['province']}"
-                    )
+                    province = e["province"]
+                    if ep["type"] == "naval":
+                        key = f"sea-{ep['number']}-{province}-{n}"
+                    elif ep["type"] == "overrun":
+                        members = "-".join(e["members"])
+                        key = f"overrun-{n}-{province}-{ep['hours']}-{members}"
+                    else:
+                        key = f"ring-{n}-{province}"
+                    row["episodeKey"] = key
                     row["x"], row["y"] = coordinates[e["province"]]
                 yield row
         if view or cities:

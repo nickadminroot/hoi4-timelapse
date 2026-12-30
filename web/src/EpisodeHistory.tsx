@@ -1,7 +1,7 @@
 import { msg } from './i18n'
 import { dateLabel, fmt, type Occurrence } from './data'
 import type { Player } from './player'
-import { forces, lastFrame, navalLosses, results, type Episode } from './episodes'
+import { battleDate, overrunTotals, forces, lastFrame, navalLosses, results, type Episode } from './episodes'
 import { short } from './common'
 
 const states: Record<string, string> = {
@@ -33,6 +33,63 @@ export function EpisodeHistory({
     date = (i: number) => dateLabel(r.meta.frames[i - 1].date, 'numbers'),
     tag = (t: string) => short(r.name(t)),
     current = p.i + 1
+  if (ep.type === 'overrun') {
+    const { direct, area } = overrunTotals(ep)
+    const when = (hours: number) => {
+      const stamp = battleDate(hours)
+      return `${dateLabel(stamp, 'numbers')} · ${stamp.slice(11)}`
+    }
+    const rows = (units: typeof ep.roster, label: string) =>
+      units.length > 0 && (
+        <details>
+          <summary>
+            {label} · {units.length}
+          </summary>
+          {units.map((u) => (
+            <button
+              key={u.id}
+              className="episode-unit"
+              title={msg.goToSaveNumber(u.first)}
+              onClick={() => jump(u.first, u.province)}
+            >
+              <span>
+                {u.tag} · №{u.id}
+                {u.tank ? ` · ${msg.overrunTank}` : ''}
+              </span>
+              <b>
+                {date(u.first)} · {fmt(u.people)}
+              </b>
+            </button>
+          ))}
+        </details>
+      )
+    return (
+      <section className="episode-history">
+        <div>
+          {e.members?.map(tag).join(', ')}
+          {msg.enemyName(tag(e.b))}
+        </div>
+        <div className="episode-result">
+          <b>{when(ep.hours)}</b> · {direct}
+        </div>
+        <div>
+          {msg.episodeHistoryTroops} · {fmt(ep.samples[0].people)}
+        </div>
+        {!!ep.inPocket && <div>{msg.overrunOverlap(ep.inPocket)}</div>}
+        {rows(ep.roster, msg.overrun)}
+        <p>{msg.overrunNote}</p>
+        {area && (
+          <>
+            <div className="episode-result">
+              <b>{area}</b>
+            </div>
+            {rows(ep.nearby, msg.overrunNearby)}
+            <p>{msg.overrunNearbyNote}</p>
+          </>
+        )}
+      </section>
+    )
+  }
   const goto = (frame: number) => jump(frame, ep.samples.find((s) => s.frame === frame)?.province ?? last)
   const remaining = ep.samples.length > 0
   const now = ep.samples.findIndex((s) => s.frame === current)

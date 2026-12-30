@@ -1529,6 +1529,17 @@ export const ru = {
   noDataForTheSelectedDates: 'Нет данных на выбранных датах',
 
   // Journal
+  overrun: 'Оверран',
+  overruns: 'Оверраны',
+  overrunNearby: 'Другие потери рядом',
+  overrunArea: 'Всего в районе',
+  overrunTank: 'Танковая',
+  overrunNote:
+    'Журнал фиксирует уничтожение отступающих дивизий. ID и тип определены по последнему снимку перед потерей.',
+  overrunNearbyNote:
+    'В оценку за 72 часа входят и другие исчезнувшие рядом дивизии с совпадением по людям и технике. В журнале у них нет отметки оверрана.',
+  overrunOverlap: (n: Value) => `Уже в потерях котла · ${n} див.`,
+  overrunLoss: (n: Value, tanks: Value) => `${n} див.` + (tanks ? ` (${tanks} танк.)` : ''),
   pockets: 'Котлы',
   navalBattles: 'Морские бои',
   wars: 'Войны',
@@ -1865,8 +1876,8 @@ export const ru = {
   sideStrength: 'Силы сторон',
   configureLabels: 'Настроить подписи',
   mapIcons: 'Значки на карте',
-  pocketsBattlesAndCityCaptures: 'Котлы, бои и взятие городов',
-  pocketsAndNavalBattles: 'Котлы и морские бои',
+  pocketsBattlesAndCityCaptures: 'Котлы, оверраны, бои и взятие городов',
+  pocketsAndNavalBattles: 'Котлы, оверраны и морские бои',
   geography: 'География',
   capacityCiv: 'Доступные фабрики',
   capacityMil: 'Доступные военные заводы',

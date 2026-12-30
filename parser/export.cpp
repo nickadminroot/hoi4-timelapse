@@ -459,7 +459,7 @@ struct Writer {
     }
     for (auto &b : f.losses.battles) {
       db.row("battles", n, b.id, b.date, b.province, b.defensive_victory,
-             b.player_is_attacker, b.snow);
+             b.player_is_attacker, b.snow, b.overrun);
       for (bool attacker : {false, true}) {
         auto &s = attacker ? b.attacker : b.defender;
         db.row("battle_sides", n, b.id, attacker, s.leader, s.manpower_lost,

@@ -1533,6 +1533,17 @@ export const en: typeof ru = {
   noDataForTheSelectedDates: 'No data for the selected dates',
 
   // Journal
+  overrun: 'Overrun',
+  overruns: 'Overruns',
+  overrunNearby: 'Other nearby losses',
+  overrunArea: 'Total in area',
+  overrunTank: 'Armored',
+  overrunNote:
+    'The journal records the destruction of retreating divisions. IDs and types are inferred from their last snapshot.',
+  overrunNearbyNote:
+    'The 72-hour estimate includes other divisions that disappeared nearby and match reported manpower and equipment losses. These reports have no overrun flag.',
+  overrunOverlap: (n) => `Already counted in pocket losses · ${n} div.`,
+  overrunLoss: (n, tanks) => `${n} div.` + (tanks ? ` (${tanks} arm.)` : ''),
   pockets: 'Pockets',
   navalBattles: 'Naval battles',
   wars: 'Wars',
@@ -1866,8 +1877,8 @@ export const en: typeof ru = {
   sideStrength: 'Side strength',
   configureLabels: 'Configure labels',
   mapIcons: 'Map icons',
-  pocketsBattlesAndCityCaptures: 'Pockets, battles and city captures',
-  pocketsAndNavalBattles: 'Pockets and naval battles',
+  pocketsBattlesAndCityCaptures: 'Pockets, overruns, battles and city captures',
+  pocketsAndNavalBattles: 'Pockets, overruns and naval battles',
   geography: 'Geography',
   capacityCiv: 'Available civilian factories',
   capacityMil: 'Available military factories',

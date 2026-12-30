@@ -247,7 +247,12 @@ export function mapArt(
   for (const { p, event } of pins) {
     c.beginPath()
     if (event.type === 'ring') c.arc(p.x, p.y, 8, 0, 2 * Math.PI)
-    else if (event.type === 'land') c.rect(p.x - 6.5, p.y - 6.5, 13, 13)
+    else if (event.type === 'overrun') {
+      c.moveTo(p.x, p.y - 9)
+      c.lineTo(p.x + 8, p.y + 6)
+      c.lineTo(p.x - 8, p.y + 6)
+      c.closePath()
+    } else if (event.type === 'land') c.rect(p.x - 6.5, p.y - 6.5, 13, 13)
     else {
       c.moveTo(p.x, p.y - 9)
       c.lineTo(p.x + 9, p.y)

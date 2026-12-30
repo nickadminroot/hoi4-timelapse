@@ -17,6 +17,7 @@ from .forces import is_artillery
 from .front_activity import DAMAGE_CACHE, FrontActivity
 from .history import history
 from .naval_events import naval_battles
+from .overruns import overruns
 from .postings import DEFAULT_RADIUS, Postings, districts, range_km
 
 
@@ -520,9 +521,12 @@ def _tags(db):
     }
 
 
-def add_episodes(db, frames, events, *, pixels, scale):
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 5:
+def add_episodes(db, frames, events, *, pixels, scale, profile=None):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version >= 5:
         events.extend(encirclements(db, frames, pixels=pixels, scale=scale))
+        if version >= 10:
+            events.extend(overruns(db, frames, events, profile))
         events.extend(naval_battles(db, frames))
         events.sort(key=lambda e: (e["frame"], -e["importance"]))
 
@@ -538,7 +542,9 @@ def build_timeline(
     frames, factions = _metadata(db)
     n = len(frames)
     data = history(db, DEFAULT_RADIUS / scale)
-    add_episodes(db, frames, data["events"], pixels=pixels, scale=scale)
+    add_episodes(
+        db, frames, data["events"], pixels=pixels, scale=scale, profile=profile
+    )
     postings = Postings(districts(db, labels))
     stats = DivisionStats(db, profile)
     activity = FrontActivity(db, labels)

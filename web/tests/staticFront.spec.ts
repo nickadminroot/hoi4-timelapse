@@ -385,3 +385,36 @@ test('the taller pocket in either column sets the sheet height once for the whol
   events[2].members = events[0].members
   expect(height()).toBe(base + extraCountryHeight(11, 5) + extraCountryHeight(7, 5))
 })
+
+test('overruns remain distinct from their enclosing pocket and respect the front and clip', () => {
+  const siege = occurrence([1, 2], 1, 2)
+  const unit = { ...siege.episode.roster[0], tank: true, people: 800, province: 2, until: 3 }
+  const e: Occurrence = {
+    ...siege,
+    frame: 3,
+    kind: 'overrun',
+    episode: {
+      ...siege.episode,
+      type: 'overrun',
+      hours: 60799147,
+      reason: 'overrun',
+      end: 3,
+      lost: 1,
+      inPocket: 1,
+      roster: [unit],
+      nearby: [{ ...unit, id: 3, until: 2, hours: 60799128 }],
+      samples: [{ ...siege.episode.samples[0], frame: 3, count: 0, lost: 1 }],
+    },
+  }
+  const repo = replay([siege, e, { ...e, a: 'X' }])
+  const all = rowOf(repo)
+  const list = incidents(repo, all, positions(all, repo))
+  expect(list.map((v) => v.type)).toEqual(['land', 'overrun'])
+  expect(list[1].overrun).toEqual({
+    date: '1940-07-17 19:00',
+    inPocket: 1,
+    area: 'Всего в районе ≈ 2 див. (2 танк.)',
+  })
+  const cut = rowOf(repo, 3)
+  expect(incidents(repo, cut, positions(cut, repo)).find((v) => v.overrun)?.overrun?.area).toBe('')
+})

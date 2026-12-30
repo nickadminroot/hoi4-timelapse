@@ -202,7 +202,7 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   {
     label(title, margin, frame.contacts ? 44 : 65, frame.contacts ? 46 : 51, 810, ink, 'left', mapWidth, face)
     if (frame.contacts) {
-      const { line, rings, cutOff } = frame.contacts
+      const { line, rings, cutOff, overruns } = frame.contacts
       const y = 89
       if (line) {
         label(tr('На линии, див.', 'In contact, div.'), margin, y, 22, 620, muted, 'left', 151)
@@ -212,14 +212,17 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
       } else
         label(tr('Нет сухопутного контакта', 'No ground contact'), margin, y, 22, 620, muted, 'left', 285)
       label(
-        tr(`Котлы ${rings}   ·   Отсечения ${cutOff}`, `Pockets ${rings}   ·   Cut-offs ${cutOff}`),
+        tr(
+          `Котлы ${rings}  ·  Отсечения ${cutOff}  ·  Оверраны ${overruns}`,
+          `Pockets ${rings}  ·  Cut-offs ${cutOff}  ·  Overruns ${overruns}`,
+        ),
         mapRight,
         y,
         22,
         650,
         ink,
         'right',
-        340,
+        420,
       )
     }
     c.drawImage(map, margin, 113, mapWidth, mapHeight)

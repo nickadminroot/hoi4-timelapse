@@ -1,7 +1,7 @@
 import { msg } from './i18n'
 import type { Sign } from './symbols'
 import { eventHold, eventHours } from './eventPulse'
-import { clamp, fmt, type Occurrence, type Replay, type Moment } from './data'
+import { addHours, clamp, fmt, type Occurrence, type Replay, type Moment } from './data'
 
 type Sample = { frame: number; province: number }
 type ArmySample = Sample & { count: number; people: number; ring: boolean; lost: number }
@@ -27,8 +27,31 @@ export type Naval = {
   sunk: { frame: number; tag: string; name: string; kind: string; side: number }[]
   lost: number[]
 }
-export type Episode = Pocket | Naval
+type LostDivision = Pocket['roster'][number] & { tank: boolean | null; province: number; people: number }
+export type Overrun = Omit<Pocket, 'type' | 'roster'> & {
+  type: 'overrun'
+  hours: number
+  roster: LostDivision[]
+  nearby: (LostDivision & { hours: number })[]
+  inPocket: number
+}
+export type Episode = Pocket | Naval | Overrun
+
+// HOI4 has no leap days. A report can predate its save by several weeks.
+export function battleDate(hours: number) {
+  const year = 365 * 24
+  return addHours(`${Math.floor(hours / year) - 5000}-01-01 00:00`, hours % year)
+}
+export function overrunTotals(ep: Overrun, nearby = ep.nearby) {
+  const tanks = ep.roster.filter((u) => u.tank).length
+  const total = ep.lost + nearby.length
+  const armor = tanks + nearby.filter((u) => u.tank).length
+  const direct = msg.overrunLoss(ep.lost, tanks)
+  const area = nearby.length ? `${msg.overrunArea} ≈ ${msg.overrunLoss(total, armor)}` : ''
+  return { direct, area, total, armor, tanks }
+}
 export const results: Record<string, string> = {
+  overrun: msg.overrun,
   relieved: msg.encirclementBroken,
   escaped: msg.breakout,
   destroyed: msg.pocketEliminated,
@@ -50,10 +73,15 @@ export function forces(v: number[]) {
   return v.map((n) => n || '—').join(' : ')
 }
 export function starts(ep: Episode) {
+  if (ep.type === 'overrun') return overrunTotals(ep).direct
   if (ep.type === 'pocket') return msg.divisionsAndTroops(fmt(ep.samples[0].count), fmt(ep.samples[0].people))
   return ep.samples.length ? msg.shipCount(forces(ep.samples[0].count)) : msg.lossLogOnly
 }
 export function outcome(ep: Episode) {
+  if (ep.type === 'overrun') {
+    const { direct, area } = overrunTotals(ep)
+    return [direct, area].filter(Boolean).join(' · ')
+  }
   if (ep.type === 'naval') return msg.sunkCount(navalLosses(ep.lost))
   const parts = []
   if (ep.lost) parts.push(msg.estimatedDestroyed(ep.lost))
@@ -67,6 +95,7 @@ export function lastFrame(e: Occurrence) {
 export function episodeKey(e: Occurrence) {
   const ep = e.episode
   if (!ep) return ''
+  if (ep.type === 'overrun') return `overrun-${e.frame}-${e.province}-${ep.hours}-${e.members?.join('-')}`
   // Battle IDs get reused across sea zones and runs, sometimes on the same day.
   return ep.type === 'naval' ? `sea-${ep.number}-${e.province}-${e.frame}` : `ring-${e.frame}-${e.province}`
 }
@@ -104,6 +133,19 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
   const opacity = 1 - ease((closing - 32) / 28)
   const timing = { province, finished, opacity, intro, age, closing }
   const values: { sign: Sign; value: string }[] = []
+  if (ep.type === 'overrun') {
+    const { tanks } = overrunTotals(ep)
+    values.push({ sign: 'lost', value: fmt(ep.lost) })
+    if (tanks) values.push({ sign: 'tank', value: fmt(tanks) })
+    return {
+      ...timing,
+      parties: [e.members?.length ? e.members : [e.a]],
+      sign: 'overrun' as const,
+      title: msg.overrun,
+      detail: outcome(ep),
+      values,
+    }
+  }
   if (ep.type === 'pocket') {
     const sample = ep.samples[i]
     // The roster includes later reinforcements. Show the flags of the

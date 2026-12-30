@@ -764,9 +764,10 @@ test('contact figures survive a closed line and count a later encirclement only 
   const events = [
     { start: 2, type: 'land' },
     { start: 3, type: 'ring', ringStart: 5 },
+    { start: 5, type: 'overrun' },
   ] as Incident[]
   const at = (frame: number) => contactCounts(snap, [], ['A', 'B'], events, frame)
-  expect(at(1)).toEqual({ line: null, rings: 0, cutOff: 0 })
-  expect(at(4)).toEqual({ line: null, rings: 0, cutOff: 2 })
-  expect(at(5)).toEqual({ line: null, rings: 1, cutOff: 1 })
+  expect(at(1)).toEqual({ line: null, rings: 0, cutOff: 0, overruns: 0 })
+  expect(at(4)).toEqual({ line: null, rings: 0, cutOff: 2, overruns: 0 })
+  expect(at(5)).toEqual({ line: null, rings: 1, cutOff: 1, overruns: 1 })
 })

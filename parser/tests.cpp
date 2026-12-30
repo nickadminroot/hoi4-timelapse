@@ -503,9 +503,14 @@ void national_data() {
       key::faction,
       sample::obj(key::id, sample::field(key::id, sample::num(1))) +
           sample::obj(key::members, sample::str("B") + sample::str("A")));
-  for (int i = 1; i <= 3; ++i)
+  // combat_data_entry -> combat_data -> overrun, absent on normal reports.
+  for (int i = 1; i <= 3; ++i) {
+    auto data = i == 2 ? sample::field(19902, sample::num(1)) : "";
     std::ofstream(dir / (std::to_string(i) + ".hoi4"), std::ios::binary)
-        << sample::save(i, i == 3, true) << alliance;
+        << sample::save(i, i == 3, true) << alliance
+        << sample::obj(14169, sample::field(key::id, sample::num(0)) +
+                                  sample::obj(14167, data));
+  }
   read_national_script(rules, {"effect", "=", "{", "mic_to_overlord_factor",
                                "=", "A.Share", "}"});
   auto output = dir / "sample.sqlite";
@@ -522,7 +527,8 @@ void national_data() {
     check(sqlite3_step(s) == SQLITE_ROW && sqlite3_column_int(s, 0) == expected,
           q);
   };
-  expect("PRAGMA user_version", 9);
+  expect("PRAGMA user_version", 10);
+  expect("SELECT count(*) FROM battles WHERE overrun=(frame=2)", 3);
   expect("SELECT count(*) FROM industry_decisions WHERE decision='aid'", 3);
   expect("SELECT count(*) FROM industry_accounts WHERE tag='A' AND "
          "factory_days=86 AND days=2",

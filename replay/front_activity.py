@@ -25,6 +25,14 @@ AIR = ["air_power", "planes_lost"]
 
 
 def unique_reports(db, first_frame=None, last_frame=None):
+    for report, _ in battle_reports(db, first_frame, last_frame):
+        yield report
+
+
+def battle_reports(db, first_frame=None, last_frame=None, *, flags=False):
+    # Decide on the first observation, before filtering by outcome. Some
+    # reloads set overrun retroactively on whole blocks of ordinary battles.
+    outcome = "b.overrun AND NOT b.defensive_victory" if flags else "0"
     for frames, hours in _branches(db):
         if first_frame is not None and (
             frames[-1] <= first_frame or frames[0] > last_frame
@@ -34,10 +42,10 @@ def unique_reports(db, first_frame=None, last_frame=None):
         # theatres may also own identical copies of one report in a single save.
         first = {}
         seen = set()
-        for i, b, h, p, d, a, ld, la, fd, fa in db.execute(
-            """
+        for i, b, h, p, d, a, ld, la, fd, fa, overrun in db.execute(
+            f"""
             SELECT b.frame,b.battle,b.hours,b.province,d.people_lost,a.people_lost,d.leader,a.leader,
-                   d.air_factor,a.air_factor
+                   d.air_factor,a.air_factor,{outcome}
             FROM battles b JOIN frames f USING(frame)
             JOIN battle_sides d USING(frame,battle) JOIN battle_sides a USING(frame,battle)
             WHERE b.frame BETWEEN ? AND ? AND b.hours>=? AND b.hours<=f.hours
@@ -74,7 +82,7 @@ def unique_reports(db, first_frame=None, last_frame=None):
                 stop = bisect_right(hours, h)
                 frame = min(i, frames[stop]) if stop < len(frames) else i
                 if first_frame is None or first_frame < frame:
-                    yield frame, i, h, p, tags, (d, a), (fd, fa), equipment
+                    yield (frame, i, h, p, tags, (d, a), (fd, fa), equipment), overrun
 
 
 def _reports(db, gear=None):
