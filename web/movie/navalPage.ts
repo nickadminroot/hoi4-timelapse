@@ -88,6 +88,7 @@ export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple 
         liveIC: live.value,
         lostIC: lost.value,
         pricedIC: (live.value ?? 0) + (lost.value ?? 0),
+        partialLostIC: lost.value == null || !!lost.lower,
         partialIC: live.value == null || lost.value == null || live.lower || lost.lower,
         lower: !!(data.output.classUnits?.convoy?.unitsLower || live.unitsLower || lost.unitsLower),
         estimated: false,
@@ -119,6 +120,7 @@ export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple 
       liveIC,
       lostIC,
       pricedIC: (liveIC ?? 0) + (lostIC ?? 0),
+      partialLostIC: lostIC == null || (full && !!data.lost.lower),
       partialIC: liveIC == null || lostIC == null || (full && (data.owned.lower || data.lost.lower)),
       lower: !!count?.unitsLower,
       estimated: !!count?.unitsEstimated,
@@ -133,6 +135,9 @@ export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple 
     sunk: sum(rows.map((r) => r.sunk)),
     liveIC: sum(rows.map((r) => r.liveIC)),
     lostIC: sum(rows.map((r) => r.lostIC)),
+    // Keep priced losses from other classes even if one class lacks a cost.
+    pricedLostIC: rows.reduce((n, row) => n + (row.lostIC ?? 0), 0),
+    partialLostIC: rows.some((r) => r.partialLostIC),
     partialIC: rows.some((r) => r.partialIC),
     pricedIC: rows.reduce((n, r) => n + r.pricedIC, 0),
     lower: rows.some((r) => r.lower),
@@ -140,9 +145,10 @@ export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple 
   }
   return { rows, totals }
 }
-type Row = ReturnType<typeof fleetRows>['totals']
+type Row = ReturnType<typeof fleetRows>['rows'][number]
+type FleetTotals = ReturnType<typeof fleetRows>['totals']
 
-function hatch(a: PageArt, left: number, y: number, width: number, height: number) {
+function hatch(a: PageArt, left: number, y: number, width: number, height: number, stripe = '#ffffff77') {
   a.bar(left, y, width, height, red)
   const c = a.c
   c.save()
@@ -150,8 +156,51 @@ function hatch(a: PageArt, left: number, y: number, width: number, height: numbe
   c.rect(left, y, width, height)
   c.clip()
   for (let i = 0; i < width + height; i += 8)
-    a.line(left + i - height, y + height, left + i, y, '#ffffff77', 2)
+    a.line(left + i - height, y + height, left + i, y, stripe, 2)
   c.restore()
+}
+
+// The first fleet faces the combined right side. Splitting the latter by
+// fleet keeps the same IC scale and leaves the midpoint fixed at 50%.
+function fleetScale(a: PageArt, columns: { tone: string; totals: FleetTotals }[], print: boolean) {
+  const start = axis - span,
+    width = W - 2 * start,
+    y = 839,
+    height = 31
+  const total = columns.reduce((n, c) => n + c.totals.pricedIC, 0)
+  const triple = columns.length === 3
+  a.label(tr('Все классы', 'All classes'), center, 818, 25, 780, 'center', paper, 166, face, -0.6)
+  let x = start
+  for (const [i, { tone, totals }] of columns.entries()) {
+    const cost = totals.pricedIC
+    const lower = print && totals.partialIC
+    const text = !cost && totals.partialIC ? '—' : (lower ? '≥ ' : '') + fmt(cost) + ' IC'
+    const slot = triple && i ? 155 : 248
+    const mirror = !triple && i > 0
+    const left = i === 0 ? start : W - start - (columns.length - i) * slot
+    const swatch = mirror ? W - start - 16 : left
+    a.bar(swatch, 810, 16, 16, tone)
+    a.label(text, mirror ? swatch - 7 : swatch + 23, 818, 25, 690, mirror ? 'right' : 'left', paper, slot - 32)
+    if (!cost) continue
+    const lost = totals.pricedLostIC
+    const share = (width * cost) / total,
+      sunk = (width * lost) / total
+    // Match the class bars: losses are on the outside of each fleet.
+    const lossX = i === 0 ? x : x + share - sunk
+    a.bar(x, y, share, height, tone)
+    if (sunk) {
+      hatch(a, lossX, y + 4, sunk, height - 4, '#ffffff42')
+      const value = (print && totals.partialLostIC ? '≥ ' : '') + fmt(lost) + ' IC'
+      if (sunk >= value.length * 7 + 10)
+        a.label(value, lossX + sunk / 2, y + height / 2 + 2, 21, 750, 'center', paper, sunk - 9)
+    }
+    if (x > start) a.line(x, y, x, y + height, i === 1 ? paper : ink, 3)
+    x += share
+  }
+  if (total) {
+    a.line(center, y - 5, center, y + 4, paper, 2)
+    a.line(center, y + height - 4, center, y + height + 5, paper, 2)
+  }
 }
 
 function sideArt(
@@ -210,7 +259,7 @@ function sideArt(
     for (const [text, pos, w, paint] of headers)
       a.label(text.toUpperCase(), x(pos), 163, 21, 720, 'center', paint, w, sans, 0.8)
   }
-  function numbers(row: Row, y: number, summary: boolean, print = false) {
+  function numbers(row: Row, y: number, summary: boolean) {
     const regular = summary ? paper : paired ? color : ink
     if (paired) {
       y += shift * (summary ? 19 : rowOffset)
@@ -248,21 +297,6 @@ function sideArt(
     display(row.sunk, 498, 38, summary ? '#ffab93' : red, 760)
     for (const [i, mark] of ['+', '='].entries())
       a.label(mark, x(182 + 134 * i), y, 26, 550, 'center', summary ? '#ffffffa8' : '#5a6d767f', 26)
-    if (summary) {
-      const cost = row.pricedIC
-      const lower = print && row.partialIC
-      if (cost || !lower)
-        a.label(
-          (lower ? '≥ ' : '') + fmt(cost) + ' IC',
-          x(axis - 15),
-          y,
-          paired ? 24 : 29,
-          670,
-          inside,
-          paper,
-          span - 16,
-        )
-    }
   }
   function bar(row: Row, y: number, max: number, progress: number) {
     if (paired) y += shift * rowOffset
@@ -406,8 +440,8 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: NavalSid
     for (const x of [axis, W - axis]) a.line(x, 191, x, 798, '#2a455b52', 1.5)
     a.layer(enter(t, 1.04, 0.7), 0, 0, () => {
       a.bar(edge, 798, W - edge * 2, 82, ink)
-      a.label(tr('Все классы', 'All classes'), center, 839, 30, 780, 'center', paper, 276, face, -0.6)
-      for (const col of columns) col.numbers(col.totals, 839, true, print)
+      for (const col of columns) col.numbers(col.totals, 839, true)
+      fleetScale(a, columns, print)
     })
     a.layer(enter(t, 1.45, 0.7), 0, 0, () => {
       if (triple) {

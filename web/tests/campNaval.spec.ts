@@ -133,6 +133,12 @@ test('the film and quick export share one facing pair and exclude the Comintern 
     )
     expect(lengths[1]).toBeCloseTo(lengths[0] * 2)
     expect(lengths[0]).toBeCloseTo((245 * 100) / (400 + 50))
+    const halves = bars.filter((bar) => bar.height === 31 && bar.y > 798)
+    expect(halves.map((bar) => bar.color)).toEqual([movie.accent[a], movie.accent[b]])
+    // Both fleets include 450 IC of convoys. The unselected fleets do not affect the scale.
+    expect(halves[0].width / halves[1].width).toBeCloseTo((100 + 30 + 450) / (200 + 30 + 450))
+    expect(halves[1].x).toBeCloseTo(halves[0].x + halves[0].width)
+    expect(all.filter((s) => s === '80 IC')).toHaveLength(2)
     expect(all.indexOf('Конвои')).toBeGreaterThan(all.indexOf('Эсминцы'))
     movie.draw(0.9)
     const legend = 'Длина полосы — оценка стоимости в морском IC'
@@ -206,8 +212,22 @@ test('a directed fleet comparison has one left fleet and two independent right r
     expect(lower.y).toBeGreaterThan(left.y)
     expect(upper.width).toBeCloseTo(-left.width / 2)
     expect(lower.width).toBeCloseTo(-left.width / 5)
+    const scale = bars.filter((bar) => bar.height === 31 && bar.y > 798)
+    const losses = bars.filter((bar) => bar.height === 27 && bar.y > 798)
+    expect(scale.map((bar) => bar.color)).toEqual(selected.map((side) => movie.accent[side]))
+    const costs = [670, 570, 510]
+    const perIC = (1920 - 2 * scale[0].x) / (670 + 570 + 510)
+    for (const [i, part] of scale.entries()) {
+      expect(part.width).toBeCloseTo(costs[i] * perIC)
+      if (i) expect(part.x).toBeCloseTo(scale[i - 1].x + scale[i - 1].width)
+      expect(losses[i].width).toBeCloseTo((20 + 50) * perIC)
+      expect(losses[i].x).toBeCloseTo(i ? part.x + part.width - losses[i].width : part.x)
+    }
+    expect(all).not.toContain('70 IC') // too narrow for a label
     labels.length = 0
+    bars.length = 0
     movie.draw(0.9)
+    expect(bars.filter((b) => b.height === 31 && b.y > 798)).toEqual(scale)
     expect(labels.map((l) => l.text)).toEqual(
       expect.arrayContaining(['1\u202f006', '993', '986', 'Разница −1']),
     )

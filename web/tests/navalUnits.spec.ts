@@ -57,6 +57,13 @@ test('convoy pools and losses contribute once even when the warship ledger match
     sunk: 57,
     pricedIC: 7620,
   })
+  data.lost.classes = {}
+  data.lost.classUnits = { destroyer: { units: 8 } }
+  expect(fleetRows(data, ['destroyer', 'convoy'], false).totals).toMatchObject({
+    lostIC: null,
+    partialLostIC: true,
+    pricedLostIC: 200,
+  })
   data.convoyStart = null
   data.convoyOwned.value = null
   expect(fleetRows(data, ['convoy'], true).totals).toMatchObject({
@@ -65,6 +72,7 @@ test('convoy pools and losses contribute once even when the warship ledger match
     remaining: 749,
     pricedIC: 200,
     partialIC: true,
+    partialLostIC: false,
   })
 })
 
