@@ -151,6 +151,107 @@ class Overruns(unittest.TestCase):
             [(2, 10), (4, 10)],
         )
 
+    def sparse(self, step=168):
+        self.db.execute("UPDATE frames SET hours=frame*?", (step,))
+        for f in self.frames:
+            f["hours"] = f["frame"] * step
+
+    def test_weekly_standalone_and_late_journal(self):
+        self.sparse()
+        for u in [8, 9, 10]:
+            self.unit(1, u)
+        for n in (3, 3, 4):
+            self.report(n, 240, 300, stock=3, flag=False, other=25)
+        events = []
+        add_episodes(self.db, self.frames, events, pixels={}, scale=7)
+        (event,) = events
+        self.assertEqual(
+            (event["kind"], event["frame"], event["value"]), ("loss", 2, 3)
+        )
+        (b,) = event["episode"]["battles"]
+        self.assertEqual(
+            (b["hours"], b["frame"], b["opposing"], b["stockMatch"]), (240, 3, 25, 100)
+        )
+        self.assertEqual(b["ids"], [8, 9, 10])
+
+    def test_attackers_and_defenders_can_both_lose_units(self):
+        self.unit(1, 8)
+        self.unit(1, 15, tag="ENG")
+        self.report(2, 39, flag=False, other=100)
+        self.db.execute("INSERT INTO battle_equipment VALUES(2,1,1,0,2,100000)")
+        found = overruns(self.db, self.frames, [], {})
+        self.assertEqual(
+            [(e["members"], e["episode"]["battles"][0]["attacker"]) for e in found],
+            [(["GER"], False), (["ENG"], True)],
+        )
+
+    def test_weekly_overrun_and_nearby_in_same_interval(self):
+        self.sparse()
+        self.unit(1, 1)
+        self.unit(1, 2, men=120)
+        self.unit(1, 3, men=120)
+        self.report(2, 235, 240, stock=2, flag=False)
+        self.report(2, 285)
+        (event,) = overruns(self.db, self.frames, [], {})
+        ep = event["episode"]
+        self.assertEqual([u["id"] for u in ep["roster"]], [1])
+        self.assertEqual([u["id"] for u in ep["nearby"]], [2, 3])
+        self.assertEqual(ep["battles"][0]["hours"], 235)
+
+    def test_reload_batch_suppresses_singletons_but_preserves_report_pairs(self):
+        self.report(3, 52, other=23)
+        self.report(3, 53)
+        self.report(3, 54)
+        self.report(3, 54)
+        (event,) = overruns(self.db, self.frames, [], {})
+        self.assertEqual(
+            (event["kind"], event["episode"]["hours"], event["value"]),
+            ("overrun", 54, 1),
+        )
+
+    def test_ambiguous_reports_and_units_do_not_get_arbitrary_ids(self):
+        self.unit(1, 1)
+        self.unit(1, 2)
+        self.report(2, 36, flag=False)
+        self.unit(2, 3)
+        self.report(3, 55, flag=False)
+        self.report(3, 58, flag=False)
+        self.assertEqual(overruns(self.db, self.frames, [], {}), [])
+
+    def test_replacements_capitulations_and_wrong_models(self):
+        self.unit(1, 1)
+        self.unit(2, 2)
+        self.db.execute("UPDATE units SET name='Named unit'")
+        self.report(2, 36, flag=False)
+        self.report(3, 51, flag=False)
+        self.db.execute("INSERT INTO nations(frame,tag,capitulated) VALUES(3,'GER',1)")
+        self.unit(3, 3)
+        self.report(4, 79, flag=False)
+        self.db.execute("UPDATE models SET revision=999 WHERE frame=4")
+        self.assertEqual(overruns(self.db, self.frames, [], {}), [])
+
+    def test_sparse_weak_match_excluded_and_pocket_not_recounted(self):
+        self.sparse(24 * 21)
+        self.unit(1, 1)
+        self.report(2, 600, men=107, flag=False)
+        self.unit(2, 2)
+        self.report(3, 1150, flag=False)
+        siege = {
+            "episode": {
+                "type": "pocket",
+                "roster": [{"id": 2, "status": "lost", "until": 3}],
+            }
+        }
+        self.assertEqual(overruns(self.db, self.frames, [siege], {}), [])
+
+    def test_long_gap_requires_the_entire_group(self):
+        self.sparse(24 * 21)
+        self.unit(1, 1, men=150)
+        self.unit(1, 2)
+        self.unit(1, 3)
+        self.report(2, 600, men=250, stock=2, flag=False)
+        self.assertEqual(overruns(self.db, self.frames, [], {}), [])
+
     def test_legacy_schema_keeps_the_old_path(self):
         self.db.executescript(
             "PRAGMA user_version=9; ALTER TABLE battles DROP COLUMN overrun;"

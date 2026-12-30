@@ -10,6 +10,25 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 
+def changed_id(db, n, u):
+    # A new ID with the same numbered or named formation at exactly the
+    # same spot is ambiguous. Never infer identity from template alone.
+    return (
+        db.execute(
+            """SELECT 1 FROM units a JOIN units b
+      ON b.frame=a.frame+1 AND b.kind='D' AND b.tag=a.tag AND b.province=a.province
+      AND b.people=a.people AND b.template=a.template
+      WHERE a.frame=? AND a.kind='D' AND a.unit=? AND
+      ((a.name!='' AND b.name=a.name) OR
+       (a.name_order>0 AND a.name_order=b.name_order AND a.name_type=b.name_type))
+      AND NOT EXISTS (SELECT 1 FROM units x WHERE x.frame=a.frame AND x.kind='D' AND x.unit=b.unit)
+      LIMIT 1""",
+            (n - 1, u),
+        ).fetchone()
+        is not None
+    )
+
+
 class Land:
     def __init__(self, db, pixels, scale):
         self.pixels = pixels

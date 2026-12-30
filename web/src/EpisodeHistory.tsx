@@ -33,7 +33,7 @@ export function EpisodeHistory({
     date = (i: number) => dateLabel(r.meta.frames[i - 1].date, 'numbers'),
     tag = (t: string) => short(r.name(t)),
     current = p.i + 1
-  if (ep.type === 'overrun') {
+  if (ep.type === 'overrun' || ep.type === 'loss') {
     const { direct, area } = overrunTotals(ep)
     const when = (hours: number) => {
       const stamp = battleDate(hours)
@@ -72,12 +72,14 @@ export function EpisodeHistory({
         <div className="episode-result">
           <b>{when(ep.hours)}</b> · {direct}
         </div>
-        <div>
-          {msg.episodeHistoryTroops} · {fmt(ep.samples[0].people)}
-        </div>
+        {ep.type === 'overrun' && (
+          <div>
+            {msg.battlePeople} · {fmt(ep.samples[0].people)}
+          </div>
+        )}
         {!!ep.inPocket && <div>{msg.overrunOverlap(ep.inPocket)}</div>}
-        {rows(ep.roster, msg.overrun)}
-        <p>{msg.overrunNote}</p>
+        {rows(ep.roster, ep.type === 'loss' ? msg.battleIds : msg.overrun)}
+        <p>{ep.type === 'loss' ? msg.battleLossNote : msg.overrunNote}</p>
         {area && (
           <>
             <div className="episode-result">
@@ -86,6 +88,33 @@ export function EpisodeHistory({
             {rows(ep.nearby, msg.overrunNearby)}
             <p>{msg.overrunNearbyNote}</p>
           </>
+        )}
+        {ep.battles?.length && (
+          <details open={ep.type === 'loss'}>
+            <summary>
+              {msg.battleReports} · {ep.battles.length}
+            </summary>
+            {ep.battles.map((b) => {
+              const own = b.tags.join(' + '),
+                other = b.enemy.join(' + ')
+              return (
+                <div key={`${b.hours}-${b.ids[0]}`} className="combat-report">
+                  <b>
+                    {when(b.hours)} · {r.city(b.province)}
+                  </b>
+                  <div>{msg.saveNumber(b.frame)}</div>
+                  <div>{b.attacker ? `${own} → ${other}` : `${other} → ${own}`}</div>
+                  <div>
+                    {msg.battlePeople} · {own} {fmt(b.people)} / {other} {fmt(b.opposing)}
+                  </div>
+                  <div>{msg.battleMatch(fmt(b.before), b.group, b.stockMatch)}</div>
+                  <div>
+                    {msg.battleIds} · {b.ids.map((id) => `№${id}`).join(', ')}
+                  </div>
+                </div>
+              )
+            })}
+          </details>
         )}
       </section>
     )

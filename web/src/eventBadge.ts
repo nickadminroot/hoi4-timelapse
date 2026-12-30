@@ -40,12 +40,17 @@ export function episodeBadge(e: Occurrence, v: Stage, date = '', sides?: string[
     }
   }
   const title = dated(v.title)
-  if (ep.type === 'overrun') {
+  if (ep.type === 'overrun' || ep.type === 'loss') {
     const { direct, area } = overrunTotals(ep)
     const small: Row = [a, { icon: 'lost' }, direct]
     rows.push(small)
     if (area) rows.push([area])
-    return { icon: 'overrun', title, rows, small }
+    return {
+      icon: ep.type === 'loss' ? 'lost' : 'overrun',
+      title,
+      rows,
+      small,
+    }
   }
   if (!v.finished) {
     const [units, men] = v.values

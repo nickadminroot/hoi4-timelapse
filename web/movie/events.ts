@@ -1,6 +1,6 @@
 import { clamp, fmt, type Moment, type Occurrence, type Replay } from '../src/data'
 import { language, msg } from '../src/i18n'
-import { episodeKey, lastFrame, stage, type Pocket } from '../src/episodes'
+import { eventClock, episodeKey, lastFrame, stage, type Pocket } from '../src/episodes'
 import { episodeBadge, type Badge } from '../src/eventBadge'
 import { signs, type Sign } from '../src/symbols'
 import type { Box, Point, Placement, Size } from '../src/eventPulse'
@@ -98,8 +98,13 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
         !(lead < r.meta.frames[last - 1].hours - r.meta.frames[last - 2].hours))
     )
       throw Error('Invalid result time: ' + spec.key)
-    const end = lead
-        ? shotTime(r, cut, clockAt, last - 1, r.clock[last - 1] - r.clock[last - 2] - lead)
+    // A journal entry can coincide with the preceding save. Explicit
+    // direction overrides the automatic cue, including a zero lead.
+    const target = spec.resultLeadHours == null && last > cut.from && last === e.frame
+      ? eventClock(r, e)
+      : r.clock[last - 1] - lead
+    const end = target < r.clock[last - 1]
+        ? shotTime(r, cut, clockAt, last - 1, target - r.clock[last - 2])
         : second(last),
       start = e.frame === last ? end : second(e.frame)
     // Keep results readable even for encounters known only from the ship log.

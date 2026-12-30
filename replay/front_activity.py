@@ -42,6 +42,9 @@ def battle_reports(db, first_frame=None, last_frame=None, *, flags=False):
         # theatres may also own identical copies of one report in a single save.
         first = {}
         seen = set()
+        # For overrun detection retain the number of identical flagged
+        # copies in the first journal only. Never count a later reload.
+        flagged = {}
         for i, b, h, p, d, a, ld, la, fd, fa, overrun in db.execute(
             f"""
             SELECT b.frame,b.battle,b.hours,b.province,d.people_lost,a.people_lost,d.leader,a.leader,
@@ -74,6 +77,8 @@ def battle_reports(db, first_frame=None, last_frame=None, *, flags=False):
                 )
             )
             signature = key, tuple(tuple(sorted(t)) for t in tags), equipment
+            if overrun and signature in flagged:
+                flagged[signature][1] += 1
             if all(tags) and signature not in seen:
                 seen.add(signature)
                 # A save stamped h can still have the battle running at h.
@@ -82,7 +87,12 @@ def battle_reports(db, first_frame=None, last_frame=None, *, flags=False):
                 stop = bisect_right(hours, h)
                 frame = min(i, frames[stop]) if stop < len(frames) else i
                 if first_frame is None or first_frame < frame:
-                    yield (frame, i, h, p, tags, (d, a), (fd, fa), equipment), overrun
+                    report = frame, i, h, p, tags, (d, a), (fd, fa), equipment
+                    if flags:
+                        flagged[signature] = [report, int(bool(overrun))]
+                    else:
+                        yield report, 0
+        yield from flagged.values()
 
 
 def _reports(db, gear=None):

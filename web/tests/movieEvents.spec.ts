@@ -224,3 +224,50 @@ test('an unresolved pocket reports only losses already observed and keeps the su
   ])
   expect(read(1)).toHaveLength(1)
 })
+
+test('journal markers use the combat clock across a long gap and never cross a rollback', () => {
+  const e = {
+    frame: 2,
+    province: 3,
+    members: ['A'],
+    episode: {
+      type: 'loss',
+      hours: 110,
+      end: 2,
+      lost: 1,
+      samples: [],
+      roster: [{ id: 1 }],
+      nearby: [],
+    },
+  } as Occurrence
+  const r = {
+    clock: [0, 720],
+    meta: {
+      frames: [
+        { run: 1, hours: 100 },
+        { run: 1, hours: 820 },
+      ],
+      events: [e],
+    },
+  } as Replay
+  const key = episodeKey(e)
+  const cut = { from: 1, to: 2, seconds: 72, events: [{ key }] }
+  expect(stage(r, moment(0, 9), e)).toBeUndefined()
+  expect(stage(r, moment(0, 10), e)).toMatchObject({
+    finished: true,
+    closing: 0,
+  })
+  expect(stage(r, moment(1, 720), e)).toBeUndefined()
+  expect(stage(r, moment(1, 720), e, 84, true)).toMatchObject({
+    finished: true,
+    closing: 0,
+  })
+  expect(incidents(r, cut, (t) => t * 720)[0].start).toBeCloseTo(1)
+  expect(
+    incidents(r, { ...cut, events: [{ key, resultLeadHours: 100 }] }, (t) => t * 720)[0].start,
+  ).toBeCloseTo(62)
+  r.meta.frames[0].hours = 110
+  expect(incidents(r, cut, (t) => t * 720)[0].start).toBe(0)
+  r.meta.frames[0].run = 0
+  expect(stage(r, moment(0, 10), e)).toBeUndefined()
+})

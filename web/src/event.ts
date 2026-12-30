@@ -4,6 +4,7 @@ import { short } from './common'
 import type { Player } from './player'
 export const eventTypes: Record<string, string> = {
   overrun: msg.overrun,
+  loss: msg.battleLoss,
   pocket_siege: msg.pocket,
   naval_battle: msg.eventNavalBattle,
   camp_change: msg.campSwitch,

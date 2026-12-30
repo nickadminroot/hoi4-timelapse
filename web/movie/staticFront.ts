@@ -302,7 +302,7 @@ export async function drawStaticFront(
     const keyWidth = right - keyX
     const colWidth = (keyWidth - (columns - 1) * 48) / columns
     label(
-      tr('Окружения, отсечения и оверраны', 'Encirclements, cut-offs and overruns'),
+      tr('Окружения, отсечения и потери дивизий', 'Encirclements, cut-offs and division losses'),
       keyX,
       keyY + 18,
       32,
@@ -326,8 +326,8 @@ export async function drawStaticFront(
     )
     label(
       tr(
-        '○ Котёл     ■ Отсечены по суше     ◆ Между сейвами     ▲ Оверран',
-        '○ Pocket     ■ Cut off by land     ◆ Between saves     ▲ Overrun',
+        '○ Котёл   ■ Отсечение   ◆ Между сейвами   ▲ Оверран   × Потери по журналу',
+        '○ Pocket   ■ Cut-off   ◆ Between saves   ▲ Overrun   × Journal estimate',
       ),
       keyX,
       keyY + 84,
@@ -381,7 +381,13 @@ export async function drawStaticFront(
       const p = repo.prov[e.sample.province]
       const place =
         repo.labels.cities[e.sample.province] ?? (p && repo.labels.states[p[3]]) ?? `#${e.sample.province}`
-      const symbol = { ring: '○', land: '■', inferred: '◆', overrun: '▲' }[e.type]
+      const symbol = {
+        ring: '○',
+        land: '■',
+        inferred: '◆',
+        overrun: '▲',
+        loss: '×',
+      }[e.type]
       label(`${symbol}  ${place}`, x + 100, y + 24, 26, 755, ink, colWidth - 300)
       label(
         e.overrun ? source(e.overrun.date) : date(e.sample.frame),
@@ -401,7 +407,9 @@ export async function drawStaticFront(
       if (e.overrun) {
         const direct = divisionCount(e.lost, e.estimate.lostTanks)
         label(
-          `${direct}  ·  ${fmt(e.sample.people)} ${tr('чел.', 'men')}`,
+          e.type === 'loss'
+            ? `${direct}  ·  ${msg.battlePeople} ${fmt(e.sample.people)}`
+            : `${direct}  ·  ${fmt(e.sample.people)} ${tr('чел.', 'men')}`,
           x,
           y + 96 + dy,
           22,

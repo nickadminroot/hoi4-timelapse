@@ -510,7 +510,7 @@ function layoutEvents(layer: MapLayer, events: Schedule['events'], m: Moment, se
       spec.resultLeadHours && sec >= end && e?.episode?.end === m.right.i + 1 && m.t
         ? { left: m.right, right: m.right, t: 0, clock: repo.clock[m.right.i] }
         : m
-    if (sample.left.i + 1 < event.frame) continue
+    if (!e && sample.left.i + 1 < event.frame) continue
     const info = e ? incidentBadge(repo, sample, e, spec, pocketArmor[spec.key]) : event.marker
     if (!info) continue
     const { id, badge } = info,

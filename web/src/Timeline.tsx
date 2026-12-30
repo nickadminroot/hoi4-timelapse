@@ -19,6 +19,7 @@ import {
 import { api, clamp, dateLabel, fmt, nearest, parts, type Occurrence, type Replay } from './data'
 import { usePlayer, type Player, speeds } from './player'
 import { Button, usePopup, vars } from './common'
+import { eventClock } from './episodes'
 import { eventName } from './event'
 import './timeline.css'
 export function DownloadLink({
@@ -155,7 +156,7 @@ function scaleMarks(r: Replay, a: number, b: number, w: number, marks: Player['b
       b - a > 24 * 120
     )
       continue
-    const t = r.clock[e.frame - 1]
+    const t = eventClock(r, e)
     if (t < a || t > b) continue
     candidates.push({ x: ((t - a) / (b - a)) * w, e, count: 1, frame: e.frame, kind: e.kind.split('_')[0] })
   }
@@ -250,11 +251,12 @@ function Trackbar({ p }: { p: Player }) {
       y = e.clientY - rect.top
     const pin =
       ((!drag.current || press) && y < 19 && marks.tracks.find((pt) => Math.abs(pt.x - u) < 7)) || undefined
-    const t = pin ? r.clock[pin.frame - 1] : a + (u / Math.max(1, w)) * span,
-      i = nearest(r.clock, t),
-      x = clamp((r.clock[i] - a) / span, 0, 1) * w
+    const t = pin?.e ? eventClock(r, pin.e) : pin ? r.clock[pin.frame - 1] : a + (u / Math.max(1, w)) * span,
+      i = pin ? pin.frame - 1 : nearest(r.clock, t),
+      x = pin?.x ?? clamp((r.clock[i] - a) / span, 0, 1) * w
     show({ x, at: i, pin })
-    if (press) p.jump(i + 1)
+    if (press && pin?.e && t !== r.clock[i] && p.page === 'map' && !e.shiftKey) p.seek(t)
+    else if (press) p.jump(i + 1)
     else if (drag.current) p.seek(t, p.page === 'reports' || e.shiftKey)
   }
   function down(e: PointerEvent<HTMLDivElement>) {
@@ -264,6 +266,7 @@ function Trackbar({ p }: { p: Player }) {
     project(e, true)
   }
   const at = hover && r.meta.frames[hover.at],
+    date = hover?.pin?.e ? r.date(eventClock(r, hover.pin.e)) : at?.date,
     label = hover?.pin?.label || (hover?.pin?.e ? eventName(p, hover.pin.e) : '')
   return (
     <div className="barline">
@@ -306,19 +309,20 @@ function Trackbar({ p }: { p: Player }) {
           </i>
         ))}
         <i className="now" style={{ left: hot }} />
-        {hover && at && (
+        {hover && at && date && (
           <>
             <i className="under" style={{ left: hover.x }} />
             <div className="seek-tip" style={vars({ left: clamp(hover.x - 99, -10, w - 188) })}>
               <div className="row between">
-                <b>{dateLabel(at.date, 'short')}</b>
+                <b>{dateLabel(date, 'short')}</b>
                 <span className="mono">№{at.frame}</span>
               </div>
               <small>
-                {at.date.slice(11)}
-                {msg.timelineFronts}
-                {at.fronts}
-                {at.delta_hours && at.delta_hours > 24 ? msg.gapInDays(fmt(at.delta_hours / 24, 1)) : ''}
+                {date.slice(11)}
+                {date === at.date
+                  ? msg.timelineFronts + at.fronts
+                  : ' · ' + dateLabel(at.date, 'numbers')}
+                {date === at.date && at.delta_hours && at.delta_hours > 24 ? msg.gapInDays(fmt(at.delta_hours / 24, 1)) : ''}
               </small>
               {label && (
                 <p>

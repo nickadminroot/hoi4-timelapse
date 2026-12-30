@@ -99,7 +99,7 @@ type Observation = Pocket['samples'][number]
 export type Incident = {
   sample: Observation
   ringStart?: number
-  type: 'ring' | 'land' | 'inferred' | 'overrun'
+  type: 'ring' | 'land' | 'inferred' | 'overrun' | 'loss'
   overrun?: { date: string; area: string; inPocket: number }
   count: number
   tags: string[]
@@ -188,14 +188,14 @@ export function incidents(
     // Tracks can merge with all their pockets. Attribute the incident once,
     // to its original contact, even when the same troops appear on a new one.
     if (!belongs(repo, row, saves.get(first.frame)!, e, first.province)) continue
-    if (ep.type === 'overrun') {
+    if (ep.type === 'overrun' || ep.type === 'loss') {
       const nearby = ep.nearby.filter((u) => u.until && saves.get(u.until)?.span === span)
       const { area, tanks } = overrunTotals(ep, nearby)
       const item: Incident = {
         sample: first,
         start: e.frame,
         end: e.frame,
-        type: 'overrun',
+        type: ep.type,
         overrun: { date: battleDate(ep.hours), area, inPocket: ep.inPocket },
         tags: e.members?.length ? e.members : [e.a],
         count: ep.lost,
@@ -261,12 +261,10 @@ export function incidents(
   for (const entry of found) {
     const { item, ids } = entry
     const parent =
-      ids.size && item.type !== 'overrun'
+      ids.size && !item.overrun
         ? kept.findIndex(
             (other) =>
-              other.item.type !== 'overrun' &&
-              other.item.end >= item.end &&
-              [...ids].every((id) => other.ids.has(id)),
+              !other.item.overrun && other.item.end >= item.end && [...ids].every((id) => other.ids.has(id)),
           )
         : -1
     if (parent >= 0) {

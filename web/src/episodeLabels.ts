@@ -25,7 +25,7 @@ export function episodeLabels(view: Overlay, m: Moment, o: Options, selected?: O
           !e.members?.some((tag) => m.left.data.nations[tag]?.[0] === o.filter))
       )
         return []
-      const value = stage(r, m, e, paper ? eventHold * eventHours : 60)
+      const value = stage(r, m, e, paper ? eventHold * eventHours : 60, e === selected)
       return value && r.prov[value.province] ? [{ e, id, ...value }] : []
     })
     .sort(

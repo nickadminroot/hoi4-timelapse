@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from math import inf, nextafter
 from typing import NamedTuple
 
-from .episodes import Land, encirclements
+from .episodes import Land, changed_id, encirclements
 from .front_activity import unique_reports
 
 
@@ -206,25 +206,6 @@ def _strands(active, n, position, neighbors):
         active[side, p].record(n, troops, position.units)
 
 
-def _changed_id(db, n, u):
-    # A new ID with the same numbered or named formation at exactly the
-    # same spot is ambiguous. Never infer identity from template alone.
-    return (
-        db.execute(
-            """SELECT 1 FROM units a JOIN units b
-      ON b.frame=a.frame+1 AND b.kind='D' AND b.tag=a.tag AND b.province=a.province
-      AND b.people=a.people AND b.template=a.template
-      WHERE a.frame=? AND a.kind='D' AND a.unit=? AND
-      ((a.name!='' AND b.name=a.name) OR
-       (a.name_order>0 AND a.name_order=b.name_order AND a.name_type=b.name_type))
-      AND NOT EXISTS (SELECT 1 FROM units x WHERE x.frame=a.frame AND x.kind='D' AND x.unit=b.unit)
-      LIMIT 1""",
-            (n - 1, u),
-        ).fetchone()
-        is not None
-    )
-
-
 def _origin(db, n, u, d):
     tags = {
         t
@@ -391,7 +372,7 @@ def _check(db, n, u, old, new, times, neighbors, combat, periods, event, strand)
         why = "surrenderOrWithdrawal"
     elif new.sides.get(d.host, side) != side:
         why = "sideChange"
-    elif _changed_id(db, n, u):
+    elif changed_id(db, n, u):
         why = "possibleReplacement"
     elif not (observed or entry or last_exit or cut):
         why = "noSeverance"

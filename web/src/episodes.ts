@@ -27,31 +27,50 @@ export type Naval = {
   sunk: { frame: number; tag: string; name: string; kind: string; side: number }[]
   lost: number[]
 }
-type LostDivision = Pocket['roster'][number] & { tank: boolean | null; province: number; people: number }
-export type Overrun = Omit<Pocket, 'type' | 'roster'> & {
-  type: 'overrun'
-  hours: number
-  roster: LostDivision[]
-  nearby: (LostDivision & { hours: number })[]
-  inPocket: number
+type LostDivision = Pocket['roster'][number] & {
+  tank: boolean | null
+  province: number
+  people: number
 }
-export type Episode = Pocket | Naval | Overrun
+export type JournalLoss = Omit<Pocket, 'type' | 'roster'> &
+  ({ type: 'overrun' } | { type: 'loss' }) & {
+    battles?: {
+      hours: number
+      frame: number
+      province: number
+      people: number
+      opposing: number
+      tags: string[]
+      enemy: string[]
+      attacker: boolean
+      stockMatch: number
+      before: number
+      group: number
+      ids: number[]
+    }[]
+    hours: number
+    roster: LostDivision[]
+    nearby: (LostDivision & { hours: number })[]
+    inPocket: number
+  }
+export type Episode = Pocket | Naval | JournalLoss
 
 // HOI4 has no leap days. A report can predate its save by several weeks.
 export function battleDate(hours: number) {
   const year = 365 * 24
   return addHours(`${Math.floor(hours / year) - 5000}-01-01 00:00`, hours % year)
 }
-export function overrunTotals(ep: Overrun, nearby = ep.nearby) {
+export function overrunTotals(ep: JournalLoss, nearby = ep.nearby) {
   const tanks = ep.roster.filter((u) => u.tank).length
   const total = ep.lost + nearby.length
   const armor = tanks + nearby.filter((u) => u.tank).length
-  const direct = msg.overrunLoss(ep.lost, tanks)
+  const direct = (ep.type === 'loss' ? '≈ ' : '') + msg.overrunLoss(ep.lost, tanks)
   const area = nearby.length ? `${msg.overrunArea} ≈ ${msg.overrunLoss(total, armor)}` : ''
   return { direct, area, total, armor, tanks }
 }
 export const results: Record<string, string> = {
   overrun: msg.overrun,
+  loss: msg.battleLoss,
   relieved: msg.encirclementBroken,
   escaped: msg.breakout,
   destroyed: msg.pocketEliminated,
@@ -73,12 +92,12 @@ export function forces(v: number[]) {
   return v.map((n) => n || '—').join(' : ')
 }
 export function starts(ep: Episode) {
-  if (ep.type === 'overrun') return overrunTotals(ep).direct
+  if (ep.type === 'overrun' || ep.type === 'loss') return overrunTotals(ep).direct
   if (ep.type === 'pocket') return msg.divisionsAndTroops(fmt(ep.samples[0].count), fmt(ep.samples[0].people))
   return ep.samples.length ? msg.shipCount(forces(ep.samples[0].count)) : msg.lossLogOnly
 }
 export function outcome(ep: Episode) {
-  if (ep.type === 'overrun') {
+  if (ep.type === 'overrun' || ep.type === 'loss') {
     const { direct, area } = overrunTotals(ep)
     return [direct, area].filter(Boolean).join(' · ')
   }
@@ -95,7 +114,8 @@ export function lastFrame(e: Occurrence) {
 export function episodeKey(e: Occurrence) {
   const ep = e.episode
   if (!ep) return ''
-  if (ep.type === 'overrun') return `overrun-${e.frame}-${e.province}-${ep.hours}-${e.members?.join('-')}`
+  if (ep.type === 'overrun' || ep.type === 'loss')
+    return `${ep.type}-${e.frame}-${e.province}-${ep.hours}-${e.members?.join('-')}${ep.type === 'loss' ? '-' + ep.roster[0].id : ''}`
   // Battle IDs get reused across sea zones and runs, sometimes on the same day.
   return ep.type === 'naval' ? `sea-${ep.number}-${e.province}-${e.frame}` : `ring-${e.frame}-${e.province}`
 }
@@ -105,17 +125,38 @@ export function site(e: Occurrence, frame: number) {
 export function present(e: Occurrence, frame: number) {
   return frame >= e.frame && frame <= lastFrame(e)
 }
+// A land report dates the end of the combat, often well before the next
+// save. Keep the save index for links, and never backdate into another run.
+export function eventClock(r: Replay, e: Occurrence) {
+  const i = e.frame - 1,
+    ep = e.episode
+  if (i > 0 && (ep?.type === 'overrun' || ep?.type === 'loss')) {
+    const left = r.meta.frames[i - 1],
+      right = r.meta.frames[i]
+    if (left.run === right.run && left.hours <= ep.hours && ep.hours < right.hours)
+      return r.clock[i - 1] + ep.hours - left.hours
+  }
+  return r.clock[i]
+}
 // Use the replay clock for every animation, including rewinds and frame jumps.
 // Only resolved episodes have an afterimage, and never on the next branch.
-export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * eventHours) {
+export function stage(
+  r: Replay,
+  m: Moment,
+  e: Occurrence,
+  linger = eventHold * eventHours,
+  selected = false,
+) {
   const ep = e.episode
-  if (!ep || !e.province || m.left.i + 1 < e.frame || r.meta.frames[e.frame - 1].run !== m.left.stamp.run)
-    return
+  if (!ep || !e.province || r.meta.frames[e.frame - 1].run !== m.left.stamp.run) return
   const now = m.clock,
-    start = r.clock[e.frame - 1],
-    end = ep.end ? r.clock[ep.end - 1] : Infinity
+    start = eventClock(r, e),
+    end = ep.end === e.frame ? start : ep.end ? r.clock[ep.end - 1] : Infinity
+  if (now < start) return
+  // Opening a card at its original save should still locate an old report.
+  const pinned = selected && now === r.clock[e.frame - 1] && start < now
   const age = now - start,
-    closing = now - end
+    closing = pinned ? 0 : now - end
   if (closing >= linger || (!ep.end && m.left.i + 1 > lastFrame(e))) return
   const i = Math.max(
     0,
@@ -133,15 +174,18 @@ export function stage(r: Replay, m: Moment, e: Occurrence, linger = eventHold * 
   const opacity = 1 - ease((closing - 32) / 28)
   const timing = { province, finished, opacity, intro, age, closing }
   const values: { sign: Sign; value: string }[] = []
-  if (ep.type === 'overrun') {
+  if (ep.type === 'overrun' || ep.type === 'loss') {
     const { tanks } = overrunTotals(ep)
-    values.push({ sign: 'lost', value: fmt(ep.lost) })
+    values.push({
+      sign: 'lost',
+      value: (ep.type === 'loss' ? '≈' : '') + fmt(ep.lost),
+    })
     if (tanks) values.push({ sign: 'tank', value: fmt(tanks) })
     return {
       ...timing,
       parties: [e.members?.length ? e.members : [e.a]],
-      sign: 'overrun' as const,
-      title: msg.overrun,
+      sign: ep.type === 'loss' ? ('lost' as const) : ('overrun' as const),
+      title: results[ep.type],
       detail: outcome(ep),
       values,
     }

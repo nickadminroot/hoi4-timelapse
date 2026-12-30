@@ -306,6 +306,11 @@
   font-size: 12px;
   padding: 4px 0;
 }
+.episode-history .combat-report {
+  padding: 8px 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 .episode-history details {
   border-block-start: 1px solid var(--line);
   padding: 3px 0;

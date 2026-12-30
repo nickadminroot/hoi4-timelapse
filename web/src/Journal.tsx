@@ -4,6 +4,7 @@ import {
   Anchor,
   ChevronsRight,
   Crosshair,
+  Skull,
   ArrowDown,
   ArrowUp,
   Bookmark,
@@ -29,10 +30,11 @@ import { Button, Field, short, vars } from './common'
 import { eventTypes } from './event'
 import { DownloadLink } from './Timeline'
 import { EpisodeHistory } from './EpisodeHistory'
-import { site, present, location, outcome, results, starts } from './episodes'
+import { site, present, location, outcome, results, starts, battleDate, eventClock } from './episodes'
 import './journal.css'
 
 const kinds = {
+  loss: [msg.battleLosses, Skull, '#ff9670'],
   overrun: [msg.overruns, ChevronsRight, '#ffaf70'],
   pocket: [msg.pockets, Crosshair, '#ff9d84'],
   naval: [msg.navalBattles, Anchor, '#8ad6ff'],
@@ -86,8 +88,8 @@ function stories(p: Player) {
       const ep = e.episode
       title = ep.type !== 'naval' ? `${place} · ${e.members?.map(name).join(', ')}` : `${place} · ${a} × ${b}`
       detail =
-        ep.type === 'overrun'
-          ? outcome(ep)
+        ep.type === 'overrun' || ep.type === 'loss'
+          ? battleDate(ep.hours).slice(11) + ' · ' + outcome(ep)
           : `${starts(ep)} · ${ep.type === 'naval' ? outcome(ep) : results[ep.reason]}`
     } else if (group === 'faction') {
       title = b
@@ -133,6 +135,17 @@ function stories(p: Player) {
               ? [e.episode.number, ...e.episode.sunk.map((s) => s.name)]
               : e.episode.roster.map((u) => u.id)),
             ...(e.episode.type === 'overrun' ? e.episode.nearby.map((u) => u.id) : []),
+            ...(e.episode.type === 'overrun' || e.episode.type === 'loss'
+              ? [
+                  battleDate(e.episode.hours),
+                  ...(e.episode.battles ?? []).flatMap((b) => [
+                    battleDate(b.hours),
+                    b.province,
+                    ...b.tags,
+                    ...b.enemy,
+                  ]),
+                ]
+              : []),
           ]
         : []),
       stamp(frame).date,
@@ -169,7 +182,8 @@ function stories(p: Player) {
     sel: mark.sel,
     mark,
   }))
-  return [...marks, ...r.meta.events.map(entry)].sort((a, b) => a.frame - b.frame)
+  const clock = (e: Story) => (e.entry ? eventClock(r, e.entry) : r.clock[e.frame - 1])
+  return [...marks, ...r.meta.events.map(entry)].sort((a, b) => clock(a) - clock(b) || a.frame - b.frame)
 }
 function go(p: Player, e: Story, open = false) {
   const r = p.repo
@@ -215,7 +229,7 @@ function StoryRow({
   const selected: Story =
     chosen && e.entry ? { ...e, frame: p.i + 1, sel: { kind: 'province', id: site(e.entry, p.i + 1) } } : e
   const [group, Icon, col] = kinds[e.group],
-    s = p.repo.meta.frames[e.frame - 1],
+    date = e.entry ? p.repo.date(eventClock(p.repo, e.entry)) : p.repo.meta.frames[e.frame - 1].date,
     track = e.sel.kind === 'front' ? e.sel.track : 0
   return (
     <article
@@ -225,8 +239,8 @@ function StoryRow({
     >
       <button className="j-line" onClick={() => jump(e)} title={msg.goToSaveNumber(e.frame)}>
         <time>
-          <b>{dateLabel(s.date, 'mini')}</b>
-          <span>{s.date.slice(0, 4)}</span>
+          <b>{dateLabel(date, 'mini')}</b>
+          <span>{date.slice(0, 4)}</span>
         </time>
         <span className="j-point">
           <i aria-label={group}>

@@ -1,7 +1,13 @@
 import type { Snapshot } from '../src/data'
 import type { Incident } from './staticFrontData'
 
-export type Contacts = { line: number[] | null; rings: number; cutOff: number; overruns: number }
+export type Contacts = {
+  line: number[] | null
+  rings: number
+  cutOff: number
+  overruns: number
+  losses: number
+}
 
 // Compute the figures for the header only. The moving map uses the continuous
 // advance field, which can be well ahead of the last observed province edges.
@@ -32,12 +38,14 @@ export function contactCounts(
     }
   let rings = 0,
     cutOff = 0,
-    overruns = 0
+    overruns = 0,
+    losses = 0
   for (const e of events) {
     if (e.start > frame) continue
-    if (e.type === 'overrun') overruns++
+    if (e.type === 'loss') losses += e.lost
+    else if (e.type === 'overrun') overruns++
     else if (e.type === 'ring' && frame >= (e.ringStart ?? e.sample.frame)) rings++
     else cutOff++
   }
-  return { line, rings, cutOff, overruns }
+  return { line, rings, cutOff, overruns, losses }
 }

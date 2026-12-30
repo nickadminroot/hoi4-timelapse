@@ -153,3 +153,28 @@ test('an instant overrun has its own marker, exact journal date and separate loc
   expect(show(eventHold * eventHours)).toBeUndefined()
   expect(show(0)?.finished).toBe(true)
 })
+
+test('a journal match without an overrun keeps a separate estimate and stable link', () => {
+  const e = {
+    ...pocket,
+    kind: 'loss',
+    members: ['GER'],
+    episode: {
+      type: 'loss',
+      reason: 'loss',
+      hours: 60799147,
+      end: 1,
+      lost: 1,
+      roster: [{ id: 8, tank: true }],
+      nearby: [],
+      samples: [{ frame: 1, province: 5 }],
+    },
+  } as Occurrence
+  const v = stage(repo, { left: { i: 0, stamp: { run: 1 } }, clock: 0 } as Moment, e)!
+  expect(episodeKey(e)).toBe(`loss-1-${e.province}-60799147-GER-8`)
+  expect(episodeBadge(e, v)).toMatchObject({
+    icon: 'lost',
+    title: 'Вероятная гибель дивизий',
+    rows: [[{ flags: ['GER'] }, { icon: 'lost' }, '≈ 1 див. (1 танк.)']],
+  })
+})

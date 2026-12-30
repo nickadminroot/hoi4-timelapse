@@ -367,7 +367,8 @@ function viewport(
       p.pause()
       const evt = r.meta.events[m.episode]
       const end = evt.episode?.end
-      if (end && p.m.clock > r.clock[end - 1]) p.jump(end)
+      if (p.m.clock < r.clock[evt.frame - 1]) p.jump(evt.frame)
+      else if (end && p.m.clock > r.clock[end - 1]) p.jump(end)
       p.story = 'e' + m.episode
       p.open('events')
       if (k.kind === 'province') place(k.id, cam.scale)
@@ -760,7 +761,10 @@ function Legend({ p, scale }: { p: Player; scale: number }) {
 function Hint({ p, mark: m, size }: { p: Player; mark: Mark; size: HTMLDivElement }) {
   const { repo: r, s } = p,
     k = m.sel!,
-    event = m.episode !== undefined ? stage(r, p.m, r.meta.events[m.episode]) : undefined,
+    event =
+      m.episode !== undefined
+        ? stage(r, p.m, r.meta.events[m.episode], undefined, p.episode === r.meta.events[m.episode])
+        : undefined,
     tag = k.kind === 'province' ? r.codes[s.controller[k.id]] : '',
     n = k.kind === 'province' ? atProvince(p.m, k.id, p.options.filter) : undefined
   const title = event?.title ?? (k.kind === 'province' ? r.city(k.id) : p.title(k)),

@@ -77,9 +77,11 @@ def scan(root, first, last, query, view, kinds, language="ru"):
                     province = e["province"]
                     if ep["type"] == "naval":
                         key = f"sea-{ep['number']}-{province}-{n}"
-                    elif ep["type"] == "overrun":
+                    elif ep["type"] in ("overrun", "loss"):
                         members = "-".join(e["members"])
-                        key = f"overrun-{n}-{province}-{ep['hours']}-{members}"
+                        key = f"{ep['type']}-{n}-{province}-{ep['hours']}-{members}"
+                        if ep["type"] == "loss":
+                            key += f"-{ep['roster'][0]['id']}"
                     else:
                         key = f"ring-{n}-{province}"
                     row["episodeKey"] = key

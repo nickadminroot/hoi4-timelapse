@@ -1533,6 +1533,14 @@ export const en: typeof ru = {
   noDataForTheSelectedDates: 'No data for the selected dates',
 
   // Journal
+  battleLoss: 'Likely division losses',
+  battleLosses: 'Division losses',
+  battleLossNote:
+    'These divisions disappeared between saves. Their manpower and equipment match reported combat losses. The time shown is the end of combat. The exact time and cause of destruction are unknown.',
+  battleMatch: (men, size, match) =>
+    `Last snapshot · ${size} div., ${men} men. Equipment match by model · ${match}%`,
+  battlePeople: 'Combat losses, men',
+  battleIds: 'Identified by ID',
   overrun: 'Overrun',
   overruns: 'Overruns',
   overrunNearby: 'Other nearby losses',
@@ -1541,7 +1549,7 @@ export const en: typeof ru = {
   overrunNote:
     'The journal records the destruction of retreating divisions. IDs and types are inferred from their last snapshot.',
   overrunNearbyNote:
-    'The 72-hour estimate includes other divisions that disappeared nearby and match reported manpower and equipment losses. These reports have no overrun flag.',
+    'The 72-hour estimate includes other divisions that disappeared nearby and match reported manpower and equipment losses. The times shown are the ends of battles. The exact time and cause of destruction are unknown.',
   overrunOverlap: (n) => `Already counted in pocket losses · ${n} div.`,
   overrunLoss: (n, tanks) => `${n} div.` + (tanks ? ` (${tanks} arm.)` : ''),
   pockets: 'Pockets',
@@ -1877,8 +1885,8 @@ export const en: typeof ru = {
   sideStrength: 'Side strength',
   configureLabels: 'Configure labels',
   mapIcons: 'Map icons',
-  pocketsBattlesAndCityCaptures: 'Pockets, overruns, battles and city captures',
-  pocketsAndNavalBattles: 'Pockets, overruns and naval battles',
+  pocketsBattlesAndCityCaptures: 'Pockets, overruns, division losses, battles and city captures',
+  pocketsAndNavalBattles: 'Pockets, overruns, division losses and naval battles',
   geography: 'Geography',
   capacityCiv: 'Available civilian factories',
   capacityMil: 'Available military factories',
