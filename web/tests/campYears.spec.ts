@@ -172,6 +172,42 @@ test('six annual sheets preserve the selected scene, camp order, IC geometry and
   expect(f.glyphs).toContain('tanks')
 })
 
+test('IC-only aid keeps the sender’s tank icon and count in both receipts and balance', async () => {
+  const f = fixture(4)
+  const [from, to] = f.sides
+  f.stats.lendLease = {
+    flows: [
+      {
+        from,
+        to,
+        frame: 3,
+        year: 1940,
+        source: 'diplomacy',
+        group: 'unknown',
+        type: 'unknown',
+        units: null,
+        ic: 17,
+      },
+    ],
+    losses: [],
+    significant: false,
+  }
+  await f
+    .sheets()
+    .find((s) => s.key === 'production')!
+    .draw()
+  const sender = f.bars[0]
+  const x = sender.x + sender.w / 2
+  const labels = f.numbers.filter((label) => label.x === x)
+  expect(labels.map((n) => n.text)).toEqual(expect.arrayContaining(['83', '9', '+33', '+8', '−17 IC']))
+  for (const count of ['9', '+8']) {
+    const y = labels.find((label) => label.text === count)!.y
+    expect(f.icons.some((icon) => icon.x === x && y > icon.y + 17 && y < icon.y + 30)).toBe(true)
+  }
+  expect(f.glyphs).toContain('unknown')
+  expect(f.labels).toContain('+17 IC')
+})
+
 test('seven years and three camps keep icons above figures, including small callouts', async () => {
   const f = fixture(3)
   f.stats.years = [1936, 1937, 1938, 1939, 1940, 1941, 1942]

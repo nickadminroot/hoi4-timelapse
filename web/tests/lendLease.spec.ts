@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { annualBalance, balanceBands } from '../movie/annualBalance'
+import { annualBalance, balanceBands, stackValue } from '../movie/annualBalance'
 import type { Side, Totals } from '../movie/finaleData'
 import { leaseLegend } from '../movie/lendLeasePage'
 import type { PageArt } from '../movie/pageArt'
@@ -105,4 +105,42 @@ test('lend-lease figures follow the route even on a wide sheet', () => {
   leaseLegend(art, chart, 100, 250, 2500)
   expect(calls.at(-1)![1] - calls.at(-2)![1]).toBe(250 + 28)
   expect(calls.at(-1)![5]).toBe('left')
+})
+
+test('a transfer with only IC preserves known types, donor credit and the signed deficit', () => {
+  const stats = report()
+  stats.lendLease!.flows.push({
+    ...stats.lendLease!.flows[0],
+    group: 'unknown',
+    type: 'unknown',
+    units: null,
+    ic: 17,
+  })
+  const chart = annualBalance({} as Replay, {} as Scene, stats, 'production', sides)
+  const [sender, receiver] = chart.columns[0]
+  expect(sender.value).toBe(249)
+  expect(receiver.value).toBe(451)
+  expect(sender.bands.map((b) => [b.key, b.amount, b.units?.value])).toEqual([
+    ['general', 46, 92],
+    ['air', 140, 7],
+    ['tanks', 80, 8],
+    ['unknown', -17, null],
+  ])
+  expect(receiver.bands).toContainEqual({ key: 'unknown', amount: 17, donor: 'F:A', units: { value: null } })
+  expect(stackValue(sender)).toBe(266)
+  const { gain, deficit, net } = balanceBands(sender, chart.losses!.columns[0][0], 'production')
+  expect(deficit.bands).toEqual([{ key: 'unknown', amount: 17, units: { value: null } }])
+  expect(gain.value! - deficit.value!).toBe(net)
+  expect(net).toBe(114)
+})
+
+test('stock deliveries exceeding this year’s production leave other families intact', () => {
+  const stats = report()
+  stats.lendLease!.flows[0].ic = 120
+  stats.lendLease!.flows[0].units = 12
+  const chart = annualBalance({} as Replay, {} as Scene, stats, 'production', sides)
+  const sender = chart.columns[0][0]
+  expect(sender.bands.map((b) => b.amount)).toEqual([46, 140, -20])
+  expect(stackValue(sender)).toBe(186)
+  expect(sender.value).toBe(166)
 })

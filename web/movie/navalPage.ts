@@ -8,15 +8,16 @@ import { face, sans } from './sidebar'
 import { profile } from './shipProfiles'
 
 const classes: Dict<string> = {
-  carrier: tr('Авианосцы', 'Carriers'),
-  battleship: tr('Линкоры', 'Battleships'),
-  battle_cruiser: tr('Линейные крейсеры', 'Battlecruisers'),
-  heavy_cruiser: tr('Тяжёлые крейсеры', 'Heavy cruisers'),
+  destroyer: tr('Эсминцы', 'Destroyers'),
   light_cruiser: tr('Лёгкие крейсеры', 'Light cruisers'),
   cruiser: tr('Крейсеры', 'Cruisers'),
-  destroyer: tr('Эсминцы', 'Destroyers'),
-  submarine: tr('Подводные лодки', 'Submarines'),
+  heavy_cruiser: tr('Тяжёлые крейсеры', 'Heavy cruisers'),
+  battle_cruiser: tr('Линейные крейсеры', 'Battlecruisers'),
+  battleship: tr('Линкоры', 'Battleships'),
+  carrier: tr('Авианосцы', 'Carriers'),
   other: msg.other,
+  submarine: tr('Подводные лодки', 'Submarines'),
+  convoy: tr('Конвои', 'Convoys'),
 }
 const red = '#ae342a',
   paper = '#fbfaf2',
@@ -71,6 +72,27 @@ export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple 
   const cost = (metric: NavalMetric, kind: string) =>
     metric.classes[kind] ?? (quantity(metric, kind) === 0 ? 0 : null)
   const rows = kinds.map((key) => {
+    if (key === 'convoy') {
+      // Convoys are a pool. They cannot be matched to individual hulls.
+      const start = data.convoyStart ?? null
+      const made = quantity(data.output, key)
+      const live = data.convoyOwned,
+        lost = data.convoyLost
+      return {
+        start,
+        extra: 0,
+        remaining: live.units ?? null,
+        made,
+        total: sum([start, made]),
+        sunk: lost.units ?? null,
+        liveIC: live.value,
+        lostIC: lost.value,
+        pricedIC: (live.value ?? 0) + (lost.value ?? 0),
+        partialIC: live.value == null || lost.value == null || live.lower || lost.lower,
+        lower: !!(data.output.classUnits?.convoy?.unitsLower || live.unitsLower || lost.unitsLower),
+        estimated: false,
+      }
+    }
     const stock = data.fleet?.classes[key]
     const start = data.fleet ? (stock?.start ?? 0) : null
     const count = data.output.classUnits?.[key]
@@ -139,6 +161,7 @@ function sideArt(
   matched: boolean,
   triple: boolean,
   rowOffset: number,
+  convoys: boolean,
 ) {
   const fullLedger = !matched
   const right = index !== 0
@@ -212,7 +235,7 @@ function sideArt(
       a.label(
         tr('Извне +', 'Other +') + fmt(row.extra),
         x(384),
-        y + 0.52 * rowOffset + 22,
+        y + Math.min(30, 1.46 * rowOffset),
         20,
         650,
         'center',
@@ -258,7 +281,9 @@ function sideArt(
   function extra(row: Row) {
     const arrivals = Object.entries(data.fleet?.arrivals ?? {}),
       added = arrivals.reduce((n, [, v]) => n + v, 0)
-    const sunk = row.sunk == null || data.lost.units == null ? null : data.lost.units - row.sunk
+    const remaining = sum([data.owned.units, convoys ? data.convoyOwned.units : 0])
+    const losses = sum([data.lost.units, convoys ? data.convoyLost.units : 0])
+    const sunk = row.sunk == null || losses == null ? null : losses - row.sunk
     if (triple) {
       const y = right ? 939 + shift * 26 : 939
       a.bar(x(edge), y - 13, dir * 6, 26, tone)
@@ -274,9 +299,9 @@ function sideArt(
         adjustments.push(tr('Разница ', 'Balance ') + (change > 0 ? '+' : '−') + fmt(Math.abs(change)))
       a.label(adjustments.join(' · '), x(330), y, 23, 650, 'center', ink, 211)
       a.label(tr('В строю', 'In service'), x(498), y, 22, 590, 'center', muted, 100)
-      a.label(fmt(data.owned.units), x(578), y, 29, 800, 'center', color, 70)
+      a.label(fmt(remaining), x(578), y, 29, 800, 'center', color, 70)
       a.label(tr('Потоплено', 'Sunk'), x(670), y, 22, 590, 'center', muted, 113)
-      a.label(fmt(data.lost.units), x(769), y, 29, 800, 'center', red, 76)
+      a.label(fmt(losses), x(769), y, 29, 800, 'center', red, 76)
       return
     }
     if (matched && added) {
@@ -318,9 +343,9 @@ function sideArt(
       )
     }
     a.label(tr('В строю к концу партии', 'Fleet at game end'), x(edge), 967, 26, 620, align, muted, 263)
-    a.label(fmt(data.owned.units), x(355), 967, 35, 800, align, color, 100)
+    a.label(fmt(remaining), x(355), 967, 35, 800, align, color, 100)
     a.label(tr('Всего потоплено', 'All sunk'), x(500), 967, 26, 620, align, muted, 186)
-    a.label(fmt(data.lost.units), x(axis - 14), 967, 35, 800, inside, red, 100)
+    a.label(fmt(losses), x(axis - 14), 967, 35, 800, inside, red, 100)
   }
   return { title, numbers, bar, extra, tone }
 }
@@ -331,32 +356,22 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: NavalSid
     ? selected.map((side) => a.stats.naval![side])
     : []
   const matched = fleets.every((data) => data.fleet?.matched)
+  // Use the same class order for every campaign, independent of cost.
   const kinds = Object.keys(classes).filter((key) =>
     fleets.some(
       (data) =>
+        (key === 'convoy' && (data.convoyStart || data.convoyOwned.units || data.convoyLost.units)) ||
         data.fleet?.classes[key] ||
         [data.output, data.owned, data.lost].some(
           (metric) => metric.classUnits?.[key]?.units || metric.classes[key],
         ),
     ),
   )
-  // Keep one order and scale across all fleets, even when leaders differ by class.
-  const weight = (kind: string) =>
-    fleets.reduce((total, data) => {
-      const item = data.fleet?.classes[kind]
-      return (
-        total +
-        (matched
-          ? (item?.liveIC ?? 0) + (item?.lostIC ?? 0)
-          : (data.owned.classes[kind] ?? 0) + (data.lost.classes[kind] ?? 0))
-      )
-    }, 0)
-  kinds.sort((left, right) => weight(right) - weight(left))
   const height = 608 / Math.max(1, kinds.length)
   const triple = selected.length === 3
   const columns = fleets.map((data, i) => ({
     ...fleetRows(data, kinds, matched, triple),
-    ...sideArt(a, selected[i], i, matched, triple, Math.min(21, height * 0.238)),
+    ...sideArt(a, selected[i], i, matched, triple, Math.min(21, height * 0.238), kinds.includes('convoy')),
   }))
   const max = Math.max(1, ...columns.flatMap((c) => c.rows.map((row) => row.pricedIC)))
   const partial = columns.some((col) => col.totals.estimated || col.totals.lower)
@@ -417,7 +432,7 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: NavalSid
           ? tr('≥ Учтена только известная стоимость', '≥ Priced ships only')
           : print && partial
             ? tr('Часть выпуска восстановлена по сейвам', 'Some builds inferred from saves')
-            : tr('Без конвоев и переоборудований', 'Excludes convoys and refits'),
+            : tr('Без переоборудований', 'Excludes refits'),
         edge,
         1032,
         24,

@@ -12,7 +12,7 @@ import {
   type Side,
   type Totals,
 } from './finaleData'
-import { combine, type Quantity } from './quantities'
+import { combine, quantityText, type Quantity } from './quantities'
 import type { AnnualMetric, Scene } from './scene'
 
 export type Annual = Comparison & { losses?: Pick<Comparison, 'columns' | 'totals'> }
@@ -22,7 +22,9 @@ type Measure = Omit<Column, 'bands'>
 // together, including zeroes after the first activity and the full totals.
 export function activeYears(full: Annual) {
   const offset = full.columns.findIndex((rows, i) =>
-    [...rows, ...(full.losses?.columns[i] ?? [])].some((r) => r.value || r.units?.value),
+    [...rows, ...(full.losses?.columns[i] ?? [])].some(
+      (r) => r.value || r.units?.value || r.bands.some((b) => b.amount),
+    ),
   )
   if (offset <= 0) return { chart: full, offset: 0 }
   const { losses } = full
@@ -38,6 +40,12 @@ export function activeYears(full: Annual) {
 
 export function reading(row: Measure, metric: AnnualMetric): Quantity {
   return metric === 'production' || metric === 'casualties' ? row : (row.units ?? { value: null })
+}
+
+export function bandText(band: Band, metric: AnnualMetric, net: boolean, dir: number) {
+  if (metric === 'casualties') return fmt(band.amount)
+  if (band.key === 'unknown') return `${net ? signed(-dir * band.amount) : fmt(band.amount)} IC`
+  return net ? signed(band.units?.value ?? null) : quantityText(band.units ?? { value: null })
 }
 
 export function balanceValue(made: Quantity, lost: Quantity) {
@@ -212,6 +220,14 @@ export function balanceBands(made: Column, lost: Column, metric: AnnualMetric) {
   return { net, gain, deficit }
 }
 
+// A transfer can debit an unknown type or draw from last year's stock.
+// Preserve the other types at their original IC height. The signed debit
+// remains in the total and in the deficit half of the balance.
+export function stackValue(row: Column) {
+  const debit = row.bands.reduce((sum, b) => sum + Math.min(0, b.amount), 0)
+  return Math.max(0, (row.value ?? 0) - debit)
+}
+
 // Use the extrema of both stacks, not just their net. Gains and deficits
 // in different classes can cancel completely. All four spans share px/IC.
 export function annualGeometry(
@@ -220,7 +236,7 @@ export function annualGeometry(
   bottom: number,
   separation: number,
 ) {
-  const peak = (rows: Column[][]) => Math.max(0, ...rows.flat().map((r) => r.value ?? 0))
+  const peak = (rows: Column[][]) => Math.max(0, ...rows.flat().map(stackValue))
   const changes = losses
     ? columns.map((pair, i) => pair.map((row, j) => balanceBands(row, losses.columns[i][j], metric)))
     : []

@@ -22,6 +22,8 @@ import { quantityText, rowQuantities } from './quantities'
 import { contrast } from './sectorLabel'
 import {
   annualBalance,
+  stackValue,
+  bandText,
   annualGeometry,
   activeYears,
   balanceText,
@@ -112,6 +114,7 @@ const tint: Dict<number> = {
   general: 0,
   air: 0.36,
   tanks: 0.68,
+  unknown: 0.84,
   infantry: 0,
   guns: 0.19,
   support: 0.36,
@@ -127,6 +130,7 @@ const tint: Dict<number> = {
 const keyNames: Dict<string> = {
   ...equipmentName,
   ...groups,
+  unknown: tr('Ленд-лиз без разбивки, IC', 'Unclassified lend-lease, IC'),
   capitalShip: tr('Крупные корабли', 'Capital ships'),
   cruiser: tr('Крейсеры', 'Cruisers'),
   escort: tr('Эсминцы', 'Destroyers'),
@@ -547,11 +551,12 @@ export class Finale extends PageArt {
       this.bar(x - w / 2, base, w, dir * height, this.accent[side])
       return
     }
-    const sum = row.bands.reduce((n, b) => n + b.amount, 0)
+    const sum = row.bands.reduce((n, b) => n + Math.max(0, b.amount), 0)
     let y = base
-    for (const [i, { key, amount, units, donor }] of row.bands.entries()) {
+    for (const [i, band] of row.bands.entries()) {
+      const { key, amount, donor } = band
       const country = chart.metric === 'casualties' && key !== 'rest'
-      const fraction = amount / sum,
+      const fraction = amount < 0 ? 0 : amount / sum,
         h = height * fraction,
         gap =
           donor && i && donor !== row.bands[i - 1].donor
@@ -565,15 +570,8 @@ export class Finale extends PageArt {
       this.bar(x - w / 2, y + dir * gap, w, dir * (h - gap), color)
       y += dir * h
       const available = h - gap
-      if (available < 4) continue
-      const amountText =
-        chart.metric === 'casualties'
-          ? fmt(amount)
-          : balance
-            ? signed(units?.value ?? null)
-            : units
-              ? quantityText(units)
-              : '—'
+      if (available < 4 && amount >= 0 && key !== 'unknown') continue
+      const amountText = bandText(band, chart.metric, balance, dir)
       const hasIcon = key !== 'rest'
       const inside = amountText !== '—' && available >= (hasIcon ? bandHeight : 24) && w >= 37
       const { iconY, textY, size } = bandLabel(center, available)
@@ -591,11 +589,11 @@ export class Finale extends PageArt {
         if (inside)
           barLabel(this, amountText, x, hasIcon ? textY : center, 22, 710, 'center', foreground, w - 6)
         else if (amountText !== '—' && split === 1) {
-          const dir = side === this.annualSides[0] ? -1 : 1
+          const direction = side === this.annualSides[0] ? -1 : 1
           labels.push({
-            edge: x + (dir * w) / 2,
-            direction: dir,
-            center,
+            edge: x + (direction * w) / 2,
+            direction,
+            center: amount < 0 ? base + dir * height : center,
             side,
             text: amountText,
             size: available,
@@ -788,11 +786,15 @@ export class Finale extends PageArt {
           color = mix(this.accent[side], ink, 0.12)
         const draw = (row: Column, down: boolean) => {
           const progress = enter(t, (down ? 3.4 : 0.26) + 2.1 * start + j * 0.069, 1.15)
-          const h = (row.value ?? 0) * scale * progress
+          const h = stackValue(row) * scale * progress
           const split = enter(t, (down ? 5.1 : 2.25) + start, 0.92)
           const origin = base + (down ? gutter : -gutter)
           this.stack(row, side, cx, barW, origin, h, split, chart, down, labels)
-          const extent = (row.value ?? 0) * scale + 41
+          if (row.value != null && row.value >= 0 && row.bands.some((b) => b.amount < 0)) {
+            const at = origin - row.value * scale * progress
+            this.line(cx - barW / 2 - 2, at, cx + barW / 2 + 2, at, ink, 2)
+          }
+          const extent = stackValue(row) * scale + 41
           blocked.push({
             left: cx - barW / 2,
             right: cx + barW / 2,

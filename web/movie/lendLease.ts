@@ -82,8 +82,7 @@ export function receipts(
     // A closed agreement can leave IC without models. Never spread the
     // unknown share across known equipment. Stock exports can exceed output.
     const value = row.bands.reduce((s, b) => s + b.amount, 0)
-    if (row.bands.some((b) => b.amount < 0) || (row.value != null && Math.abs(value - row.value) > 0.001))
-      row.bands = []
+    if (row.value != null && Math.abs(value - row.value) > 0.001) row.bands = []
     else
       row.bands = row.bands.filter((b) => b.amount).sort((a, b) => keys.indexOf(a.key) - keys.indexOf(b.key))
   }
@@ -104,7 +103,7 @@ export function donorBands(made: Column[][], lost: Column[][], transfers: Return
     let band = cell.bands.find((b) => !b.donor && b.key === key)
     if (!band && key.includes('fighter')) band = cell.bands.find((b) => !b.donor && b.key === 'fighter')
     if (!band && key.includes('bomber')) band = cell.bands.find((b) => !b.donor && b.key === 'bomber')
-    if (!band || !band.amount) continue
+    if (!band || band.amount <= 0) continue
     const amount = Math.min(band.amount, flow.ic)
     const units = flow.units == null ? null : Math.min(band.units?.value ?? flow.units, flow.units)
     band.amount -= amount

@@ -31,6 +31,7 @@ export type NavalData = Record<
     lost: NavalMetric // confirmed ship losses, no convoys
     repairs: NavalMetric
     refits: NavalMetric
+    convoyStart?: number | null
     convoyLost: NavalMetric
     convoyOwned: NavalMetric
   }

@@ -255,7 +255,7 @@ const navalFamily: Dict<string> = {
 const ordered = {
   navalProduction: ships,
   navalLoss: ships,
-  production: ['general', 'air', 'tanks'],
+  production: ['general', 'air', 'tanks', 'unknown'],
   aircraftProduction: [
     'fighter',
     'heavy_fighter',

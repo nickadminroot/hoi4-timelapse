@@ -19,7 +19,7 @@ function navy() {
   } as unknown as NavalData[Side]
 }
 
-test('the fleet sum covers opening and built hulls, without grants, convoys or lost unpriced ships counted as zero IC', () => {
+test('the warship subtotal excludes grants and convoys and preserves unknown hull costs', () => {
   const { rows, totals } = fleetRows(navy(), ['destroyer', 'carrier', 'battleship'], true)
   expect(rows[0]).toMatchObject({
     start: 20,
@@ -33,6 +33,39 @@ test('the fleet sum covers opening and built hulls, without grants, convoys or l
   expect(rows[1]).toMatchObject({ start: 1, made: 0, total: 1, sunk: 0, liveIC: null })
   expect(rows[2]).toMatchObject({ start: 0, made: 0, total: 0, sunk: 0, liveIC: 0 })
   expect(totals).toMatchObject({ start: 21, made: 12, total: 33, sunk: 7, liveIC: null, lostIC: 900 })
+})
+
+test('convoy pools and losses contribute once even when the warship ledger matches', () => {
+  const data = navy()
+  data.convoyStart = 80
+  data.convoyOwned = { ...data.owned, units: 749, value: 3000, lower: false }
+  data.convoyLost = { ...data.lost, units: 50, value: 200, lower: false }
+  const { rows, totals } = fleetRows(data, ['destroyer', 'convoy'], true)
+  expect(rows[1]).toMatchObject({
+    start: 80,
+    made: 719,
+    total: 799,
+    remaining: 749,
+    sunk: 50,
+    pricedIC: 3200,
+  })
+  expect(totals).toMatchObject({
+    start: 100,
+    made: 731,
+    total: 831,
+    remaining: 778,
+    sunk: 57,
+    pricedIC: 7620,
+  })
+  data.convoyStart = null
+  data.convoyOwned.value = null
+  expect(fleetRows(data, ['convoy'], true).totals).toMatchObject({
+    start: null,
+    total: null,
+    remaining: 749,
+    pricedIC: 200,
+    partialIC: true,
+  })
 })
 
 test('an unmatched journal uses all confirmed sinkings and preserves incomplete counts', () => {

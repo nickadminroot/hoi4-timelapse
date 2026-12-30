@@ -3,7 +3,16 @@ import { barLabel } from './barNumber'
 import { fmt } from '../src/data'
 import { msg } from '../src/i18n'
 import { absoluteAxis } from './absoluteAxis'
-import { activeYears, annualBalance, annualGeometry, balanceText, reading, signed } from './annualBalance'
+import {
+  activeYears,
+  bandText,
+  annualBalance,
+  annualGeometry,
+  balanceText,
+  reading,
+  signed,
+  stackValue,
+} from './annualBalance'
 import { annualGuide, bandHeight, bandLabel } from './bandLabels'
 import { yearTick } from './contributionPage'
 import { equipmentName, families, groups, outputYears, type Band, type Column, type Side } from './finaleData'
@@ -26,6 +35,7 @@ const titles = {
 const names: Record<string, string> = {
   ...equipmentName,
   ...groups,
+  unknown: tr('Ленд-лиз без разбивки, IC', 'Unclassified lend-lease, IC'),
   capitalShip: tr('Крупные корабли', 'Capital ships'),
   cruiser: tr('Крейсеры', 'Cruisers'),
   escort: tr('Эсминцы', 'Destroyers'),
@@ -104,18 +114,16 @@ function sheets(
   const below = layout.divider - layout.base
   const up = layout.balanceBase - layout.divider,
     down = layout.bottom - layout.balanceBase
-  const detail = (b: Band, net: boolean) =>
-    people ? fmt(b.amount) : net ? signed(b.units?.value ?? null) : quantityText(b.units ?? { value: null })
   // Reserve exactly the same lines that will be drawn, across all pages.
-  function extent(rows: Column[], span: number, net = false) {
+  function extent(rows: Column[], span: number, net = false, dir = -1) {
     return Math.max(
       span,
       ...rows.map((row) => {
-        const height = (row.value ?? 0) * scale
-        if (!height) return 0
-        const sum = row.bands.reduce((n, b) => n + b.amount, 0)
-        const small = row.bands.filter((b) => (height * b.amount) / sum < bandHeight)
-        return height + calloutRows(small, (b) => detail(b, net)).length * lineHeight
+        const height = stackValue(row) * scale
+        if (!height && !row.bands.length) return 0
+        const sum = row.bands.reduce((n, b) => n + Math.max(0, b.amount), 0)
+        const small = row.bands.filter((b) => b.amount < 0 || (height * b.amount) / sum < bandHeight)
+        return height + calloutRows(small, (b) => bandText(b, metric, net, dir)).length * lineHeight
       }),
     )
   }
@@ -137,6 +145,7 @@ function sheets(
         balances.map((r) => r.deficit),
         down,
         true,
+        1,
       ) +
       66
     : divider
@@ -189,13 +198,13 @@ function sheets(
     label?: string,
     net = false,
   ) {
-    const height = (row.value ?? 0) * scale
-    const sum = row.bands.reduce((n, band) => n + band.amount, 0)
+    const height = stackValue(row) * scale
+    const sum = row.bands.reduce((n, band) => n + Math.max(0, band.amount), 0)
     const color = mix(a.accent[side], ink, 0.25)
     const tip = origin + dir * height
     if (label) barLabel(a, label, x, tip + dir * 23, 26, 780, 'center', color, w + 4)
-    if (!height) return
-    if (!sum) {
+    if (!height && !row.bands.some((b) => b.amount < 0)) return
+    if (!row.bands.length) {
       a.bar(x - w / 2, origin, w, dir * height, a.accent[side])
       return
     }
@@ -209,6 +218,10 @@ function sheets(
       } else a.glyph(band.key, cx, cy, size, fg, dir > 0 && !net && !people)
     }
     for (const [i, b] of row.bands.entries()) {
+      if (b.amount < 0) {
+        outside.push(b)
+        continue
+      }
       const h = (height * b.amount) / sum,
         gap = i ? Math.min(dir > 0 && !net ? 2.5 : 1.5, h * 0.1) : 0
       const center = y + (dir * (h + gap)) / 2
@@ -219,10 +232,14 @@ function sheets(
       if (h >= bandHeight) {
         const { iconY, textY, size } = bandLabel(center, h)
         marker(b, x, iconY, size, fg)
-        barLabel(a, detail(b, net), x, textY, 22, 710, 'center', fg, w - 6)
+        barLabel(a, bandText(b, metric, net, dir), x, textY, 22, 710, 'center', fg, w - 6)
       } else outside.push(b)
     }
-    for (const [i, line] of calloutRows(outside, (b) => detail(b, net)).entries()) {
+    if (row.value != null && row.value >= 0 && row.bands.some((b) => b.amount < 0)) {
+      const at = origin + dir * row.value * scale
+      a.line(x - w / 2 - 3, at, x + w / 2 + 3, at, ink, 2)
+    }
+    for (const [i, line] of calloutRows(outside, (b) => bandText(b, metric, net, dir)).entries()) {
       const cy = tip + dir * ((label ? 46 : 8) + (i + 0.5) * lineHeight)
       const dx = w / line.length
       for (const [j, b] of line.entries()) {
@@ -230,7 +247,7 @@ function sheets(
         const fill = b.donor ? a.accent[b.donor] : tone(side, b.key, row.bands.indexOf(b))
         a.bar(cx - 18, cy - 22, 36, 21, fill)
         marker(b, cx, cy - 11.5, 30, contrast(fill, 135))
-        barLabel(a, detail(b, net), cx, cy + 11, 20, 680, 'center', color, dx - 10)
+        barLabel(a, bandText(b, metric, net, dir), cx, cy + 11, 20, 680, 'center', color, dx - 10)
       }
     }
   }

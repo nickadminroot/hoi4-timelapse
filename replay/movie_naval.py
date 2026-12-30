@@ -134,6 +134,22 @@ def prepare(db, data, first, last, root, plan, *, include_fleet=True):
                     # Midnight on 1 January closes December, as in breakdown().
                     year = (hour - 1) // YEAR - 5000
                     _add(result[side][key], tag, kind, amount, qty, year)
+    if include_fleet:
+        # Convoys have no individual hull IDs. Read the opening pool directly
+        # instead of reconstructing it from builds, losses and transfers.
+        opening = defaultdict(list)
+        if navy.pool:
+            for tag, qty in db.execute(
+                "SELECT code,convoys FROM metrics WHERE frame=? AND scope='country'",
+                (first,),
+            ):
+                if side := side_at(plan, tag, first):
+                    opening[side].append(qty)
+        for side, metrics in result.items():
+            counts = opening[side]
+            metrics["convoyStart"] = (
+                sum(counts) if counts and None not in counts else None
+            )
     if navy.pool:
         # A pool observed earlier in the replay need not be available at the
         # end. Keep a genuine zero and flag partial or absent observations.

@@ -186,6 +186,21 @@ class NavalCosts(unittest.TestCase):
         self.assertEqual(second["owned"]["value"], 110)
         self.assertEqual(self.movie(6, 7)[B]["convoyOwned"]["value"], 160)
 
+    def test_convoy_start_uses_selected_date_and_membership(self):
+        self.db.executescript("""
+          INSERT INTO metrics(frame,scope,code,convoys) VALUES
+          (1,'country','T',7),(1,'country','L',3),(1,'country','R',0),
+          (3,'country','T',9),(3,'country','L',NULL),(3,'country','R',4),
+          (5,'country','T',20),(5,'country','R',2);
+        """)
+        first, second = self.movie().values()
+        self.assertEqual(first["convoyStart"], 10)
+        self.assertEqual(second["convoyStart"], 0)
+        first, second = self.movie(first=3).values()
+        self.assertIsNone(first["convoyStart"])
+        self.assertEqual(second["convoyStart"], 13)
+        self.assertEqual(second["convoyOwned"]["units"], 22)
+
     def test_missing_modules_bare_hulls_and_missing_models_are_unpriced(self):
         self.db.executescript(
             """INSERT INTO ships(frame,ship,tag,model) VALUES (5,2,'T',12),(5,3,'T',14),(5,4,'T',88);"""

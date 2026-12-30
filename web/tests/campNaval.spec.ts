@@ -93,6 +93,9 @@ test('the film and quick export share one facing pair and exclude the Comintern 
   for (const [i, side] of sides.entries()) {
     const value = [100, 200, 900, 20][i]
     naval[side].owned = metric({ value, units: 6, classUnits: { destroyer: { units: 6 } } })
+    naval[side].convoyStart = 21
+    naval[side].convoyOwned = metric({ value: 400, units: 981 })
+    naval[side].convoyLost = metric({ value: 50, units: 15 })
     naval[side].output = metric({ classUnits: { destroyer: { units: 4 }, convoy: { units: 975 } } })
     naval[side].lost = metric({ value: 30, units: 3, classUnits: { destroyer: { units: 3 } } })
     naval[side].fleet = {
@@ -122,13 +125,15 @@ test('the film and quick export share one facing pair and exclude the Comintern 
     expect(all).toEqual(
       expect.arrayContaining(['Эсминцы', movie.names[a], movie.names[b], '5', '4', '9', '3']),
     )
-    expect(all).not.toContain('975')
+    expect(all).toEqual(expect.arrayContaining(['Конвои', '975', '996']))
     expect(all).not.toContain('Коминтерн')
     expect(all).not.toContain(movie.names[d])
     const lengths = [a, b].map((side) =>
       Math.abs(bars.find((item) => item.color === movie.accent[side] && item.height === 28)!.width),
     )
     expect(lengths[1]).toBeCloseTo(lengths[0] * 2)
+    expect(lengths[0]).toBeCloseTo((245 * 100) / (400 + 50))
+    expect(all.indexOf('Конвои')).toBeGreaterThan(all.indexOf('Эсминцы'))
     movie.draw(0.9)
     const legend = 'Длина полосы — оценка стоимости в морском IC'
     expect(all).toContain(legend)
@@ -164,6 +169,9 @@ test('a directed fleet comparison has one left fleet and two independent right r
       classes: { destroyer: value },
       classUnits: { destroyer: { units } },
     })
+    naval[side].convoyStart = 21
+    naval[side].convoyOwned = metric({ value: 400, units: 981 })
+    naval[side].convoyLost = metric({ value: 50, units: 15 })
     naval[side].output = metric({ classUnits: { destroyer: { units: 4 }, convoy: { units: 975 } } })
     naval[side].lost = metric({
       value: 20,
@@ -187,9 +195,9 @@ test('a directed fleet comparison has one left fleet and two independent right r
   try {
     await sheets[0].draw()
     const all = labels.map((label) => label.text)
-    expect(all).toEqual(expect.arrayContaining(['25', '12', '5', 'Разница −1']))
+    expect(all).toEqual(expect.arrayContaining(['1\u202f006', '993', '986', 'Разница −1']))
     expect(all).not.toContain(movie.names[c])
-    expect(all).not.toContain('975')
+    expect(all).toEqual(expect.arrayContaining(['Конвои', '975', '996']))
     const [left, upper, lower] = selected.map((side) =>
       bars.find((bar) => bar.color === movie.accent[side] && bar.height === (side === b ? 28 : 19))!,
     )
@@ -200,11 +208,51 @@ test('a directed fleet comparison has one left fleet and two independent right r
     expect(lower.width).toBeCloseTo(-left.width / 5)
     labels.length = 0
     movie.draw(0.9)
-    expect(labels.map((l) => l.text)).toEqual(expect.arrayContaining(['25', '12', '5', 'Разница −1']))
+    expect(labels.map((l) => l.text)).toEqual(
+      expect.arrayContaining(['1\u202f006', '993', '986', 'Разница −1']),
+    )
   } finally {
     if (old) globalThis.Path2D = old
     else Reflect.deleteProperty(globalThis, 'Path2D')
   }
   // This selection belongs to the navy page only.
   expect(chapter(4)[0].camps).toEqual(sides.map((s) => movie.names[s]))
+})
+
+test('fleet classes have a fixed order with submarines and convoys last regardless of cost', async () => {
+  const { movie, sides, naval, labels, chapter } = renderer(2)
+  const classes = {
+    carrier: 1,
+    battleship: 2,
+    heavy_cruiser: 3,
+    light_cruiser: 4,
+    destroyer: 5,
+    submarine: 2000,
+    battle_cruiser: 6,
+  }
+  naval[sides[0]].owned = metric({ classes })
+  naval[sides[0]].convoyOwned = metric({ value: 5000, units: 50 })
+  const pages = chapter(3)
+  const order = [
+    'Эсминцы',
+    'Лёгкие крейсеры',
+    'Тяжёлые крейсеры',
+    'Линейные крейсеры',
+    'Линкоры',
+    'Авианосцы',
+    'Подводные лодки',
+    'Конвои',
+  ]
+  const old = globalThis.Path2D
+  Reflect.set(globalThis, 'Path2D', class {})
+  try {
+    for (const draw of [() => movie.draw(0.9), () => pages[0].draw()]) {
+      labels.length = 0
+      await draw()
+      expect(labels.map((item) => item.text).filter((label) => order.includes(label))).toEqual(order)
+    }
+  } finally {
+    if (old) globalThis.Path2D = old
+    else Reflect.deleteProperty(globalThis, 'Path2D')
+  }
 })

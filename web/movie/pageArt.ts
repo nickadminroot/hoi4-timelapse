@@ -28,6 +28,7 @@ export const repoName = (repo: Replay, code: string, original?: string) =>
 const symbol: Dict<Path2D> = {}
 // Centred inks on a 100 × 60 grid, reused in the chart and its key.
 const shapes: Dict<string> = {
+  unknown: 'M30 19C30 -2 70 -4 70 17C70 32 55 30 55 40H44C44 24 59 25 59 17C59 9 41 9 41 19ZM44 45H55V56H44Z',
   capitalShip:
     'M2 35H12V31H22V27H13V25H28V31H33V21H38V9H40V21H48V15H55V21H58V12H60V5H62V12H66V21H69V27H81V25H94V27H83V31H72V35H99L90 48H10Z',
   carrier: 'M1 26H56V19H60V9H62V19H65V15H68V24H75V26H99V30H90L85 46H13L7 30H1Z',
