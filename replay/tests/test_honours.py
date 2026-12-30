@@ -145,8 +145,20 @@ class Honours(unittest.TestCase):
         self.assertEqual(stats["total"]["lost"], 50)
         self.assertEqual(stats["total"]["divisions"], 20)
         self.assertAlmostEqual(stats["rows"][0]["impact"], 1)
-        self.assertIsNone(stats["rows"][0]["score"])
+        self.assertEqual(stats["rows"][0]["score"], round(efficiency(1, 8 / 50, 1), 1))
         self.assertTrue(stats["rows"][0]["gap"])
+        self.assertFalse(stats["rows"][1]["gap"])
+        self.assertIsNone(stats["rows"][1]["score"])  # No aircraft-days for B.
+
+    def test_global_air_gap_marks_available_scores_without_inventing_results(self):
+        data = {
+            (2, "A"): Counter(kills=2, lost=1, planeDays=5),
+            (2, "B"): Counter(planeDays=5),
+        }
+        rows = table(data, DATES, [1939], air=True, gaps={""})["rows"]
+        self.assertTrue(all(row["gap"] for row in rows))
+        self.assertEqual(rows[0]["score"], round(efficiency(1, 1, 0.5), 1))
+        self.assertIsNone(rows[1]["score"])
 
     def test_signed_air_region_preserves_kills_losses_and_other_targets(self):
         self.db.executemany(

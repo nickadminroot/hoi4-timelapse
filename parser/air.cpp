@@ -80,12 +80,11 @@ struct Queue {
           if (col >= int(slots[slot].size()))
             return;
           auto raw = value.num();
-          // Division damage is signed in both halves (own 1, enemy 42).
-          // The game carries negative entries into the coarser rings too.
-          bool signed_damage = col % side_width == 1;
+          // Corrections can survive in daily, monthly and annual slots.
+          // Validate changes, not the sign of a historical observation.
           // Leave room for sums of up to 30 + 12 + 5 slots and subtraction.
           constexpr auto limit = std::numeric_limits<std::int64_t>::max() / 128;
-          if (raw < (signed_damage ? -limit : 0) || raw > limit)
+          if (raw < -limit || raw > limit)
             valid = false;
           else
             slots[slot][col] = raw;
@@ -205,38 +204,42 @@ constexpr struct {
                 {24, 5, "transport"},
                 {30, 5, "scout"}};
 
-bool consistent(const AirCounters &delta) {
-  for (int side : {0, side_width}) {
-    for (auto c : aircraft) {
-      auto p = delta.data() + side + c.base;
-      std::int64_t total = 0;
-      for (int i = 1; i <= c.reasons; ++i) {
-        if (p[i] < 0 || p[i] % unit)
-          return false;
-        total += p[i] / unit;
-      }
-      if (p[0] % unit || p[0] / unit != total)
-        return false;
-    }
-    for (int col : {0, 2, 36, 37, 38})
-      if (delta[side + col] < 0)
-        return false;
+bool consistent(const std::int64_t *values, int reasons) {
+  std::int64_t total = 0;
+  for (int i = 1; i <= reasons; ++i) {
+    if (values[i] < 0 || values[i] % unit)
+      return false;
+    total += values[i] / unit;
   }
-  return true;
+  return values[0] % unit == 0 && values[0] / unit == total;
 }
 
-void append(AirChanges &out, const AirKey &key, const AirCounters &delta) {
+void append(AirChanges &out, const AirKey &key, AirCounters &delta) {
   const auto &[tag, region] = key;
   for (int side : {0, side_width}) {
     const char *label = side ? "enemy" : "own";
     auto p = delta.data() + side;
     for (auto c : aircraft) {
       auto v = p + c.base;
+      // Total and causes form a single checkable record. A correction to
+      // one class does not invalidate other classes or the opposite side.
+      if (!consistent(v, c.reasons)) {
+        out.gaps[key] = "inconsistent_counters";
+        continue;
+      }
       if (v[0])
         out.losses.push_back({tag, label, c.name, region, v[0] / unit,
                               v[1] / unit, v[2] / unit, v[3] / unit,
                               v[4] / unit, v[5] / unit,
                               c.reasons == 6 ? v[6] / unit : 0});
+    }
+    // Only division damage (1) is a signed statistic. Other targets are
+    // independent counters. Keep the new baseline even after a decrease.
+    for (int col : {0, 2, 36, 37, 38}) {
+      if (p[col] < 0) {
+        out.gaps[key] = "inconsistent_counters";
+        p[col] = 0;
+      }
     }
     if (p[0] || p[1] || p[2] || p[36] || p[37] || p[38]) {
       auto value = [p](int i) { return double(p[i]) / unit; };
@@ -382,10 +385,7 @@ AirChanges AirTimeline::step(int run, int date, const AirHistory &history) {
     if (!fresh)
       for (std::size_t j = 0; j < delta.size(); ++j)
         delta[j] -= it->second.current[j];
-    if (consistent(delta))
-      append(out, key, delta);
-    else
-      out.gaps[key] = "inconsistent_counters";
+    append(out, key, delta);
   }
   if (continuing && history.present)
     for (const auto &[key, _] : regions)

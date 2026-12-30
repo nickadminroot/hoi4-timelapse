@@ -157,6 +157,23 @@ test('aviation keeps damage in the original units and never fills missing histor
   expect(labels(page([old])[0]).cells).toEqual(Array(6).fill('—'))
 })
 
+test('only partial air scores carry the asterisk and key in the film and the PNG', () => {
+  const partial = { ...country('A', {}, 115.4), gap: true }
+  const full = country('B', {}, 90)
+  const absent = { ...country('C', {}), gap: true, score: null }
+  const sheets = page([full, absent, partial], true, 1)
+  expect(sheets.map((sheet) => sheet.rows[0].tag)).toEqual(['A', 'B', 'C'])
+  for (const legend of [undefined, 0]) {
+    const [first, second, third] = sheets.map((sheet) => labels(sheet, legend).text)
+    expect(first).toContain('115,4')
+    expect(first).toContain('*')
+    expect(first.join(' ')).toContain('* Индекс по неполным данным')
+    for (const text of [second, third]) expect(text.join(' ')).not.toContain('*')
+    const mixed = labels(page([partial, full, absent], true)[0], legend).text
+    expect(mixed.filter((label) => label === '*')).toHaveLength(1)
+  }
+})
+
 const hour = 6940 * 365 * 24
 const at = (fraction: number) => 0.45 + 7.6 * fraction
 function syntheticImpact() {

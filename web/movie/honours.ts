@@ -284,10 +284,15 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
   const incomplete = rows.some(
     ({ gap, values: v }) => gap || v?.unpricedDays || v?.unpricedLoss || v?.icGap || v?.icLostGap,
   )
-  const foot = [note, incomplete ? tr('В журналах есть пропуски.', 'Some records are missing.') : '']
-    .filter(Boolean)
-    .join(' ')
-  if (legend != null && foot) text(foot, 960, 1043, 21, 1704, 'center', muted, 530)
+  const partialIndex = air && mode === 'score' && rows.some((r) => r.gap && r.score != null)
+  const key = partialIndex ? tr('* Индекс по неполным данным', '* Index based on partial records') : ''
+  const foot =
+    legend == null
+      ? key
+      : [note, key || (incomplete ? tr('В журналах есть пропуски.', 'Some records are missing.') : '')]
+          .filter(Boolean)
+          .join(' ')
+  if (foot) text(foot, 960, 1043, 21, 1704, 'center', muted, 530)
   if (mode === 'impact') {
     const trend = page.trend ?? contributionHistory(rows, years, undefined, [], air)
     const current = contributionAt(trend, legend == null ? time : Infinity)
@@ -499,6 +504,7 @@ export function drawHonours(c: CanvasRenderingContext2D, page: HonourPage, time:
       rect(start, y - 7, length, 14, '#263d5214')
       rect(mid, y - 7, ((score - 100) / 200) * length * q, 14, color)
       rect(mid - 1, y - 13, 2, 26, '#19304296')
+      if (air && r.gap) text('*', 1815, y - 6, 28, 18, 'left', color, 780)
     }
     text(fmt(score, 1), 1812, y, 32, 95, 'right', color, 780)
     c.restore()

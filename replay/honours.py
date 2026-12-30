@@ -145,8 +145,6 @@ def table(data, dates, years, *, air=False, gaps=(), include=(), timeline=False)
                 r["lost"] / (total["lost"] or 1),
                 r["planeDays"] / (total["planeDays"] or 1),
             )
-            if tag in gaps or "" in gaps:
-                score = None
             if score is not None:
                 score = round(score, 1)
             delta = None

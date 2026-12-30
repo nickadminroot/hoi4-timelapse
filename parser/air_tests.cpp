@@ -164,13 +164,39 @@ void rollovers() {
   check(d.losses.empty() && d.gaps.size() == 1, "expired interval");
 }
 
+void corrections() {
+  AirTimeline t;
+  auto before = losses(1);
+  before[78] = 200000;
+  t.step(1, 24, sample(28, 0, 0, before));
+  auto a = losses(3);
+  a[3] = a[4] = -300000; // own fighter correction
+  a[44] = a[45] = 100000;
+  a[78] = 77258; // enemy truck damage revised down
+  a[77] = 50000;
+  auto d = t.step(1, 48, sample(29, 0, 0, a));
+  check(d.gaps.size() == 1 && d.gaps.at({"GER", 39}) == "inconsistent_counters",
+        "flag only the interval containing the corrections");
+  check(d.losses.size() == 2 && d.losses[0].aa == 2 &&
+            d.losses[0].aircraft == "bomber" && d.losses[1].side == "enemy" &&
+            d.losses[1].aircraft == "fighter" && d.losses[1].air_combat == 1,
+        "preserve other classes and the opposite side");
+  check(d.damage.size() == 1 && d.damage[0].side == "enemy" &&
+            d.damage[0].trucks == 0 && d.damage[0].trains == 0.5,
+        "preserve other targets");
+  AirCounters daily{};
+  daily[3] = daily[4] = 100000;
+  daily[78] = 25000;
+  d = t.step(1, 72, sample(0, 1, 0, daily, 0, a));
+  check(d.gaps.empty() && d.losses.size() == 1 && d.losses[0].air_combat == 1 &&
+            d.damage.size() == 1 && d.damage[0].trucks == 0.25,
+        "use corrected baseline across a month boundary");
+  d = t.step(1, 96, sample(1, 1, 0, daily, 0, a));
+  check(d.gaps.empty() && d.losses.empty() && d.damage.empty(),
+        "historical correction does not repeat");
+}
+
 void invalid() {
-  for (int col : {0, 2, 3, 4, 36, 41, 43, 44, 45, 79}) {
-    AirCounters a{};
-    a[col] = -100000;
-    check(!sample(1, 0, 0, a).regions.begin()->second.valid,
-          "negative value outside division damage");
-  }
   AirCounters extreme{};
   extreme[42] = std::numeric_limits<std::int64_t>::min();
   check(!sample(1, 0, 0, extreme).regions.begin()->second.valid,
@@ -324,6 +350,7 @@ int main() try {
   channels();
   signed_division_damage();
   rollovers();
+  corrections();
   invalid();
   sorties();
   wing();
