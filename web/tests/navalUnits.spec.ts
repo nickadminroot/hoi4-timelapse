@@ -68,3 +68,18 @@ test('paired bars preserve observed live and sunk IC when hulls disappear betwee
   delete data.owned.classes.destroyer
   expect(fleetRows(data, ['destroyer'], false, true).totals.liveIC).toBeNull()
 })
+
+test('two fleets keep known IC on the same scale when one alliance has dissolved', () => {
+  const data = navy()
+  data.owned.classes.destroyer = 4000
+  data.lost.classes.destroyer = 1100
+  const intact = fleetRows(data, ['destroyer'], false)
+  expect(intact.totals).toMatchObject({ pricedIC: 5100, partialIC: false })
+  delete data.owned.classUnits
+  data.owned.classes = {}
+  for (const triple of [false, true]) {
+    const { rows, totals } = fleetRows(data, ['destroyer'], false, triple)
+    expect(rows[0]).toMatchObject({ remaining: null, liveIC: null, sunk: 8, lostIC: 1100 })
+    expect(totals).toMatchObject({ pricedIC: 1100, partialIC: true, liveIC: null })
+  }
+})

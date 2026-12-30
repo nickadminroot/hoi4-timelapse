@@ -56,10 +56,10 @@ void division_grid(View bytes, const Names &names) {
           });
           // HQs have their own designer and limits. Keep missing coordinates
           // distinct from the first row/column, which are both zero.
-          if (id && !hq)
+          if (id)
             for (const auto &c : cells)
-              std::cout << id << '\t' << c.group << '\t' << c.type << '\t'
-                        << c.x << '\t' << c.y << '\n';
+              std::cout << id << '\t' << (hq ? "hq:" : "") << c.group << '\t'
+                        << c.type << '\t' << c.x << '\t' << c.y << '\n';
         });
       },
       true);

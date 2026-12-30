@@ -56,6 +56,36 @@ def cache_path(path, root, first, last, film):
     return cache_dir() / f"images-v1-{key.hexdigest()}.gz"
 
 
+def check_designs(designs, film):
+    """Catch a lost profile before publishing an entire chapter of text lists."""
+    art = designs.get("art", {})
+    ids = {
+        key
+        for chapter in film["finale"]
+        if chapter.get("compare") == "designs"
+        for key in chapter.get("series", designs.get("picks", ()))
+    }
+    for series in designs["series"]:
+        if series["id"] not in ids:
+            continue
+        for stage in series["stages"]:
+            if series["kind"] == "division":
+                grid = (stage.get("formation") or {}).get("grid")
+                if grid and any(
+                    "unit:" + cell["type"] in art
+                    for group in grid.values()
+                    if group
+                    for cell in group["cells"]
+                ):
+                    continue
+            elif "model:" + str(stage["revision"]) in art:
+                continue
+            raise ValueError(
+                f"Не загружен конструктор {series['tag']} №{stage['revision']}. "
+                "Проверьте доступ к оригиналам сохранений, профилю игры и графике мода."
+            )
+
+
 def export(path, root, first, last, film, selected, *, video=False):
     # A direct CLI export can still point to the original two-camp template.
     # Video uses the authored order, including a stand-alone designer reel.
@@ -91,6 +121,10 @@ def export(path, root, first, last, film, selected, *, video=False):
                     film, playerCountries=sorted(periods), playerPeriods=periods
                 )
             plan = camps(path, film["camps"])
+            if quick and not video and film["camps"] == "multi":
+                from .image_report import report_camps
+
+                plan = report_camps(plan, first, last)
             data = movie_stats.report(
                 db,
                 path,
@@ -129,6 +163,8 @@ def export(path, root, first, last, film, selected, *, video=False):
             data.pop("designs", None)
         if "designs" in data:
             movie_stats.annotate(db, data["designs"], root, film, first, last)
+            if film.get("quick") and not video:
+                check_designs(data["designs"], film)
         return data
 
 

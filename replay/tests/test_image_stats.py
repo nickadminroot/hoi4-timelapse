@@ -26,6 +26,18 @@ class ImageStats(unittest.TestCase):
             "finale": [{"compare": "designs"}, {"compare": "production"}],
         }
 
+    def test_text_only_fallback_cannot_silently_replace_designers(self):
+        stage = {"revision": 17, "formation": {}}
+        series = {"id": "d1", "kind": "division", "tag": "GER", "stages": [stage]}
+        data = {"picks": ["d1"], "series": [series]}
+        with self.assertRaisesRegex(ValueError, "GER №17"):
+            image_stats.check_designs(data, self.film)
+        stage["formation"]["grid"] = {"line": {"cells": [{"type": "infantry"}]}}
+        with self.assertRaisesRegex(ValueError, "GER №17"):
+            image_stats.check_designs(data, self.film)
+        data["art"] = {"unit:infantry": "sprite"}
+        image_stats.check_designs(data, self.film)
+
     def export(self, parts):
         return image_stats.export(self.path, self.root, 3, 7, self.film, parts)
 

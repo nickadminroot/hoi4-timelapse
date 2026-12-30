@@ -17,7 +17,7 @@ from .rules import _fields, _text
 # Restrict parsing to the designer declarations. Some .gfx files also contain
 # unrelated shader code. Only literal texture references are supported.
 _SPRITE = re.compile(r"\bspriteType\s*=\s*\{([^{}]*)\}", re.IGNORECASE)
-_PROP = re.compile(r'(\w+)\s*=\s*"?([^"\s{}]+)')
+_PROP = re.compile(r'(\w+)\s*=\s*(?:"([^"\r\n]*)"|([^"\s{}]+))')
 _FOLDERS = {"air": "planes", "tank": "tanks", "ship": "ships"}
 _BACK = {
     "air": "generic_plane_blueprint_background",
@@ -68,7 +68,10 @@ class Designer:
             ):
                 continue
             for block in _SPRITE.findall(re.sub(r"#.*", "", text)):
-                d = {k.lower(): v for k, v in _PROP.findall(block)}
+                d = {
+                    k.lower(): quoted or bare
+                    for k, quoted, bare in _PROP.findall(block)
+                }
                 if "texturefile" in d and "name" in d:
                     self.sprites[d["name"].lower()] = d
 

@@ -18,6 +18,59 @@ from .image_war import choose_anchor
 WEB = ROOT / "web"
 
 
+# Match on leaders, never on ranking. A mod or another campaign can give
+# Japan any F:M code. Keep the original membership dates and country codes.
+def _leaders(tags):
+    # The economic leader of the Allied camp can change between recordings.
+    return ("GER", "ENG" if "ENG" in tags else "USA", "SOV", "JAP")
+
+
+def _alliance_codes(plan, first, last):
+    active = {
+        side
+        for tag in plan["actors"]
+        for start, end, side in plan["spans"].get(tag, ())
+        if start <= last and end >= first
+    }
+    codes = {g["leader"]: g["code"] for g in plan["groups"] if g["code"] in active}
+    leaders = _leaders(codes)
+    if all(tag in codes for tag in leaders):
+        return {tag: codes[tag] for tag in leaders}
+    return {}
+
+
+def report_camps(plan, first, last):
+    """Project the quick comparison without mutating the cached replay."""
+    codes = _alliance_codes(plan, first, last)
+    if not codes:
+        return plan
+    kept = set(codes.values())
+    return dict(
+        plan,
+        groups=[{"leader": tag, "code": code} for tag, code in codes.items()],
+        spans={
+            key: [row for row in rows if row[2] in kept]
+            for key, rows in plan["spans"].items()
+        },
+        navy={key: rows for key, rows in plan.get("navy", {}).items() if key in kept},
+    )
+
+
+def default_anchor(db, database, root, first, last):
+    participants = {
+        tag
+        for row in db.execute(
+            "SELECT DISTINCT a,b FROM wars WHERE frame BETWEEN ? AND ?", (first, last)
+        )
+        for tag in row
+    }
+    if participants.issuperset(_leaders(participants)) and _alliance_codes(
+        camps(database, "multi"), first, last
+    ):
+        return "multi"
+    return choose_anchor(db, root, first, last)
+
+
 def _branches(campaign):
     """Each rollback can have its own major war and leading producer."""
     preferred = campaign.item.get("camps")
@@ -48,7 +101,9 @@ def _branches(campaign):
             ):
                 anchor = preferred
             else:
-                anchor = choose_anchor(db, campaign.folder, first, last)
+                anchor = default_anchor(
+                    db, campaign.database, campaign.folder, first, last
+                )
             if anchor:
                 branches.append((first, last, anchor))
         if not branches:
@@ -61,6 +116,16 @@ def multi_finale(database, first, last, chapters):
     if not chapters:
         chapters = json.loads((WEB / "movie/report.json").read_bytes())["finale"]
     plan = camps(database, "multi")
+    codes = _alliance_codes(plan, first, last)
+    if codes:
+        plan = report_camps(plan, first, last)
+        axis, allies, _, japan = codes.values()
+        chapters = [
+            dict(part, navalSides=[allies, axis, japan])
+            if part.get("compare") == "naval" and "navalSides" not in part
+            else part
+            for part in chapters
+        ]
     active = {
         side
         for tag in plan["actors"]
@@ -154,6 +219,7 @@ def export(campaign, language, report):
         script = work / "report.json"
         result = work / "pages"
         for index, (first, last, anchor) in enumerate(branches, 1):
+            plan["finale"] = chapters
             plan["camps"] = anchor
             plan["scene"] = {"from": first, "to": last}
             if anchor == "multi":
@@ -171,9 +237,15 @@ def export(campaign, language, report):
 
 if __name__ == "__main__":
     database, folder, first, last, *script = sys.argv[1:]
-    if script:
+    if script == ["--groups"]:
+        plan = report_camps(camps(Path(database), "multi"), int(first), int(last))
+        print(json.dumps(plan))
+    elif script:
         chapters = json.loads(Path(script[0]).read_bytes()).get("finale")
         print(json.dumps(multi_finale(Path(database), int(first), int(last), chapters)))
     else:
         with snapshot(Path(database)) as db:
-            print(choose_anchor(db, Path(folder), int(first), int(last)) or "")
+            print(
+                default_anchor(db, Path(database), Path(folder), int(first), int(last))
+                or ""
+            )

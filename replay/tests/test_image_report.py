@@ -81,6 +81,34 @@ class LibraryReport(unittest.TestCase):
         self.assertEqual(output.parent, self.home / "Documents/Chronos/Отчёты")
         self.assertEqual(len(list(output.glob("*/page.png"))), 2)
 
+    def test_quick_four_leaders_and_three_navies_use_original_codes(self):
+        tags = ["ENG", "ITA", "SOV", "GER", "JAP"]
+        plan = {
+            "groups": [{"leader": t, "code": f"F:M{i}"} for i, t in enumerate(tags, 1)],
+            "actors": tags,
+            "spans": {t: [[1, 3, f"F:M{i}"]] for i, t in enumerate(tags, 1)},
+            "navy": {"F:M2": {}, "F:M4": {}},
+        }
+        with patch.object(image_report, "camps", return_value=plan):
+            chapters = image_report.multi_finale(self.folder, 1, 3, [])
+            self.assertEqual(
+                [p["side"] for p in chapters if "side" in p],
+                ["F:M4", "F:M1", "F:M3", "F:M5"],
+            )
+            navy = next(p for p in chapters if p.get("compare") == "naval")
+            self.assertEqual(navy["navalSides"], ["F:M1", "F:M4", "F:M5"])
+            plan["groups"][0]["leader"] = "USA"
+            chapters = image_report.multi_finale(self.folder, 1, 3, [])
+            navy = next(p for p in chapters if p.get("compare") == "naval")
+            self.assertEqual(navy["navalSides"], ["F:M1", "F:M4", "F:M5"])
+            self.assertEqual(chapters[2]["title"], "USA")
+        subset = image_report.report_camps(plan, 1, 3)
+        self.assertEqual(subset["spans"]["ITA"], [])
+        self.assertEqual(list(subset["navy"]), ["F:M4"])
+        self.assertEqual(plan["spans"]["ITA"], [[1, 3, "F:M2"]])
+        plan["spans"]["JAP"] = [[4, 5, "F:M5"]]
+        self.assertIs(image_report.report_camps(plan, 1, 3), plan)
+
     def test_multi_keeps_only_active_groups_on_each_rollback(self):
         campaign = self.lib.get("example")
         self.lib.set_camps(campaign, "multi")

@@ -133,30 +133,49 @@ function videoOptions() {
 }
 scene.from ??= 1
 scene.to ??= c.count
-const multi = quick && c.camps === 'multi'
-if (images && (!c.camps || (multi && plan.finale?.[0]?.compare !== 'camps'))) {
-  const db = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
+const database = c.external_database ? resolve(c.external_database) : resolve(repo, 'campaign.sqlite')
+const reportArgs = ['replay.image_report', database, resolve(repo), String(scene.from), String(scene.to)]
+async function quickConfig(...args) {
   const { stdout } = await promisify(execFile)(
     process.env.PYTHON || 'python3',
-    [
-      '-B',
-      '-m',
-      'replay.image_report',
-      db,
-      resolve(repo),
-      String(scene.from),
-      String(scene.to),
-      ...(multi ? [resolve(script)] : []),
-    ],
+    ['-B', '-m', ...reportArgs, ...args],
     { cwd: fileURLToPath(new URL('../../', import.meta.url)) },
   )
-  if (multi) plan.finale = JSON.parse(stdout)
-  else c.camps = stdout.trim()
+  return stdout.trim()
+}
+if (images && !c.camps) {
+  c.camps = await quickConfig()
   if (!c.camps) throw Error('В выбранной ветке нет войн для сравнения лагерей')
 }
+const multi = quick && c.camps === 'multi'
+if (images && multi && plan.finale?.[0]?.compare !== 'camps')
+  plan.finale = JSON.parse(await quickConfig(resolve(script)))
 if (c.camps) {
   c.campColors = await preference('camp-colors.json')
   c.campNames = await preference('camp-names.json')
+}
+if (images && multi) {
+  const leaders = Object.fromEntries(plan.finale.filter((p) => p.side).map((p) => [p.title, p.side]))
+  const allies = leaders.ENG ?? leaders.USA
+  if (leaders.GER && allies && leaders.SOV && leaders.JAP) {
+    const names =
+      plan.language === 'en'
+        ? ['Axis', 'Allies', 'Comintern', 'Japan']
+        : ['Ось', 'Союзники', 'Коминтерн', 'Япония']
+    c.campNames ??= {}
+    c.campNames.multi = {
+      [leaders.GER]: names[0],
+      [allies]: names[1],
+      [leaders.SOV]: names[2],
+      [leaders.JAP]: names[3],
+      ...c.campNames.multi,
+    }
+    plan.colors = {
+      [leaders.JAP]: '#e3b663',
+      ...c.campColors?.multi,
+      ...plan.colors,
+    }
+  }
 }
 const onlyFinale = images || mode === 'finale' || mode === 'proof'
 const parts = [scene, ...(mode === 'audit' ? [] : (plan.finale ?? []))]
@@ -338,7 +357,9 @@ const server = createServer(async (req, res) => {
               : costs
                 ? ['replay.loss_cost', resolve(repo), db]
                 : camps
-                  ? ['replay.camps', db, c.camps]
+                  ? images && multi
+                    ? [...reportArgs, '--groups']
+                    : ['replay.camps', db, c.camps]
                   : [conversions ? 'replay.factory_conversions' : 'replay.clashes', db]
       const { stdout } = await promisify(execFile)(process.env.PYTHON || 'python3', ['-B', '-m', ...args], {
         cwd: resolve(root, '..'),

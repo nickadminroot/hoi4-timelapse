@@ -67,7 +67,7 @@ function sum(values: (number | null | undefined)[]) {
 export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple = false) {
   // An incomplete log cannot assign a loss to a particular cohort. Use all
   // observed live and sunk ships for both the bars and counts in that case.
-  const full = triple && !matched
+  const full = !matched
   const cost = (metric: NavalMetric, kind: string) =>
     metric.classes[kind] ?? (quantity(metric, kind) === 0 ? 0 : null)
   const rows = kinds.map((key) => {
@@ -96,6 +96,8 @@ export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple 
       sunk,
       liveIC,
       lostIC,
+      pricedIC: (liveIC ?? 0) + (lostIC ?? 0),
+      partialIC: liveIC == null || lostIC == null || (full && (data.owned.lower || data.lost.lower)),
       lower: !!count?.unitsLower,
       estimated: !!count?.unitsEstimated,
     }
@@ -109,6 +111,8 @@ export function fleetRows(data: Navy, kinds: string[], matched: boolean, triple 
     sunk: sum(rows.map((r) => r.sunk)),
     liveIC: sum(rows.map((r) => r.liveIC)),
     lostIC: sum(rows.map((r) => r.lostIC)),
+    partialIC: rows.some((r) => r.partialIC),
+    pricedIC: rows.reduce((n, r) => n + r.pricedIC, 0),
     lower: rows.some((r) => r.lower),
     estimated: rows.some((r) => r.estimated),
   }
@@ -136,7 +140,7 @@ function sideArt(
   triple: boolean,
   rowOffset: number,
 ) {
-  const fullLedger = triple && !matched
+  const fullLedger = !matched
   const right = index !== 0
   const paired = triple && right
   const shift = index === 1 ? -1 : 1
@@ -147,7 +151,8 @@ function sideArt(
     x = (n: number) => (right ? W - n : n)
   const align = right ? 'right' : 'left'
   const inside = right ? 'left' : 'right'
-  const ships = data.owned.countryUnits ?? {}
+  const active = data.owned.countryUnits ?? {}
+  const ships = Object.keys(active).length ? active : (data.lost.countryUnits ?? {})
   const flags = Object.keys(ships)
     .sort((a, b) => (ships[b].units ?? 0) - (ships[a].units ?? 0))
     .flatMap((k) => a.flag(k, side) ?? [])
@@ -179,11 +184,10 @@ function sideArt(
       [matched || triple ? tr('Потоплено', 'Sunk') : tr('Все потери', 'All sunk'), 498, 111, red],
       [tr('Морской IC', 'Naval IC'), axis - span / 2, span, muted],
     ]
-    if (!matched && !triple) headers[4][0] = tr('К концу партии', 'At game end')
     for (const [text, pos, w, paint] of headers)
       a.label(text.toUpperCase(), x(pos), 163, 21, 720, 'center', paint, w, sans, 0.8)
   }
-  function numbers(row: Row, y: number, summary: boolean) {
+  function numbers(row: Row, y: number, summary: boolean, print = false) {
     const regular = summary ? paper : paired ? color : ink
     if (paired) {
       y += shift * (summary ? 19 : rowOffset)
@@ -222,26 +226,30 @@ function sideArt(
     for (const [i, mark] of ['+', '='].entries())
       a.label(mark, x(182 + 134 * i), y, 26, 550, 'center', summary ? '#ffffffa8' : '#5a6d767f', 26)
     if (summary) {
-      if (!matched && !triple)
-        a.label(fmt(row.remaining), x(axis - span / 2), y, 37, 720, 'center', paper, span)
-      const cost = sum([row.liveIC, row.lostIC])
-      if (cost != null)
-        a.label(fmt(cost) + ' IC', x(axis - 15), y, paired ? 24 : 29, 670, inside, paper, span - 16)
+      const cost = row.pricedIC
+      const lower = print && row.partialIC
+      if (cost || !lower)
+        a.label(
+          (lower ? '≥ ' : '') + fmt(cost) + ' IC',
+          x(axis - 15),
+          y,
+          paired ? 24 : 29,
+          670,
+          inside,
+          paper,
+          span - 16,
+        )
     }
   }
   function bar(row: Row, y: number, max: number, progress: number) {
     if (paired) y += shift * rowOffset
-    if (!matched && !triple) {
-      a.label(fmt(row.remaining), x(axis - span / 2), y, 34, 720, 'center', color, span)
-      return
-    }
-    if (row.liveIC == null || row.lostIC == null) {
+    if (!row.pricedIC && row.partialIC) {
       a.label('—', x(axis - span / 2), y, 24, 670, 'center', muted)
       return
     }
     const unit = (span / max) * progress
-    const live = row.liveIC * unit,
-      lost = row.lostIC * unit
+    const live = (row.liveIC ?? 0) * unit,
+      lost = (row.lostIC ?? 0) * unit
     const h = paired ? 19 : 28
     a.bar(x(axis), y - h / 2, -dir * span, h, tone + '10')
     a.bar(x(axis), y - h / 2, -dir * live, h, tone)
@@ -264,7 +272,7 @@ function sideArt(
         adjustments.push(tr('Извне +', 'Other +') + fmt(added) + (matched && sunk ? '  −' + fmt(sunk) : ''))
       if (change)
         adjustments.push(tr('Разница ', 'Balance ') + (change > 0 ? '+' : '−') + fmt(Math.abs(change)))
-      a.label(adjustments.join(' · '), x(317), y, 23, 650, 'center', ink, 232)
+      a.label(adjustments.join(' · '), x(330), y, 23, 650, 'center', ink, 211)
       a.label(tr('В строю', 'In service'), x(498), y, 22, 590, 'center', muted, 100)
       a.label(fmt(data.owned.units), x(578), y, 29, 800, 'center', color, 70)
       a.label(tr('Потоплено', 'Sunk'), x(670), y, 22, 590, 'center', muted, 113)
@@ -350,7 +358,7 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: NavalSid
     ...fleetRows(data, kinds, matched, triple),
     ...sideArt(a, selected[i], i, matched, triple, Math.min(21, height * 0.238)),
   }))
-  const max = Math.max(1, ...columns.flatMap((c) => c.rows.map((row) => sum([row.liveIC, row.lostIC]) ?? 0)))
+  const max = Math.max(1, ...columns.flatMap((c) => c.rows.map((row) => row.pricedIC)))
   const partial = columns.some((col) => col.totals.estimated || col.totals.lower)
   const additions = matched && fleets.some((f) => Object.keys(f.fleet!.arrivals).length)
   function draw(t: number, print = false) {
@@ -384,7 +392,7 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: NavalSid
     a.layer(enter(t, 1.04, 0.7), 0, 0, () => {
       a.bar(edge, 798, W - edge * 2, 82, ink)
       a.label(tr('Все классы', 'All classes'), center, 839, 30, 780, 'center', paper, 276, face, -0.6)
-      for (const col of columns) col.numbers(col.totals, 839, true)
+      for (const col of columns) col.numbers(col.totals, 839, true, print)
     })
     a.layer(enter(t, 1.45, 0.7), 0, 0, () => {
       if (triple) {
@@ -404,49 +412,37 @@ export function navalSection(a: PageArt, sides: readonly Side[], pair?: NavalSid
       }
       for (const col of columns) col.extra(col.totals)
       a.line(edge, 999, W - edge, 999, hair, 1.7)
-      if (matched || triple) {
-        a.label(
-          print && partial
+      a.label(
+        print && columns.some((col) => col.totals.partialIC)
+          ? tr('≥ Учтена только известная стоимость', '≥ Priced ships only')
+          : print && partial
             ? tr('Часть выпуска восстановлена по сейвам', 'Some builds inferred from saves')
             : tr('Без конвоев и переоборудований', 'Excludes convoys and refits'),
-          edge,
-          1032,
-          24,
-          620,
-          'left',
-          muted,
-          415,
-        )
-        a.label(
-          print
-            ? tr('Длина полосы — оценка стоимости в морском IC', 'Bar length shows estimated naval IC')
-            : tr('Длина полосы — стоимость в морском IC', 'Bar length shows naval IC'),
-          550,
-          1032,
-          24,
-          620,
-          'left',
-          muted,
-          538,
-        )
-        const swatch = 52 / columns.length
-        columns.forEach((col, i) => a.bar(1194 + i * swatch, 1022, swatch, 18, col.tone))
-        a.label(tr('Уцелели', 'Survived'), 1260, 1032, 24, 620, 'left', muted, 164)
-        hatch(a, 1492, 1022, 52, 18)
-        a.label(tr('Потоплены', 'Sunk'), 1559, 1032, 24, 620, 'left', muted, 200)
-      } else if (print)
-        a.label(
-          tr(
-            'Показаны все подтверждённые потери. Часть данных о составе флота недоступна.',
-            'Confirmed losses cover all ships. Fleet records are incomplete.',
-          ),
-          center,
-          1032,
-          24,
-          610,
-          'center',
-          muted,
-        )
+        edge,
+        1032,
+        24,
+        620,
+        'left',
+        muted,
+        415,
+      )
+      a.label(
+        print
+          ? tr('Длина полосы — оценка стоимости в морском IC', 'Bar length shows estimated naval IC')
+          : tr('Длина полосы — стоимость в морском IC', 'Bar length shows naval IC'),
+        550,
+        1032,
+        24,
+        620,
+        'left',
+        muted,
+        538,
+      )
+      const swatch = 52 / columns.length
+      columns.forEach((col, i) => a.bar(1194 + i * swatch, 1022, swatch, 18, col.tone))
+      a.label(tr('Уцелели', 'Survived'), 1260, 1032, 24, 620, 'left', muted, 164)
+      hatch(a, 1492, 1022, 52, 18)
+      a.label(tr('Потоплены', 'Sunk'), 1559, 1032, 24, 620, 'left', muted, 200)
     })
   }
   return {

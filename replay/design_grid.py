@@ -109,10 +109,21 @@ def _grid(profile, stage, cells, label):
         n = profile.get("defines", {}).get(k, {}).get("value")
         return n if type(n) is int and n >= 0 else None
 
-    if not cells.get("regiments"):
+    hq = "hq:regiments" in cells
+    if not hq and not cells.get("regiments"):
         return None
     grid = {}
     for kind, (group, prefix) in _GROUPS.items():
+        if hq:
+            group = "hq:" + group
+            prefix = (
+                "MAX_HQ_"
+                + {
+                    "line": "BATTALION",
+                    "support": "SUPPORT",
+                    "regimental": "REGIMENTAL_SUPPORT",
+                }[kind]
+            )
         rows = cells.get(group, [])
         w, h = size(prefix + "_WIDTH"), size(prefix + "_HEIGHT")
         if kind == "regimental" and not rows and not (w and h):

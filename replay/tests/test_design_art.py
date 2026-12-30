@@ -26,7 +26,7 @@ class TestDesigner(unittest.TestCase):
             (root / "interface").mkdir(parents=True)
             (root / "gfx").mkdir()
         (self.game / "interface/test.gfx").write_text("""spriteTypes = {
-          SpriteType = { name = "GFX_unit_test_icon_medium" texturefile = "gfx/strip.png" noOfFrames = 2 }
+          SpriteType = { name = "GFX_unit_test_icon_medium" texturefile = "gfx/strip .png" noOfFrames = 2 }
           spriteType = { name = GFX_EMI_test texturefile = "gfx/part.png" }
           spriteType = { name = GFX_TC_base texturefile = "gfx/model.png" }
           spriteType = { name = GFX_EMI_out texturefile = "gfx/../private.png" }
@@ -46,8 +46,8 @@ class TestDesigner(unittest.TestCase):
 
     @unittest.skipUnless(Image, "optional Pillow renderer")
     def test_first_frame_overrides_and_safe_paths(self):
-        Image.new("RGBA", (6, 2), "red").save(self.game / "gfx/strip.png")
-        Image.new("RGBA", (6, 2), "green").save(self.mod / "gfx/strip.png")
+        Image.new("RGBA", (6, 2), "red").save(self.game / "gfx/strip .png")
+        Image.new("RGBA", (6, 2), "green").save(self.mod / "gfx/strip .png")
         Image.new("RGBA", (1, 1), "white").save(self.game / "private.png")
         (self.game / "gfx/link.png").symlink_to(self.game / "private.png")
         gui = Designer([self.game, self.mod], None)

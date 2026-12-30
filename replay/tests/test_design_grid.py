@@ -31,7 +31,10 @@ def _save(first):
         groups += _field("regimental_support", cell("guns", 2, 0))
     army = _field("division_template", groups + _field("id", 5))
     hq = _field(
-        "division_template", _field("id", 6) + battalions + _field("is_army_hq", 1)
+        "division_template",
+        _field("id", 6)
+        + _field("regiments", cell("foot", 0, 3))
+        + _field("is_army_hq", 1),
     )
     return b"HOI4bin" + _field("division_templates", army + hq)
 
@@ -52,6 +55,9 @@ def _rules():
             for name, w, h in [
                 ("DIVISION_BRIGADE", 3, 2),
                 ("DIVISION_SUPPORT", 2, 2),
+                ("HQ_BATTALION", 1, 4),
+                ("HQ_SUPPORT", 1, 4),
+                ("HQ_REGIMENTAL_SUPPORT", 0, 0),
                 ("REGIMENTAL_SUPPORT", 3, 1),
             ]
             for dim, size in [("WIDTH", w), ("HEIGHT", h)]
@@ -218,6 +224,15 @@ class Designer(unittest.TestCase):
     )
     def test_actual_parser_preserves_holes_and_support_and_prices_at_this_date(self):
         self.archived_profile(_rules())
+        cells = design_grid._cells(_save(True), self.root / "fake.tsv", {6})
+        staff = {
+            "line": [{"type": "foot", "label": "Guard", "count": 1}],
+            "support": [],
+        }
+        hq = design_grid._grid(_rules(), staff, cells[6], str)
+        self.assertEqual((hq["line"]["width"], hq["line"]["height"]), (1, 4))
+        self.assertEqual(hq["line"]["cells"][0]["y"], 3)
+        self.assertIsNone(hq["regimental"])
         self.db.execute("PRAGMA query_only = ON")
         self.enrich()
         grid = self.first["formation"]["grid"]
