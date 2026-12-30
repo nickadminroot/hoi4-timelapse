@@ -143,7 +143,7 @@ test('an instant overrun has its own marker, exact journal date and separate loc
   expect(battleDate(60799147)).toBe('1940-07-17 19:00')
   expect(episodeKey(e)).not.toBe(episodeKey(pocket))
   expect(episodeBadge(e, show(0)!)).toMatchObject({
-    title: 'Оверран',
+    title: 'Уничтожение при отходе',
     icon: 'overrun',
     rows: [
       [{ flags: ['A', 'B'] }, { icon: 'lost' }, '3 див. (2 танк.)'],

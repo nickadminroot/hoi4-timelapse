@@ -326,8 +326,8 @@ export async function drawStaticFront(
     )
     label(
       tr(
-        '○ Котёл   ■ Отсечение   ◆ Между сейвами   ▲ Оверран   × Потери по журналу',
-        '○ Pocket   ■ Cut-off   ◆ Between saves   ▲ Overrun   × Journal estimate',
+        `○ Котёл   ■ Отсечение   ◆ Между сейвами   ▲ ${msg.overrun}   × Потери по журналу`,
+        `○ Pocket   ■ Cut-off   ◆ Between saves   ▲ ${msg.overrun}   × Journal estimate`,
       ),
       keyX,
       keyY + 84,

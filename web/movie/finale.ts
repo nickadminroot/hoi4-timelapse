@@ -44,6 +44,7 @@ import { msg } from '../src/i18n'
 import { comparisons, productionCharts, H, W, type Plan } from './scene'
 import { face, sans } from './sidebar'
 import { frontHistories, historyAt, secondsPerFront, type History } from './frontHistory'
+import { quickTheatres } from './quickTheatres'
 import { honoursPages, drawHonours, type HonourPage } from './honours'
 import { drawFrontPage, type FrontFrame } from './frontPage'
 import {
@@ -310,6 +311,8 @@ export class Finale extends PageArt {
           this.stats.frontCounts,
           this.stats.deployments,
         )
+        if (automatic && !this.map)
+          this.histories = quickTheatres(this.histories, this.repo, this.plan.scene.to)
         if (!this.histories.length && this.map) throw Error('No major fronts in the selected scene')
         return
       }

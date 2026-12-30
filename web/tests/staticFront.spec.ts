@@ -418,3 +418,16 @@ test('overruns remain distinct from their enclosing pocket and respect the front
   const cut = rowOf(repo, 3)
   expect(incidents(repo, cut, positions(cut, repo)).find((v) => v.overrun)?.overrun?.area).toBe('')
 })
+
+test('a pocket already in progress when its sector enters a combined PvP sheet appears once', () => {
+  const pocket = occurrence([1, 2], 1, 11)
+  pocket.episode.samples.push({ ...pocket.episode.samples[0], frame: 3, ring: true })
+  const repo = replay([pocket])
+  const [row] = frontHistories(repo, { from: 1, to: 7 }, [[[3, 4], 'Theatre']], undefined, {
+    3: [{ from: 1, to: 6, players: [] }],
+    4: [{ from: 3, to: 6, players: [] }],
+  })
+  const events = incidents(repo, row, positions(row, repo))
+  expect(events).toHaveLength(1)
+  expect(events[0]).toMatchObject({ start: 3, type: 'ring', reason: 'cut', lost: 0 })
+})

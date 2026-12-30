@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { Finale } from '../movie/finale'
+import { quickTheatres } from '../movie/quickTheatres'
 import type { Plan } from '../movie/scene'
 import { overview } from '../movie/staticFrontMetrics'
 import { finish, frontHistories, historyAt, type FrontDamage, type History } from '../movie/frontHistory'
@@ -60,6 +61,8 @@ test('static sheets require encounters within the scene and cut dates between pe
 test('film reports print theatres in order and automatic reports retain every PvP line', () => {
   const replay = {
     ...repo,
+    frontLines: { 1: [[1, [[1, 1, 2]]]], 2: [[1, [[2, 3, 4]]]], 3: [[1, [[3, 4, 5]]]] },
+    labels: { zone: { 1: 10, 2: 10, 3: 10, 4: 10, 5: 10 }, regions: { 10: 'Область' } },
     meta: { frames: repo.clock.map((hours) => ({ hours, run: 1, date: '1940-01-01 00:00' })) },
   } as Replay
   const playerFronts = { 1: [period(2, 4)], 2: [period(2, 4)], 3: [period(2, 4)], 4: [period(2, 4)] }
@@ -100,7 +103,11 @@ test('film reports print theatres in order and automatic reports retain every Pv
   expect(selected.map((s) => s.title)).toEqual(['South', 'North'])
   expect(selected[0].first).toBe(3)
   expect(selected[1].peakMen[0]).toBe(900)
-  expect(sheets(1).map((s) => s.track)).toEqual([1, 2, 3, 4])
+  const automatic = sheets(1)
+  expect(automatic.map((s) => s.track)).toEqual([1, 4])
+  expect(automatic[0].title).toBe('Область')
+  expect(automatic[0].members?.map((m) => m.track)).toEqual([1, 2, 3])
+  expect(automatic[0].peakMen).toEqual([1200, 1200])
 })
 
 test('theatre sheets total each damage interval once, even across reversed fronts and partial records', () => {
@@ -125,4 +132,63 @@ test('theatre sheets total each damage interval once, even across reversed front
   expect(data.str_damage[1].mean.value).toBe(4)
   delete hits[2][4].X
   expect(read().org_damage[0].mean).toEqual({ value: 25 / 3, sign: '≥' })
+})
+
+test('automatic theatres use only PvP geometry and never chain different regions or wars together', () => {
+  const replay = {
+    ...repo,
+    frontLines: {
+      1: [[1, [[1, 1, 2]]]],
+      2: [[1, [[2, 2, 3]]]],
+      3: [[1, [[3, 3, 4]]]],
+      4: [[1, [[4, 1, 2]]]],
+      5: [
+        [1, [[5, 1, 2]]],
+        [2, [[6, 5, 6]]],
+      ],
+      6: [[1, [[7, 1, 2]]]],
+    },
+    labels: { zone: { 1: 10, 2: 10, 3: 20, 4: 20, 5: 30, 6: 30 } },
+    series: { fronts: { ...repo.series.fronts, 4: { ...track(50), opponents: ['X', 'Z'] }, 6: track(10) } },
+  } as unknown as Replay
+  replay.series.fronts[6].points.at(-1)![2] = { X: {} as Counts, Q: {} as Counts }
+  const periods = Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, [period(2, 4)]]))
+  const rows = frontHistories(replay, scene, undefined, undefined, periods, true)
+  const groups = quickTheatres(rows, replay, scene.to)
+  expect(groups.map((row) => (row.members ?? [row]).map((m) => m.track))).toEqual([
+    [1, 2],
+    [3],
+    [4],
+    [5],
+    [6],
+  ])
+})
+
+test('short secondary sectors appear on the map and a dormant theatre contributes no elapsed days', () => {
+  const replay = {
+    ...repo,
+    frontLines: { 1: [[1, [[1, 1, 2]]]], 2: [[1, [[2, 2, 3]]]] },
+    labels: { zone: { 1: 10, 2: 10, 3: 10 }, regions: { 10: 'Northern Finland' } },
+  } as unknown as Replay
+  const rows = frontHistories(
+    replay,
+    scene,
+    undefined,
+    undefined,
+    {
+      1: [period(1, 2), period(4)],
+      2: [period(2)],
+    },
+    true,
+  )
+  const [row] = quickTheatres(rows, replay, scene.to)
+  expect(row.title).toBe('Финляндия')
+  expect(
+    overview(
+      row,
+      repo.clock.map((hours) => ({ hours })),
+    ).days,
+  ).toBe(1)
+  expect(row.samples.map((s) => s.values.soldiers[0].value)).toEqual([500, 900, 500])
+  expect(keyPositions(row, positions(row, replay), 3).map((p) => p.n)).toEqual([1, 2, 4])
 })

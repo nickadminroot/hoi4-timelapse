@@ -69,6 +69,8 @@ export function keyPositions(row: History, all: Position[], limit = 6) {
   }
   const duration = row.playHours.at(-1) || 1
   while (selected.size < limit) {
+    // On a combined sheet show even brief secondary fronts when dates permit.
+    const shown = new Set([...selected].flatMap((p) => row.samples[p.i].tracks ?? []))
     let best: Position | undefined,
       high = 0
     for (const p of available) {
@@ -83,7 +85,8 @@ export function keyPositions(row: History, all: Position[], limit = 6) {
         difference = Math.min(difference, 1 - (2 * common) / (ids(p).size + ids(other).size))
         separation = Math.min(separation, Math.abs(row.playHours[p.i] - row.playHours[other.i]) / duration)
       }
-      const score = (covered ? 0 : 1) + difference * (0.65 + Math.sqrt(separation))
+      const unseen = row.samples[p.i].tracks?.filter((id) => !shown.has(id)).length ?? 0
+      const score = 3 * unseen + (covered ? 0 : 1) + difference * (0.65 + Math.sqrt(separation))
       if (score > high) {
         high = score
         best = p
@@ -137,7 +140,9 @@ function distance(repo: HistorySource, province: number, edges: Front['edges']) 
   return nearest
 }
 function belongs(repo: HistorySource, row: History, p: Position, event: Occurrence, province: number) {
-  const member = (id: number) => (row.members ? row.members.some((m) => m.track === id) : row.track === id)
+  const active = row.area ? undefined : row.samples[p.i].tracks
+  const member = (id: number) =>
+    active?.includes(id) ?? (row.members ? row.members.some((m) => m.track === id) : row.track === id)
   if (event.track != null) return member(event.track)
   const codes = row.samples[p.i].codes
   const sides = [event.a, event.b].map((code) =>
@@ -181,13 +186,21 @@ export function incidents(
     )
       continue
     if (repo.meta.frames[e.frame - 1]?.run !== repo.meta.frames[row.first - 1]?.run) continue
-    const first = ep.samples.find((s) => saves.has(s.frame))
+    // A pocket may already exist when its own sector enters the PvP window.
+    // Test the first visible contact of each member, just as on separate sheets.
+    // Never adopt a pocket merely because it moves onto another line later.
+    const seen = new Set<number>()
+    const first = ep.samples.find((s) => {
+      const p = saves.get(s.frame)
+      if (!p) return false
+      const tracks = (!row.area && row.samples[p.i].tracks) || [row.track]
+      if (tracks.every((id) => seen.has(id))) return false
+      for (const id of tracks) seen.add(id)
+      return belongs(repo, row, p, e, s.province)
+    })
     if (!first) continue
     const span = saves.get(first.frame)!.span
-    const visible = ep.samples.filter((s) => saves.get(s.frame)?.span === span)
-    // Tracks can merge with all their pockets. Attribute the incident once,
-    // to its original contact, even when the same troops appear on a new one.
-    if (!belongs(repo, row, saves.get(first.frame)!, e, first.province)) continue
+    const visible = ep.samples.filter((s) => s.frame >= first.frame && saves.get(s.frame)?.span === span)
     if (ep.type === 'overrun' || ep.type === 'loss') {
       const nearby = ep.nearby.filter((u) => u.until && saves.get(u.until)?.span === span)
       const { area, tanks } = overrunTotals(ep, nearby)
@@ -224,7 +237,7 @@ export function incidents(
     if (!sample) continue
     const inferred = ep.end === e.frame && !sample.count
     const start = first.frame
-    const complete = ep.end != null && saves.get(ep.end)?.span === span && saves.get(e.frame)?.span === span
+    const complete = ep.end != null && saves.get(ep.end)?.span === span && start === e.frame
     const end = complete ? ep.end! : visible.at(-1)!.frame
     const roster = ep.roster.filter(
       (u) => inferred || (u.first <= sample.frame && (u.until == null || u.until > sample.frame)),

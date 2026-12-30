@@ -128,7 +128,12 @@ export type Front = {
   recentLosses?: Dict<[hour: number, lost: number][]>
 }
 export type FrontLines = Dict<[frame: number, edges: Front['edges']][]>
-export type Track = { a: string; b: string; points: [number, number, Dict<Counts>][] }
+export type Track = {
+  a: string
+  b: string
+  opponents?: [string, string]
+  points: [number, number, Dict<Counts>][]
+}
 // A renamed faction can get a new code. Keep its side of a continuous
 // front only when the other opponent identifies it unambiguously.
 export function frontIdentities(track: Track, stamps: Pick<Stamp, 'run'>[]) {

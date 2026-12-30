@@ -258,6 +258,8 @@ export function groupReplay(
     }
     const first = track.points[0]
     if (first) {
+      // Independent belligerents can belong to the same analytical camp.
+      track.opponents = [track.a, track.b]
       const side = frontSide(plan, first[0], track.a, track.b)
       track.a = side(track.a)
       track.b = side(track.b)

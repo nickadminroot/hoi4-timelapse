@@ -90,6 +90,7 @@ test('camp labels, events and front tracks have the same dates when seeking in e
     [2, 'camp_change', 'BBB', a],
   ])
   expect(meta.factions[a].name).toContain('Альфа')
+  expect(series.fronts[1].opponents).toEqual(['F:1', 'F:2'])
   expect(series.fronts[1].points[1][2][a].soldiers).toBe(45)
   for (const frame of [3, 1, 2, 4, 1]) {
     const data = {

@@ -298,7 +298,7 @@ function addReading(target: Pairs, key: string, j: number, amount: Reading) {
 
 // Sum observations on their actual save, in the same side order. A finished
 // line contributes its ledger, but no longer supplies troops or equipment.
-function grouped(
+export function combineHistories(
   members: History[],
   clock: number[],
   sceneEnd: number,
@@ -485,7 +485,7 @@ export function frontHistories(
       })
       const row =
         theatre || members.length > 1
-          ? grouped(members, repo.clock, scene.to, theatre, deployments)
+          ? combineHistories(members, repo.clock, scene.to, theatre, deployments)
           : members[0]
       return { ...row, title }
     })

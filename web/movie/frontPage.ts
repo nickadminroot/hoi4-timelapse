@@ -213,8 +213,8 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
         label(tr('Нет сухопутного контакта', 'No ground contact'), margin, y, 22, 620, muted, 'left', 285)
       label(
         tr(
-          `Котлы ${rings}  ·  Отсечения ${cutOff}  ·  Оверраны ${overruns}${losses ? `  ·  По журналу ${losses} див.` : ''}`,
-          `Pockets ${rings}  ·  Cut-offs ${cutOff}  ·  Overruns ${overruns}${losses ? `  ·  Journal ${losses} div.` : ''}`,
+          `Котлы ${rings}  ·  Отсечения ${cutOff}  ·  ${msg.overruns} ${overruns}${losses ? `  ·  По журналу ${losses} див.` : ''}`,
+          `Pockets ${rings}  ·  Cut-offs ${cutOff}  ·  ${msg.overruns} ${overruns}${losses ? `  ·  Journal ${losses} div.` : ''}`,
         ),
         mapRight,
         y,

@@ -1607,7 +1607,7 @@ export const en: typeof ru = {
   importCampaign: 'Import campaign',
   quickExport: 'Quick export',
   quickExportHint:
-    'Save a PNG report without video. It covers statistics for both camps, PvP fronts lasting at least seven in-game days and the evolution of division templates, tanks and aircraft used in combat.',
+    'Save a PNG report without video. It covers camp statistics, theatre summaries for PvP fronts lasting at least seven in-game days and the evolution of division templates, tanks and aircraft used in combat.',
   exportInProgress: 'Export in progress',
   copyFolderPath: 'Copy report folder path',
   folderPathCopied: 'Folder path copied',
