@@ -5,6 +5,7 @@ import datetime as dt
 import hashlib
 import itertools
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -16,6 +17,56 @@ from pathlib import Path
 
 HOME = Path.home()
 STOP = False
+
+
+GAME_DIR = Path('Paradox Interactive/Hearts of Iron IV')
+AUTOSAVE = Path('save games/autosave.hoi4')
+PROTON_DOCUMENTS = Path('drive_c/users/steamuser/Documents')
+
+
+def running_game_data(native, proc=Path('/proc')):
+    for process in proc.glob('[0-9]*'):
+        try:
+            name = (process / 'comm').read_bytes().strip().lower()
+            if name == b'hoi4':
+                return native
+            if name == b'hoi4.exe':
+                for entry in (process / 'environ').read_bytes().split(b'\0'):
+                    if entry.startswith(b'WINEPREFIX='):
+                        return Path(os.fsdecode(entry.split(b'=', 1)[1])) / PROTON_DOCUMENTS
+        except OSError:
+            continue  # Process exited or belongs to another user.
+
+
+def steam_libraries(steam):
+    yield steam
+    try:
+        config = (steam / 'steamapps/libraryfolders.vdf').read_text(errors='replace')
+    except OSError:
+        return
+    for path in re.findall(r'^\s*"path"\s+"([^"]+)"', config, re.MULTILINE):
+        yield Path(path)
+
+
+def last_game_data(native, steam_roots):
+    candidates = [native]
+    for root in steam_roots:
+        for library in steam_libraries(root):
+            documents = library / 'steamapps/compatdata/394360/pfx' / PROTON_DOCUMENTS
+            if (documents / GAME_DIR).is_dir():
+                candidates.append(documents)
+
+    def activity(data):
+        latest = 0
+        # The launch log exists even before the first autosave of a campaign.
+        for relative in ('logs/system.log', AUTOSAVE):
+            try:
+                latest = max(latest, (data / GAME_DIR / relative).stat().st_mtime_ns)
+            except OSError:
+                pass
+        return latest
+
+    return max(candidates, key=activity)
 
 
 def default_source():
@@ -30,7 +81,12 @@ def default_source():
         data = Path(documents.value)
     else:
         data = Path(os.environ.get('XDG_DATA_HOME') or HOME / '.local/share')
-    return data / 'Paradox Interactive/Hearts of Iron IV/save games/autosave.hoi4'
+        if sys.platform.startswith('linux'):
+            data = running_game_data(data) or last_game_data(data, (
+                data / 'Steam', HOME / '.steam/steam',
+                HOME / '.var/app/com.valvesoftware.Steam/.local/share/Steam',
+            ))
+    return data / GAME_DIR / AUTOSAVE
 
 
 def request_stop(*_):

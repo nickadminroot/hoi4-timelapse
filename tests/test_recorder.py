@@ -20,6 +20,44 @@ EXE = os.environ.get('HOI4_WATCH_EXE')
 COMMAND = [EXE] if EXE else [sys.executable, SCRIPT]
 
 
+@unittest.skipUnless(sys.platform.startswith('linux'), 'Linux game discovery')
+class SourceTest(unittest.TestCase):
+    def test_running_game(self):
+        recorder = runpy.run_path(str(SCRIPT))
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = Path(tmp)
+            process = proc / '42'
+            process.mkdir()
+            native = proc / 'native'
+            detect = recorder['running_game_data']
+            (process / 'comm').write_bytes(b'hoi4.exe\n')
+            self.assertIsNone(detect(native, proc))
+            (process / 'environ').write_bytes(b'OTHER=1\0WINEPREFIX=/my games/pfx/\0')
+            self.assertEqual(detect(native, proc), Path('/my games/pfx/drive_c/users/steamuser/Documents'))
+            (process / 'comm').write_bytes(b'hoi4\n')
+            self.assertEqual(detect(native, proc), native)
+
+    def test_secondary_steam_library(self):
+        recorder = runpy.run_path(str(SCRIPT))
+        with tempfile.TemporaryDirectory() as tmp:
+            native = Path(tmp)
+            steam = native / 'Steam'
+            library = native / 'Extra games'
+            detect = recorder['last_game_data']
+            self.assertEqual(detect(native, [steam]), native)
+            (steam / 'steamapps').mkdir(parents=True)
+            (steam / 'steamapps/libraryfolders.vdf').write_text(f'\t"path"\t"{library}"\n')
+            proton = library / 'steamapps/compatdata/394360/pfx/drive_c/users/steamuser/Documents'
+            for data, filename, timestamp in [(native, 'save games/autosave.hoi4', 1),
+                                              (proton, 'logs/system.log', 2),
+                                              (native, 'logs/system.log', 3)]:
+                path = data / 'Paradox Interactive/Hearts of Iron IV' / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                os.utime(path, (timestamp, timestamp))
+                self.assertEqual(detect(native, [steam]), data)
+
+
 class RecorderTest(unittest.TestCase):
     def test_live_reader_allows_finalization(self):
         open_archive = runpy.run_path(str(SCRIPT))['open_archive']

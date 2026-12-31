@@ -121,7 +121,7 @@ set "HOI4_WATCH_EXE=build\windows\hoi4-watch\hoi4-watch.exe"
 python3 hoi4-watch.py
 ```
 
-Use Python 3.14+ with `compression.zstd` and install `fuser` from psmisc. For Python 3.9–3.13, install the `zstandard` package in your environment. The `hoi4-watch.sh` wrapper calls the Python script in the same folder. By default, the recorder watches `~/.local/share/Paradox Interactive/Hearts of Iron IV/save games/autosave.hoi4`, honours `XDG_DATA_HOME` and writes to `~/HOI4-Timelapse`. Press **Ctrl+C** after the last `Saved` line. You can also supply your own paths.
+Use Python 3.14+ with `compression.zstd` and install `fuser` from psmisc. For Python 3.9–3.13, install the `zstandard` package in your environment. The `hoi4-watch.sh` wrapper calls the Python script in the same folder. Recordings go to `~/HOI4-Timelapse`. Start HOI4 first so the recorder can detect the running game. Native Linux uses `~/.local/share/Paradox Interactive/Hearts of Iron IV/save games/autosave.hoi4` and honours `XDG_DATA_HOME`. Proton uses the same path below `drive_c/users/steamuser/Documents` in the game’s Wine prefix. If HOI4 is closed, the recorder checks the native folder and Steam libraries for the most recent game log or autosave. Press **Ctrl+C** after the last `Saved` line. You can also supply your own paths.
 
 ```bash
 python3 hoi4-watch.py "$HOME/Games/HOI4/save games/autosave.hoi4" "$HOME/Timelapses"
