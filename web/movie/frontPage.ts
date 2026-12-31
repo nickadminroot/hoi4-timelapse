@@ -200,30 +200,29 @@ export function drawFrontPage(c: CanvasRenderingContext2D, repo: Replay, frame: 
   const date = (h: number) => dateLabel(repo.date(h), 'numbers')
   const final = row.first === row.last ? 1 : smooth((page.elapsed - finish) / 0.4)
   {
-    label(title, margin, frame.contacts ? 44 : 65, frame.contacts ? 46 : 51, 810, ink, 'left', mapWidth, face)
+    label(title, margin, frame.contacts ? 29 : 65, frame.contacts ? 40 : 51, 810, ink, 'left', mapWidth, face)
     if (frame.contacts) {
       const { line, rings, cutOff, overruns, losses } = frame.contacts
-      const y = 89
+      // Keep the paired counts and the incident totals in disjoint columns.
+      // The longer overrun label fits below the contact count.
+      const y = 65,
+        bottom = 93,
+        column = 285,
+        room = mapWidth - column - 24
       if (line) {
         label(tr('На линии, див.', 'In contact, div.'), margin, y, 22, 620, muted, 'left', 151)
         label(fmt(line[0]), margin + 209, y, 24, 750, sides[0].color, 'right', 52)
         label('∶', margin + 221, y, 21, 650, muted)
         label(fmt(line[1]), margin + 233, y, 24, 750, sides[1].color, 'left', 52)
       } else
-        label(tr('Нет сухопутного контакта', 'No ground contact'), margin, y, 22, 620, muted, 'left', 285)
-      label(
-        tr(
-          `Котлы ${rings}  ·  Отсечения ${cutOff}  ·  ${msg.overruns} ${overruns}${losses ? `  ·  По журналу ${losses} див.` : ''}`,
-          `Pockets ${rings}  ·  Cut-offs ${cutOff}  ·  ${msg.overruns} ${overruns}${losses ? `  ·  Journal ${losses} div.` : ''}`,
-        ),
-        mapRight,
-        y,
-        22,
-        650,
-        ink,
-        'right',
-        420,
-      )
+        label(tr('Нет сухопутного контакта', 'No ground contact'), margin, y, 22, 620, muted, 'left', column)
+      const totals = tr(`Котлы ${rings}  ·  Отсечения ${cutOff}`, `Pockets ${rings}  ·  Cut-offs ${cutOff}`)
+      label(totals, mapRight, y, 22, 650, ink, 'right', room)
+      label(`${msg.overruns} ${overruns}`, margin, bottom, 22, 620, muted, 'left', column)
+      if (losses) {
+        const journal = tr(`По журналу ${losses} див.`, `Journal ${losses} div.`)
+        label(journal, mapRight, bottom, 22, 650, ink, 'right', room)
+      }
     }
     c.drawImage(map, margin, 113, mapWidth, mapHeight)
     label(date(hour), margin, 536, 32, 740, ink, 'left')

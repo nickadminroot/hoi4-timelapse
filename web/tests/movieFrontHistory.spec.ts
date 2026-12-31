@@ -421,7 +421,7 @@ test('supply follows divisions and holds the final cross-section through the pau
 
 // Run both canvas layouts against the same history and record the actual marks.
 function marks(draw: (c: CanvasRenderingContext2D) => void) {
-  const labels: { text: string; y: number }[] = [],
+  const labels: { text: string; y: number; x: number; width: number }[] = [],
     bars: { y: number; width: number }[] = [],
     lines: number[][] = []
   class Path {
@@ -436,7 +436,7 @@ function marks(draw: (c: CanvasRenderingContext2D) => void) {
     {
       measureText: () => ({ width: 20 }),
       createLinearGradient: () => ({ addColorStop() {} }),
-      fillText: (text: string, _x: number, y: number) => labels.push({ text, y }),
+      fillText: (text: string, x: number, y: number, width: number) => labels.push({ text, x, y, width }),
       fillRect: (_x: number, y: number, width: number) => bars.push({ y, width }),
       stroke: (path?: Path) => path?.ys.length && lines.push(path.ys),
     },
@@ -452,10 +452,33 @@ function marks(draw: (c: CanvasRenderingContext2D) => void) {
   }
   return {
     lines,
+    labels,
     text: (y: number) => labels.filter((a) => a.y === y).map((a) => a.text),
     widths: (y: number) => bars.filter((a) => a.y === y).map((a) => Math.round(a.width)),
   }
 }
+
+test('contact counts and incident totals reserve separate space above the theatre map', () => {
+  const r = repo({ 1: track(line(1, side(), side()), line(2, side(), side())) })
+  r.meta.frames.forEach((f, i) => (f.hours = r.clock[i]))
+  r.date = () => '1940-01-01 00:00'
+  const frame: FrontFrame = {
+    page: historyAt(frontHistories(r, scene, [[1, 'Front']]), finish),
+    title: 'Front',
+    map: {} as HTMLCanvasElement,
+    sides: ['#aa0000', '#0000aa'].map((color) => ({ name: color, color, flags: [] })),
+    contacts: { line: [329, 444], rings: 37, cutOff: 23, overruns: 6, losses: 40 },
+  }
+  const { labels } = marks((c) => drawFrontPage(c, r, frame))
+  const count = labels.find((l) => l.text === '444')!
+  const totals = labels.find((l) => l.text.includes('37') && l.text.includes('23'))!
+  const overruns = labels.find((l) => l.text.includes(msg.overruns))!
+  const journal = labels.find((l) => l.text.includes('40') && l.y === overruns.y)!
+  expect(count.y).toBe(totals.y)
+  expect(overruns.y - count.y).toBeGreaterThanOrEqual(24)
+  for (const [left, right] of [[count, totals], [overruns, journal]])
+    expect(right.x - right.width - (left.x + left.width)).toBeGreaterThanOrEqual(12)
+})
 
 test('film and PNG price ground stock and losses in IC but keep aircraft and type counts', () => {
   const army = (tanks: number, ic: number) =>
