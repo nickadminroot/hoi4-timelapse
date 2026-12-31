@@ -10,7 +10,7 @@ import type { Sheet } from './sheets'
 
 // A reported allocation lasts until the next save. A one-day stoppage must
 // keep its full height, and missing observations must break the step path.
-function resourcePath(values: EconomyCurve, x: number[], y: (n: number) => number) {
+export function resourcePath(values: EconomyCurve, x: number[], y: (n: number) => number) {
   const path = new Path2D()
   const fill = new Path2D()
   let open = false

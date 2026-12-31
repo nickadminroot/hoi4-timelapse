@@ -38,6 +38,7 @@ import { designSheets, designSection } from './designPage'
 import { campSheets } from './campPage'
 import { campYearSheets } from './campYears'
 import { campIndustrySheets } from './industryPage'
+import { tradeSection } from './tradePage'
 import { campResourceSheets } from './resourcePage'
 import { campEconomySheets, economySection } from './economyPage'
 import { navalSection } from './navalPage'
@@ -254,6 +255,10 @@ export class Finale extends PageArt {
         else if (metric === 'construction' || metric === 'fuel')
           this.campPages = campEconomySheets(this, sides, metric, title)
         if (this.campPages) return
+      }
+      if (metric === 'trade') {
+        this.section = tradeSection(this, this.annualSides)
+        return
       }
       if (metric === 'lendLease') {
         this.section = leaseSection(this, this.ticks)

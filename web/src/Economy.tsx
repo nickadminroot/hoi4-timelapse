@@ -25,6 +25,7 @@ import type { LucideIcon } from 'lucide-react'
 import { addHours, api, dateLabel, faction, fmt, keyText, norm, request, signed } from './data'
 import type { Replay } from './data'
 import type { ReportProps } from './report'
+import { TradePanel } from './TradeHistory'
 import './economy.css'
 
 type Kind = 'M' | 'N' | 'C'
@@ -2019,12 +2020,13 @@ function Buildings() {
 }
 
 function EconomyContent() {
-  const { repo, data, coalition } = useEconomy()
+  const { repo, data, coalition, code } = useEconomy()
   const all = useMemo(() => data.lines.map((l) => describe(repo, l)), [repo, data.lines])
   return (
     <>
       <Summary />
       {coalition && <Members />}
+      <TradePanel code={code} />
       <Production all={all} />
       <ResourceSummary />
       <Contracts />

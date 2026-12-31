@@ -892,3 +892,24 @@
 .eco-lineinfo code {
   overflow-wrap: anywhere;
 }
+.eco-history-plot .graph {
+  height: clamp(165px, 20vh, 265px);
+}
+.eco-history-plot .eco-tools {
+  column-gap: 14px;
+}
+.eco-history-plot .eco-tools > span {
+  white-space: nowrap;
+}
+.eco-heat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--muted);
+}
+.eco-heat i {
+  width: 62px;
+  height: 8px;
+  background: linear-gradient(90deg, #ffe250, #ff5554);
+}

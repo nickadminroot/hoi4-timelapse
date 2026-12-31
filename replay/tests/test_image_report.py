@@ -148,6 +148,7 @@ class LibraryReport(unittest.TestCase):
                     "bombing",
                     "construction",
                     "resources",
+                    "trade",
                     "fuel",
                     "frontHistory",
                     "designs",

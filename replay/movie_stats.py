@@ -328,10 +328,20 @@ def report(db, path, plan, first, last, root, film, *, images=False, quick=False
             from .bombing import bombing
 
             data["bombing"] = bombing(db, root, first, last)
-        if compare & {"industry", "construction", "fuel", "resources"}:
-            from . import movie_economy
+        economy = compare & {"industry", "construction", "fuel", "resources"}
+        if economy or "trade" in compare:
+            from . import movie_economy, trade
 
-            movie_economy.prepare(db, data, first, last, root, plan, film)
+            readings = movie_economy.observations(db, first, last, root, plan)
+            if "trade" in compare:
+                data["trade"] = trade.series(
+                    db, root, first, readings, camp_codes(plan)
+                )
+            if economy:
+                movie_economy.prepare(
+                    db, data, first, last, root, plan, film, readings=readings
+                )
+            del readings
         if "designs" in compare and quick:
             from . import image_designs
 

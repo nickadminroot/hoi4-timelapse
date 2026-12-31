@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from replay.movie_economy import prepare
+from replay import trade
+from replay.movie_economy import observations, prepare
 from replay.movie_stats import YEAR
 
 
@@ -51,6 +52,90 @@ class EconomyTest(unittest.TestCase):
             self.db.execute("PRAGMA query_only=OFF")
         self.assertEqual(data["sides"], {"other": "keep"})
         return json.loads(json.dumps(data["economy"], allow_nan=False))
+
+    def test_external_trade_follows_current_members_and_actual_payments(self):
+        self.db.executescript("""
+            INSERT INTO trade(frame,seller,buyer,receiver,resource,delivered,required_cic,lent_cic,efficiency) VALUES
+                (2,'AAA','BBB','BBB','steel',40,5,5,1),
+                (2,'AAA','CCC','CCC','rubber',4.25,2,1,0.5),
+                (2,'CCC','BBB','BBB','rubber',6,2,2,0.5),
+                (2,'BBB','XYZ','XYZ','rubber',1.25,1,1,1),
+                (2,'XYZ','BBB','BBB','oil',0,8,3,0),
+                (3,'AAA','BBB','BBB','steel',40,5,5,1),
+                (4,'AAA','BBB','BBB','steel',40,5,5,1),
+                (5,'AAA','CCC','CCC','steel',80,10,10,1),
+                (7,'AAA','CCC','CCC','steel',8,1,1,1);
+        """)
+        readings = observations(self.db, 2, 6, self.root, self.plan)
+        data = trade.series(self.db, self.root, 2, readings, ["F:A", "F:B"])
+        a, b = data["sides"].values()
+        self.assertEqual(a["trade"]["rubber"]["sold"], [5.5, 0, 0, 0, 0])
+        self.assertEqual(a["trade"]["rubber"]["bought"], [6, 0, 0, 0, 0])
+        self.assertEqual(b["trade"]["rubber"]["bought"][0], 4.25)
+        self.assertEqual(a["trade"]["steel"]["bought"], [0, 0, 40, 0, 0])
+        self.assertEqual(b["trade"]["steel"]["sold"], [0, 0, 40, 0, 0])
+        self.assertEqual(a["trade"]["oil"]["bought"][0], 0)
+        self.assertEqual(
+            a["factories"], {"sold": [2, 0, 0, 0, 0], "bought": [5, 0, 5, 0, 0]}
+        )
+        self.assertEqual(b["factories"]["sold"], [2, 0, 5, 0, 0])
+        panel = trade.history(self.db, self.root, 5, "F:A", self.plan)
+        self.assertEqual(panel["hours"], [90, 100, 112, 112, 136, 208])
+        self.assertEqual(
+            panel["sides"]["F:A"]["factories"]["bought"][1:], a["factories"]["bought"]
+        )
+        branch = trade.history(self.db, self.root, 7, "F:A", self.plan)
+        self.assertEqual(branch["first"], 7)
+        self.assertEqual(branch["sides"]["F:A"]["factories"]["sold"], [1, 0])
+
+    def test_trade_history_observes_national_and_faction_membership(self):
+        self.db.executescript("""
+            INSERT INTO countries(frame,tag,side) VALUES
+                (2,'AAA','F:allies'),(2,'BBB','F:allies'),(3,'AAA','F:allies'),
+                (3,'BBB','F:other'),(4,'AAA','F:allies');
+            INSERT INTO trade(frame,seller,buyer,resource,delivered,lent_cic) VALUES
+                (2,'AAA','BBB','ore',12,3),(3,'AAA','BBB','ore',12,3);
+            DELETE FROM metrics WHERE code='AAA' AND frame=4;
+        """)
+        for code, sent in [("AAA", 12), ("F:allies", 0)]:
+            out = trade.history(self.db, self.root, 2, code, None)
+            self.assertEqual(
+                out["sides"][code]["trade"]["ore"]["sold"],
+                [None, sent, 12, None, None, None],
+            )
+            self.assertEqual(out["labels"]["ore"]["en"], "Ore")
+
+    def test_input_history_separates_energy_and_missing_materials(self):
+        self.db.executescript("""
+            INSERT INTO line_resources VALUES
+                (2,'AAA','M',1,'ore',3.5,1),(2,'BBB','N',1,'ore',4,0),
+                (2,'AAA','C',1,'ore',999,0),(4,'AAA','M',1,'ore',0,12);
+            INSERT INTO extra_line_resources VALUES
+                (2,'AAA','N',1,4,'ore',2,0),(2,'AAA','M',1,2,'ore',3,2);
+            INSERT INTO national_resources(frame,tag,resource,energy_amount,energy_need,production) VALUES
+                (2,'AAA','ore',100,2,113.5),(2,'BBB','coal',70,5,75),
+                (5,'AAA','ore',0,0,19);
+        """)
+        readings = observations(self.db, 2, 6, self.root, self.plan)
+        result = trade.series(self.db, self.root, 2, readings, ["F:A", "F:B"])
+        a, b = result["sides"].values()
+        self.assertEqual(set(a["lines"]), {"ore"})
+        self.assertEqual(
+            a["lines"]["ore"], {"used": [12.5, 0, 0, 0, 0], "missing": [3, 0, 0, 0, 0]}
+        )
+        self.assertEqual(a["trade"]["ore"]["sold"], [0] * 5)
+        self.assertEqual(b["lines"]["ore"]["missing"], [0, 0, 12, None, 0])
+        # The older shortage statistics retain energy, including for dual-use inputs.
+        self.assertEqual(
+            self.economy()["sides"]["F:A"]["resources"]["ore"]["supplied"][0], 112.5
+        )
+        self.db.execute("DROP TABLE trade")
+        old = trade.series(self.db, self.root, 2, readings, ["F:A", "F:B"])["sides"][
+            "F:A"
+        ]
+        self.assertNotIn("factories", old)
+        self.assertEqual(old["trade"], {})
+        self.assertEqual(old["lines"], a["lines"])
 
     def test_snapshots_follow_switches_but_gross_output_stays_with_first_side(self):
         self.db.executemany(

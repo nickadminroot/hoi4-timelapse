@@ -30,6 +30,7 @@ export type Totals = {
   lendLease?: Ledger
   naval?: import('./navalData').NavalData
   designs?: import('../src/designData').DesignData
+  trade?: import('../src/trade').TradeHistory
   economy?: import('./economyData').EconomyData
   honours?: import('./honours').Honours
   pocketUnits?: import('./pocketLosses').PocketUnits

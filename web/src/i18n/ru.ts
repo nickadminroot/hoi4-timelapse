@@ -1363,6 +1363,20 @@ export const ru = {
   facilitiesByState: 'Предприятия по регионам',
   controlHint:
     'Контроль на дату снимка. Последний столбец показывает остаток прочности частично повреждённого уровня.',
+  factoryBalance: 'Фабрики',
+  tradeEarned: 'Получено за экспорт',
+  tradePaid: 'Отдано за импорт',
+  tradeFlows: '↑ Продажи · ↓ Закупки · Сальдо по ресурсам',
+  shortageVolume: (n: number) => `Дефицит от ${n} ед.`,
+  shortageHint: (n: number) => `Учитывается нехватка от ${n} единиц одного ресурса. Цвет показывает максимальную долю дефицита по ресурсу. Выберите ресурс для проверки.`,
+  tradeHistory: 'Потребление ресурсов и торговый баланс',
+  noLineConsumption: (name: string) => `По ресурсу «${name}» нет записей о расходе на линиях.`,
+  lineConsumption: 'Расход на производственных линиях',
+  externalTrade: 'Внешняя торговля',
+  tradeNet: 'Сальдо',
+  tradeSales: 'Продажи',
+  tradePurchases: 'Закупки',
+  allResources: 'Все ресурсы',
   loadingEconomy: 'Загрузка экономики…',
 
   // EpisodeHistory

@@ -315,6 +315,7 @@ In two-camp mode, add `finale` to the root of the plan. Each entry creates a sep
     {"compare":"bombing", "title":"Strategic bombing and raids", "seconds":38},
     {"compare":"construction", "title":"Construction IC", "seconds":13},
     {"compare":"resources", "title":"Resource production", "seconds":10},
+    {"compare":"trade", "title":"Resource consumption and trade balance", "seconds":24},
     {"compare":"fuel", "title":"Fuel", "seconds":13},
     {"compare":"fronts", "title":"Casualties by front", "seconds":9, "fronts":[[12,"North"],[37,"South"]]},
     {"compare":"frontHistory", "title":"Fronts", "seconds":24, "fronts":[[12,"North"],[37,"South"]]},
@@ -335,7 +336,7 @@ node movie/render.mjs "$REPLAY" "$PLAN" "$WORK/clips" finale
 
 Start with `compare: "camps"` followed by one `side` chapter per alliance you want to compare, in display order. The movie uses that selection for the comparison, annual charts, Lend-Lease, fleet and economy, including when you render a single clip. If you omit `scene.legend`, the map charts use the same selection. The map retains independent local wars. The selection does not change when a member starts contributing to its alliance. See [camp membership](../../replay/README.md#multiple-camps).
 
-Then add the annual comparisons, fleet and economy. Allow 18 seconds for `naval` and 10 seconds for `resources`. Use a `frontHistory` chapter for the fronts. Its `fronts` field lets you select, order and combine sectors for the movie and its static report. Close the main overview with `honours`.
+Then add the annual comparisons, fleet and economy. Allow 18 seconds for `naval`, 10 seconds for `resources` and 24 seconds for `trade`. Use a `frontHistory` chapter for the fronts. Its `fronts` field lets you select, order and combine sectors for the movie and its static report. Close the main overview with `honours`.
 
 For assembly, set `resolution` and `fps` in `$WORK/plan.json` and list the `finale` chapters in `shots` in clip order. Run `python3 movie/assemble.py "$WORK" "$WORK/film.mp4"`. During assembly, each front in `frontHistory` gets its own MP4 chapter marker.
 
@@ -373,6 +374,8 @@ Each chart shows up to four factions together. With four factions the constructi
 - `industry` shows three annual bar charts for available civilian factories, military factories and dockyards. Each camp has one column per year. Segments with flags show each country’s contribution. Each interval between saves uses the capacity and camp membership at the start of the interval. Intervals spanning 1 January are split by in-game hour. Each country’s contribution is divided by the duration of the part of the year shown, including any time before the country joined the camp. The total above the column is rounded after summation.
 - `construction` shows IC invested in construction and lists repairs separately. The disappearance of a queue entry alone does not prove that construction finished.
 - `resources` shows daily domestic production and the date of each side’s peak. Eight resources fit on the first screen. If there is an odd number of charts, the last one spans the full row. This chapter omits the comparison of imports and domestic production.
+- `trade` puts up to four alliances on one sheet or screen. Read down a column to compare consumption, external contracts and net civilian factories on the same dates. The top chart shows direct allocations to the production queues. For each material with positive demand, calculate the unmet share across the members on that date. Discard materials short by fewer than 50 units. Use the largest remaining share to shade the interval up to the next save. Below 10% the background stays white. The colour runs from yellow at 10% to red at 30% and above.
+- On the middle chart, the thickness of each band is the delivered amount of one material. Sales extend up and purchases extend down. Internal contracts are excluded on both sides, even during a change of membership. Each factory plot uses the same symmetric scale. The three numbers under it are civilian factories earned from exports, factories paid for imports and their difference. Count `lent_cic` independently of delivery. The film advances all three plots with the same clock. The PNG weights the factory readings by observed in-game hours between saves.
 - `fuel` compares stockpiles, inflow and consumption over time. Distinguish the amount in storage, the storage capacity and the daily change.
 
 ### Designers

@@ -473,7 +473,7 @@ try {
       mark = Date.now()
     if (images) {
       const sheets = await page.evaluate(() => studio.sheets())
-      if (!sheets.length && ['lendLease', 'bombing'].includes(part.compare)) continue
+      if (!sheets.length && ['lendLease', 'bombing', 'trade'].includes(part.compare)) continue
       if (!sheets.length && plan.quick && ['frontHistory', 'designs'].includes(part.compare)) continue
       if (!sheets.length) throw Error('No static pages for ' + title)
       for (const [i, sheet] of sheets.entries()) {

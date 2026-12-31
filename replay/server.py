@@ -342,6 +342,13 @@ class Player(BaseHTTPRequestHandler):
                 return self.send_data(
                     c.saves.read(frame, published=True), BIN, filename=name
                 )
+            if what == "trade-history" and param("code"):
+                from .trade import history
+
+                plan = camps(c.database, param("camps")) if param("camps") else None
+                with snapshot(c.database) as db:
+                    data = history(db, c.folder, frame, param("code"), plan)
+                return self.send_json(data, cache="private, max-age=3600")
             if what in DETAILS:
                 radius = param("radius", True)
                 district = param("district")

@@ -195,10 +195,12 @@ class _Inputs(NamedTuple):
     direct: set
     energy: set
     has_lines: bool
+    power: dict
 
 
 def _inputs(db, bounds, owners, root=None):
-    """Combine direct raw materials with fuel-independent energy inputs once."""
+    """Keep direct allocations separate from energy even for dual-use inputs."""
+    power = {}
     direct, energy = set(), set()
     # Supplied, missing, affected factories, affected dockyards.
     inputs = defaultdict(lambda: defaultdict(lambda: [0, 0, 0, 0]))
@@ -232,13 +234,15 @@ def _inputs(db, bounds, owners, root=None):
                 short[point][slot] = _sum((short[point][slot], active))
                 affected.add(uid)
 
-    if lines:
+    if lines and owners:
+        tags = ",".join("?" * len(owners))
         consume(
             db.execute(
-                """SELECT r.frame,r.tag,r.kind,r.line,p.active,r.resource,r.amount,r.need
+                f"""SELECT r.frame,r.tag,r.kind,r.line,p.active,r.resource,r.amount,r.need
                FROM line_resources r LEFT JOIN production p USING(frame,tag,kind,line)
-               WHERE r.frame BETWEEN ? AND ? AND r.kind IN ('M','N')""",
-                bounds,
+               WHERE r.frame BETWEEN ? AND ? AND r.kind IN ('M','N')
+               AND r.tag IN ({tags}) AND (r.amount IS NOT 0 OR r.need IS NOT 0)""",
+                (*bounds, *owners),
             )
         )
     recorded = bool(_columns(db, "extra_line_resources"))
@@ -272,26 +276,25 @@ def _inputs(db, bounds, owners, root=None):
             rounded = ceil(round(energy_demand, 5)) if energy_demand else 0
             if energy_demand:
                 energy.add(key)
-                item[0] = _sum((item[0], supplied))
-                item[1] = _sum((item[1], missing))
+                power[point, key] = supplied, missing
             if demand and (
                 line_demand is None or round(line_demand, 5) + rounded < demand
             ):
-                gaps.append((point, key, demand - rounded, energy_demand or 0))
+                gaps.append((point, key, demand - rounded))
     if gaps and lines and not recorded and root:
         # Only reopen saves where a queue is missing from the old import.
         from .extra_resources import recover
 
         wanted = {(frame, tag) for (tag, frame), *_ in gaps}
         consume(recover(db, root, wanted), extra=True)
-    for point, key, demand, power in gaps:
+    for point, key, demand in gaps:
         seen = _sum(inputs[point][key][:2])
-        if seen is None or round(seen - power, 5) < demand:
+        if seen is None or round(seen, 5) < demand:
             # Unverified lines are a gap, not a recorded shortage or a zero.
             direct.add(key)
             inputs[point][key] = [None] * 4
             short[point] = [None] * 2
-    return _Inputs(inputs, short, direct, energy, lines)
+    return _Inputs(inputs, short, direct, energy, lines, power)
 
 
 def _integral(curve, active, days, cumulative=False):
@@ -346,6 +349,9 @@ def _country(tag, first, active, owners, days, sources, keys):
                     continue
                 values = (0, 0, 0, 0)
             supplied, missing, mil, dock = values
+            if (point, key) in inputs.power:
+                amount, need = inputs.power[point, key]
+                supplied, missing = _sum((supplied, amount)), _sum((missing, need))
             if key not in inputs.direct or not inputs.has_lines:
                 mil = dock = None
             values = (_sum((supplied, missing)), supplied, missing, mil, dock)
@@ -542,8 +548,8 @@ def _camp(countries, members, keys, players):
     return out
 
 
-def prepare(db, data, first, last, root, plan, film):
-    """Attach economy curves for a single branch and a closed range of saves."""
+def observations(db, first, last, root, plan):
+    """Read line inputs once for the economy and trade chapters on one branch."""
     bounds = first, last
     stamps = list(
         db.execute(
@@ -565,12 +571,21 @@ def prepare(db, data, first, last, root, plan, film):
         tag: [side_at(plan, tag, frame) for frame in range(first, last + 1)]
         for tag in sorted(plan["actors"])
     }
-    actors = {tag for tag, camps in owners.items() if any(camps)}
+    owners = {tag: camps for tag, camps in owners.items() if any(camps)}
+    return hours, owners, _inputs(db, bounds, owners, root)
+
+
+def prepare(db, data, first, last, root, plan, film, *, readings=None):
+    """Attach economy curves for a single branch and a closed range of saves."""
+    bounds = first, last
+    hours, owners, inputs = readings or observations(db, first, last, root, plan)
+    days = [(b - a) / 24 for a, b in pairwise(hours)]
+    actors = set(owners)
     sources = _Sources(
         _capacity(db, root, first, last, actors),
         _construction(db, bounds, actors),
         _fuel(db, bounds, actors),
-        _inputs(db, bounds, owners, root),
+        inputs,
     )
     keys = sorted(sources.inputs.direct | sources.inputs.energy)
     flows, balances = _materials(db, bounds, owners, keys)

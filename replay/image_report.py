@@ -147,6 +147,7 @@ def multi_finale(database, first, last, chapters):
                 "bombing",
                 "construction",
                 "resources",
+                "trade",
                 "fuel",
                 "frontHistory",
                 "designs",

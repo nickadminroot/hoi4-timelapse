@@ -388,7 +388,7 @@ export function playable(c: Campaign, job?: Job | null) {
 }
 export function api(c: Campaign, route: string) {
   const extra =
-    c.camps && /^(forces|flights|economy|inventory|losses|battles)\//.test(route)
+    c.camps && /^(forces|flights|economy|trade-history|inventory|losses|battles)\//.test(route)
       ? `${route.includes('?') ? '&' : '?'}camps=${encodeURIComponent(c.camps)}`
       : ''
   const path = `/api/${encodeURIComponent(c.id)}/${route}${extra}`

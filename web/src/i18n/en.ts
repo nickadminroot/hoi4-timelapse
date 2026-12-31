@@ -1367,6 +1367,20 @@ export const en: typeof ru = {
   facilitiesByState: 'Facilities by state',
   controlHint:
     'Control as of the save date. The last column shows remaining strength of the partially damaged level.',
+  factoryBalance: 'Civilian factories',
+  tradeEarned: 'Earned from exports',
+  tradePaid: 'Spent on imports',
+  tradeFlows: '↑ Exports · ↓ Imports · Net by resource',
+  shortageVolume: (n: number) => `Shortage of ${n}+ units`,
+  shortageHint: (n: number) => `Only shortages of ${n} units or more per material qualify. Colour shows the largest unmet share. Select one resource to isolate it.`,
+  tradeHistory: 'Resource consumption and trade balance',
+  noLineConsumption: (name: string) => `No production line consumption recorded for ${name}.`,
+  lineConsumption: 'Production line consumption',
+  externalTrade: 'External trade',
+  tradeNet: 'Balance',
+  tradeSales: 'Exports',
+  tradePurchases: 'Imports',
+  allResources: 'All resources',
   loadingEconomy: 'Loading economy…',
 
   // EpisodeHistory

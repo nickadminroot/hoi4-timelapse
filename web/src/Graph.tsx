@@ -57,6 +57,7 @@ function graphModel(
   height: number,
   mini: boolean,
   spark: boolean,
+  stacked: boolean,
 ) {
   const w = Math.max(mini ? 80 : 155, width),
     h = Math.max(spark ? 45 : 72, height)
@@ -66,12 +67,19 @@ function graphModel(
     bottom = h - (spark ? 7 : mini ? 22 : 30)
   const axis = chartAxis(range, l, r)
   const x = (t: number) => round(axis.x(t))
-  const { lines, lo, hi, marks, none } = chartLines(repo, rows, scale, range)
+  // Area layers must include their zero baseline even in a scrolling window.
+  const { lines, lo, hi, marks, none } = chartLines(
+    repo,
+    rows,
+    stacked ? { ...scale, mode: 'absolute' } : scale,
+    range,
+  )
   const y = (v: number) => round(bottom - ((v - lo) / (hi - lo)) * (bottom - top))
   const count = clamp((bottom - top) / (mini ? 30 : 52), 2, 9)
   const horizontal = valueTicks(lo, hi, count).map(({ value, label }) => ({ y: y(value), val: label }))
   const vertical = spark ? [] : timeTicks(repo, range, x, mini)
   const showDots = range.last - range.first + 1 < Math.max(2, (r - l) / (mini ? 20 : 10))
+  const baseline = stacked ? y(0) : bottom
   const paths = lines.map(({ segments }, i) => {
     let path = '',
       shade = ''
@@ -90,7 +98,8 @@ function graphModel(
         })
         .join('')
       path += d
-      if (lines.length <= 3) shade += `${d}L${x(segment.at(-1)![0])} ${bottom}L${x(segment[0][0])} ${bottom}Z`
+      if (stacked || lines.length <= 3)
+        shade += `${d}L${x(segment.at(-1)![0])} ${baseline}L${x(segment[0][0])} ${baseline}Z`
     }
     return { d: path, area: shade, dots, key: rows[i].key, color: rows[i].color }
   })
@@ -100,6 +109,11 @@ export type GraphProps = {
   rows: Row[]
   range: ChartWindow
   scale: ChartScale
+  bands?: { from: number; to: number; color: string }[]
+  // Signed area layers are cumulative boundaries, in back-to-front order.
+  stacked?: boolean
+  splitFill?: [string, string]
+  readings?: Row[]
   mini?: boolean
   spark?: boolean
   places?: number
@@ -119,6 +133,10 @@ export function Graph({
   label = msg.overTime,
   base,
   onBase,
+  bands,
+  stacked = false,
+  splitFill,
+  readings = rows,
 }: GraphProps) {
   const p = usePlayer(),
     r = p.repo,
@@ -130,8 +148,8 @@ export function Graph({
     [pointer, mark] = useState<number>(),
     view = held ?? range
   const model = useMemo(
-    () => graphModel(r, rows, view, scale, w, h, mini, spark),
-    [r, rows, view, scale, w, h, mini, spark],
+    () => graphModel(r, rows, view, scale, w, h, mini, spark, stacked),
+    [r, rows, view, scale, w, h, mini, spark, stacked],
   )
   const { l, x, y, top, bottom, paths, horizontal, vertical, marks, none } = model
   function seek(e: PointerEvent<HTMLDivElement>, start = false) {
@@ -185,7 +203,31 @@ export function Graph({
               <stop offset="1" stopColor={row.color} stopOpacity={0.008} />
             </linearGradient>
           ))}
+          {splitFill && (
+            <linearGradient
+              id={uid + 'net'}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              x2="0"
+              y1={top}
+              y2={bottom}
+            >
+              <stop offset={clamp((y(0) - top) / (bottom - top), 0, 1)} stopColor={splitFill[0]} />
+              <stop offset={clamp((y(0) - top) / (bottom - top), 0, 1)} stopColor={splitFill[1]} />
+            </linearGradient>
+          )}
         </defs>
+        {bands?.map(({ from, to, color }) => {
+          const start = Math.max(view.a, r.clock[from]),
+            end = Math.min(view.b, r.clock[to])
+          if (end <= start) return null
+          return (
+            <g key={from} fill={color}>
+              <rect x={x(start)} y={top} width={x(end) - x(start)} height={bottom - top} opacity={0.26} />
+              <rect x={x(start)} y={top} width={x(end) - x(start)} height={3} />
+            </g>
+          )
+        })}
         {horizontal.map((g) => (
           <g key={g.y}>
             <line
@@ -221,62 +263,77 @@ export function Graph({
           {marks.map((v) => (
             <line key={v} stroke="#ffbd62" strokeDasharray="2 3" x1={v} x2={v} y1={top} y2={bottom} />
           ))}
-          {paths.map((row) => (
-            <g key={row.key}>
-              {paths.length <= 3 && row.area && <path d={row.area} fill={`url(#${uid + row.key})`} />}
-              <path
-                d={row.d}
-                stroke={row.color}
-                strokeWidth={mini ? 1.8 : 2.2}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                fill="none"
-              />
-              {row.dots.map(([u, v], i) => (
-                <circle key={i} fill={row.color} r={mini ? 1.9 : 2.7} cx={u} cy={v} />
+          {stacked ? (
+            <>
+              {paths.map((row) => (
+                <path key={row.key} d={row.area} fill={splitFill ? `url(#${uid}net)` : row.color} />
               ))}
-            </g>
-          ))}
+              <line x1={l} x2={model.r} y1={y(0)} y2={y(0)} stroke="#c4d9f0" />
+              {splitFill &&
+                paths.map((row) => (
+                  <path key={row.key} d={row.d} stroke={row.color} strokeWidth="1.8" fill="none" />
+                ))}
+            </>
+          ) : (
+            paths.map((row) => (
+              <g key={row.key}>
+                {paths.length <= 3 && row.area && <path d={row.area} fill={`url(#${uid + row.key})`} />}
+                <path
+                  d={row.d}
+                  stroke={row.color}
+                  strokeWidth={mini ? 1.8 : 2.2}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                {row.dots.map(([u, v], i) => (
+                  <circle key={i} fill={row.color} r={mini ? 1.9 : 2.7} cx={u} cy={v} />
+                ))}
+              </g>
+            ))
+          )}
           {baseX >= l && (
             <line x1={baseX} x2={baseX} y1={top} y2={bottom} stroke="#fbc477" strokeDasharray="3 3" />
           )}
           {pos >= l && pos <= model.r && (
             <>
               <line stroke="#c4d9f0" strokeOpacity={0.77} x1={pos} x2={pos} y1={top - 3} y2={bottom} />
-              {rows.map((row) => {
-                const v = current(p, row)
-                if (v == null) return null
-                return (
-                  <circle
-                    key={row.key}
-                    r={mini ? 3.4 : 4.4}
-                    cx={pos}
-                    cy={y(v)}
-                    fill={row.color}
-                    stroke="#0b1520"
-                    strokeWidth="1.5"
-                  />
-                )
-              })}
+              {!stacked &&
+                rows.map((row) => {
+                  const v = current(p, row)
+                  if (v == null) return null
+                  return (
+                    <circle
+                      key={row.key}
+                      r={mini ? 3.4 : 4.4}
+                      cx={pos}
+                      cy={y(v)}
+                      fill={row.color}
+                      stroke="#0b1520"
+                      strokeWidth="1.5"
+                    />
+                  )
+                })}
             </>
           )}
           {cursor != null && (
             <>
               <line stroke="#99abc2" x1={cx} x2={cx} y1={top} y2={bottom} strokeDasharray="4 3" />
-              {rows.map((row) => {
-                const v = row.values[cursor]
-                return v == null ? null : (
-                  <circle
-                    key={row.key}
-                    fill="#081627"
-                    stroke={row.color}
-                    strokeWidth={2}
-                    r={mini ? 2.6 : 4}
-                    cx={cx}
-                    cy={y(v)}
-                  />
-                )
-              })}
+              {!stacked &&
+                rows.map((row) => {
+                  const v = row.values[cursor]
+                  return v == null ? null : (
+                    <circle
+                      key={row.key}
+                      fill="#081627"
+                      stroke={row.color}
+                      strokeWidth={2}
+                      r={mini ? 2.6 : 4}
+                      cx={cx}
+                      cy={y(v)}
+                    />
+                  )
+                })}
             </>
           )}
         </g>
@@ -295,7 +352,7 @@ export function Graph({
           <small>
             {dateLabel(date.date, 'short')} · {date.date.slice(11)} · №{date.frame}
           </small>
-          {rows.map((row) => (
+          {readings.map((row) => (
             <div className="row" key={row.key}>
               <span className="square" style={{ color: row.color }} />
               <span className="ellipsis">{short(row.nameAt?.(cursor) ?? row.name)}</span>

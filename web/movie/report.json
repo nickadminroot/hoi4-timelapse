@@ -47,6 +47,11 @@
       "titleEn": "Resource production"
     },
     {
+      "compare": "trade",
+      "title": "Потребление ресурсов и торговый баланс",
+      "titleEn": "Resource consumption and trade balance"
+    },
+    {
       "compare": "fuel",
       "title": "Топливо",
       "titleEn": "Fuel"
