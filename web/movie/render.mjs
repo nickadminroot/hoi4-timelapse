@@ -170,10 +170,12 @@ if (images && multi) {
       [leaders.JAP]: names[3],
       ...c.campNames.multi,
     }
-    plan.colors = {
-      [leaders.JAP]: '#e3b663',
-      ...c.campColors?.multi,
-      ...plan.colors,
+    // Campaign preferences reference country tags. Let pigment resolve them
+    // from the game palette instead of parsing them as movie hex colours.
+    const defaults = { ...c.campColors?.multi }
+    defaults[leaders.JAP] ??= '#e3b663'
+    for (const [key, color] of Object.entries(defaults)) {
+      if (/^#?[0-9a-f]{6}$/i.test(color)) (plan.colors ??= {})[key] ??= color
     }
   }
 }

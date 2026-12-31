@@ -120,6 +120,9 @@ export function initialChart(repo: Replay) {
       if (ranked.length >= (alliances ? 2 : 1)) {
         if (alliances && repo.plan?.groups) {
           const active = new Set(ranked.map((row) => row.code))
+          const preferred = repo.plan.comparison
+          if (preferred?.length && preferred.every((code) => active.has(code)))
+            return { metric, codes: preferred }
           return { metric, codes: campCodes(repo.plan).filter((code) => active.has(code)) }
         }
         const codes = ranked.slice(0, 4).map((row) => row.code)

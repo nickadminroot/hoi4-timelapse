@@ -150,6 +150,14 @@ const keyNames: Dict<string> = {
   rest: text.otherCountries,
 }
 
+export function comparisonSides(plan: Plan, preferred?: string[]) {
+  const parts = plan.finale ?? []
+  if (!parts.some((part) => !part.side && part.compare === 'camps')) return
+  const sides = [...new Set(parts.flatMap((part) => (part.side ? [part.side] : [])))]
+  if (sides.length) return sides
+  if (plan.quick) return preferred?.filter((code): code is Side => code.startsWith('F:'))
+}
+
 function activeSides(repo: Replay, { from, to }: Plan['scene']) {
   const plan = repo.plan
   if (!plan?.groups) return
@@ -185,7 +193,7 @@ function background(w: number, h: number) {
 export class Finale extends PageArt {
   private section?: Section
   private campPages?: Sheet[]
-  private readonly multiSides?: Side[]
+  private readonly sheetSides?: Side[]
   private readonly paper?: HTMLCanvasElement
   private pages: Page[] = []
   private histories: History[] = []
@@ -213,14 +221,12 @@ export class Finale extends PageArt {
   ) {
     super(c, repo, stats, images, plan.scene, paint)
     const { scene } = plan
+    // Use the same selection for the animated chapters and the report.
+    // The map also knows about minor wars, which are not extra chart series.
+    const sides = comparisonSides(plan, repo.plan?.comparison)
     if (map) this.paper = background(c.canvas.width, c.canvas.height)
-    // The branch plan omits camps that only fight in another run. The full
-    // statistics still contain them, so use the chapter order on every sheet.
-    else if (plan.finale?.some((part) => !part.side && part.compare === 'camps'))
-      this.multiSides = plan.finale.flatMap((part) => (part.side ? [part.side] : []))
-    // Comparisons in a movie use the participating alliances in the same
-    // order as the report. A multi-camp movie has no F:A or F:B records.
-    this.annualSides = this.multiSides ?? activeSides(repo, scene) ?? camps
+    else this.sheetSides = sides
+    this.annualSides = sides ?? activeSides(repo, scene) ?? camps
     const { frames } = repo.meta
     this.ticks = outputYears(stats, frames[scene.from - 1].date, frames[scene.to - 1].date)
   }
@@ -238,8 +244,8 @@ export class Finale extends PageArt {
     this.campPages = undefined
     if (!side) {
       const metric = part.compare
-      if (this.multiSides) {
-        const sides = this.multiSides,
+      if (this.sheetSides) {
+        const sides = this.sheetSides,
           title = part.title
         if (metric === 'camps') this.campPages = campSheets(this, sides, title, this.plan.scene)
         else if (!metric) this.campPages = campYearSheets(this, sides, title, this.plan.scene)

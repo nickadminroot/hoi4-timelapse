@@ -117,6 +117,27 @@ class Production(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one European scene"):
             timing({"scene": scene, "shots": [scene]})
 
+    def test_map_chapters_preserve_the_single_clip_and_finale_boundaries(self):
+        plan = {
+            "fps": 30,
+            "scene": {
+                "title": "Intro",
+                "seconds": 12,
+                "chapters": [[2.5, "A"], [7, "B"]],
+            },
+            "finale": [{"title": "Totals", "seconds": 5}],
+        }
+        self.assertEqual(timing(plan), 17)
+        meta, index = chapter_text(plan)
+        self.assertIn("START=0\nEND=75\ntitle=Intro", meta)
+        self.assertIn("START=75\nEND=210\ntitle=A", meta)
+        self.assertIn("START=210\nEND=360\ntitle=B", meta)
+        self.assertIn("00:00:12  Totals", index)
+        for invalid in (0, 2.5, 2.501, 12, 13):
+            plan["scene"]["chapters"][1][0] = invalid
+            with self.assertRaisesRegex(ValueError, "Invalid map chapter"):
+                chapter_text(plan)
+
     def test_bombing_timeline_marker_in_combined_chapter(self):
         chapter = {"compare": "bombing", "seconds": 38, "title": "Bombing"}
         plan = {

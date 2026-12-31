@@ -96,6 +96,47 @@ class ImageStats(unittest.TestCase):
         self.assertEqual(result["sides"]["F:M3"]["visible"], ["C"])
         self.assertEqual(result["honours"]["flags"], {})
 
+    def test_economy_clip_uses_full_movie_order_even_on_a_cold_cache(self):
+        codes = ["F:M1", "F:M2", "F:M3"]
+        a, b, local = codes
+        plan = {
+            "groups": [{"code": c, "leader": c} for c in codes],
+            "spans": {"A": [(1, 4, a), (5, 7, b)], "B": [(1, 7, local)]},
+            "navy": {a: {4: [1, 0, 0]}, local: {}},
+        }
+        chapters = [{"compare": "camps"}, {"side": b}, {"side": a}, {"compare": "fuel"}]
+        self.film.update(quick=True, camps="multi", finale=chapters)
+
+        def render():
+            data = image_stats.export(
+                self.path, self.root, 3, 7, self.film, [3], video=True
+            )
+            return list(data["sides"])
+
+        def stats(db, path, selected, first, last, root, film, **options):
+            self.assertEqual(film["finale"], [chapters[3]])
+            return {"sides": {g["code"]: {} for g in selected["groups"]}}
+
+        with (
+            patch("replay.image_stats.camps", return_value=plan),
+            patch("replay.image_players.players", return_value={}),
+            patch("replay.movie_stats.report", side_effect=stats) as report,
+        ):
+            self.assertEqual(render(), [b, a])
+            projected = report.call_args.args[2]
+            self.assertEqual(projected["spans"]["A"], plan["spans"]["A"])
+            self.assertEqual(projected["spans"]["B"], [])
+            self.assertEqual(projected["navy"], {a: plan["navy"][a]})
+            self.assertEqual(render(), [b, a])
+            self.assertEqual(report.call_count, 1)
+            chapters[2] = {"side": local}
+            self.assertEqual(render(), [b, local])
+            self.assertEqual(report.call_count, 2)
+            self.assertEqual(len(plan["groups"]), 3)
+            plan["comparison"] = [a, b]
+            chapters[1:3] = [{"compare": "industry"}, {"compare": "construction"}]
+            self.assertEqual(render(), [a, b])
+
     def test_video_keeps_a_designs_only_plan_and_its_own_chapter_numbers(self):
         chapters = [{"compare": "designs", "series": [key]} for key in ("A", "B")]
         self.film.update(quick=True, camps="multi", finale=chapters)

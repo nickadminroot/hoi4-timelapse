@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { resolve } from 'node:path'
 import { campCodes, campFactions, camps, changes, groupFrame, groupReplay, type CampPlan } from '../src/camps'
 import { DEFAULT_OPTIONS, type Frame, type Meta, type Replay, type Series, type Snapshot } from '../src/data'
+import { initialChart } from '../src/player'
 import { fields, pigment } from '../src/style'
 
 const names: Record<string, string> = {
@@ -75,6 +76,20 @@ function recording() {
   } as unknown as Series
   return { plan, meta, series }
 }
+
+test('the initial chart focuses on the report groups without dropping other series', () => {
+  const { plan, meta, series } = recording()
+  groupReplay(meta, series, plan, (tag) => names[tag])
+  const repo = { plan, series, fields: { soldiers: 0 } } as Replay
+  const all = campCodes(plan)
+  expect(initialChart(repo).codes).toEqual(all)
+  plan.comparison = [d, b, e, a]
+  expect(initialChart(repo).codes).toEqual([d, b, e, a])
+  expect(series.values[c][0]?.[0]).toBeGreaterThan(0)
+  expect(campCodes(plan)).toEqual(all)
+  plan.comparison = [a, 'F:M99']
+  expect(initialChart(repo).codes).toEqual(all)
+})
 
 test('five ordered camps preserve production, dated losses and branch boundaries across a switch', () => {
   const { plan, meta, series } = recording()

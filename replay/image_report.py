@@ -11,43 +11,31 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .camps import camps
+from .camps import alliance_codes, alliance_leaders, camps
 from .core import ROOT, packed, snapshot
 from .image_war import choose_anchor
 
 WEB = ROOT / "web"
 
 
-# Match on leaders, never on ranking. A mod or another campaign can give
-# Japan any F:M code. Keep the original membership dates and country codes.
-def _leaders(tags):
-    # The economic leader of the Allied camp can change between recordings.
-    return ("GER", "ENG" if "ENG" in tags else "USA", "SOV", "JAP")
-
-
-def _alliance_codes(plan, first, last):
-    active = {
-        side
-        for tag in plan["actors"]
-        for start, end, side in plan["spans"].get(tag, ())
-        if start <= last and end >= first
-    }
-    codes = {g["leader"]: g["code"] for g in plan["groups"] if g["code"] in active}
-    leaders = _leaders(codes)
-    if all(tag in codes for tag in leaders):
-        return {tag: codes[tag] for tag in leaders}
-    return {}
-
-
 def report_camps(plan, first, last):
     """Project the quick comparison without mutating the cached replay."""
-    codes = _alliance_codes(plan, first, last)
+    codes = alliance_codes(plan, first, last)
     if not codes:
         return plan
-    kept = set(codes.values())
+    return select_camps(plan, codes.values())
+
+
+def select_camps(plan, codes):
+    """Keep dated affiliations and naval ledgers for the requested sides only."""
+    groups = {g["code"]: g for g in plan["groups"]}
+    kept = dict.fromkeys(codes)
+    if missing := kept.keys() - groups.keys():
+        raise ValueError(f"Unknown camps in comparison: {sorted(missing)}")
     return dict(
         plan,
-        groups=[{"leader": tag, "code": code} for tag, code in codes.items()],
+        groups=[groups[code] for code in kept],
+        comparison=list(kept),
         spans={
             key: [row for row in rows if row[2] in kept]
             for key, rows in plan["spans"].items()
@@ -64,7 +52,7 @@ def default_anchor(db, database, root, first, last):
         )
         for tag in row
     }
-    if participants.issuperset(_leaders(participants)) and _alliance_codes(
+    if participants.issuperset(alliance_leaders(participants)) and alliance_codes(
         camps(database, "multi"), first, last
     ):
         return "multi"
@@ -116,9 +104,9 @@ def multi_finale(database, first, last, chapters):
     if not chapters:
         chapters = json.loads((WEB / "movie/report.json").read_bytes())["finale"]
     plan = camps(database, "multi")
-    codes = _alliance_codes(plan, first, last)
+    codes = alliance_codes(plan, first, last)
     if codes:
-        plan = report_camps(plan, first, last)
+        plan = select_camps(plan, codes.values())
         axis, allies, _, japan = codes.values()
         chapters = [
             dict(part, navalSides=[allies, axis, japan])

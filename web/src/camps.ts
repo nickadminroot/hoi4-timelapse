@@ -5,6 +5,7 @@ export const camps = ['F:A', 'F:B'] as const
 export type CampPlan = {
   anchor: string
   groups?: { code: string; leader: string }[]
+  comparison?: string[]
   entries?: Dict<number>
   identity?: Dict<[cosmetic: string, original: string, party: string]>
   navy?: Dict<Dict<[lost: number, sunk: number, convoys: number]>>

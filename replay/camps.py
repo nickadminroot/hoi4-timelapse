@@ -20,6 +20,29 @@ def camp_codes(plan) -> tuple[str, ...]:
     return CAMPS
 
 
+def alliance_leaders(tags):
+    # The economic leader of the Allied camp can change between recordings.
+    return ("GER", "ENG" if "ENG" in tags else "USA", "SOV", "JAP")
+
+
+def alliance_codes(plan, first=None, last=None):
+    """Match the four main alliances by leader, preserving their stable codes."""
+    groups = plan["groups"]
+    if first is not None:
+        active = {
+            side
+            for tag in plan["actors"]
+            for start, end, side in plan["spans"].get(tag, ())
+            if start <= last and end >= first
+        }
+        groups = [group for group in groups if group["code"] in active]
+    codes = {g["leader"]: g["code"] for g in groups}
+    leaders = alliance_leaders(codes)
+    if all(tag in codes for tag in leaders):
+        return {tag: codes[tag] for tag in leaders}
+    return {}
+
+
 @dataclass
 class Period:
     tag: str
@@ -271,6 +294,10 @@ def solve(histories, anchor=None, *, db=None, entries=()):
     }
     if anchor == "multi":
         result["groups"], intervals = multiple_camps(histories, actors, db, entries)
+        # The dashboard can open with the report's four series without
+        # hiding smaller wars or combining camps from different branches.
+        if len(histories) == 1 and (codes := alliance_codes(result)):
+            result["comparison"] = list(codes.values())
         if entries:
             result["entries"] = {tag: start for tag, start, _ in entries}
         for tag, rows in intervals.items():

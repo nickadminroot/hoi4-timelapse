@@ -20,6 +20,16 @@ def chapter_marks(plan):
     for shot in scenes(plan):
         start = shot["startFrame"]
         frames = round(shot["seconds"] * plan["fps"])
+        if shot is plan.get("scene") and shot.get("chapters"):
+            cursor, title = start, shot["title"]
+            for second, label in shot["chapters"]:
+                split = start + round(second * plan["fps"])
+                if not cursor < split < start + frames or not label.strip():
+                    raise ValueError("Invalid map chapter at " + str(second))
+                yield cursor, split, title
+                cursor, title = split, label
+            yield cursor, start + frames, title
+            continue
         if shot.get("compare") == "bombing" and shot["seconds"] == 38:
             # Both pages are present. Single-page exports last 18 or 20 s.
             split = start + 18 * plan["fps"]

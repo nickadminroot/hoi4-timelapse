@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { campSheets } from '../movie/campPage'
-import { Finale } from '../movie/finale'
+import { comparisonSides, Finale } from '../movie/finale'
 import type { Totals, Side } from '../movie/finaleData'
 import type { PageArt } from '../movie/pageArt'
 import type { Plan } from '../movie/scene'
@@ -21,6 +21,22 @@ function report(): Totals['sides'][string] {
     airGaps: [],
   }
 }
+
+test('the movie comparison follows the authored side chapters even with other wars on the map', () => {
+  const four: Side[] = ['F:M3', 'F:M2', 'F:M12', 'F:M1']
+  const series = [...four, 'F:M4']
+  const parts = four.map((side) => ({ side, title: side, seconds: 16 }))
+  const plan = {
+    scene: { legend: Object.fromEntries(series.map((k) => [k, k])) },
+    finale: [{ compare: 'camps' }, ...parts, { compare: 'industry' }, parts[0]],
+  } as Plan
+  expect(comparisonSides(plan)).toEqual(four)
+  expect(comparisonSides({ ...plan, finale: parts })).toBeUndefined()
+  const alone = { ...plan, quick: true, finale: plan.finale!.slice(0, 1) }
+  expect(comparisonSides(alone)).toBeUndefined()
+  expect(comparisonSides(alone, four)).toEqual(four)
+  expect(comparisonSides(plan, ['F:M8'])).toEqual(four)
+})
 
 test('alliance output follows the game clock and includes every producer and equipment type', async () => {
   const sides: Side[] = ['F:M1', 'F:M2']

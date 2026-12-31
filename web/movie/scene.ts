@@ -16,6 +16,7 @@ export type Inset = { slot?: InsetSlot; view: View; cities?: City[]; events?: Fe
 )
 export type Scene = Cut & {
   title: string
+  chapters?: [second: number, title: string][]
   view: View
   legend: Dict<string>
   cities?: City[]

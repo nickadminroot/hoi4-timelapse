@@ -3,7 +3,7 @@ import { nv12Reader } from './nv12'
 import { language, msg } from '../src/i18n'
 import { loadFonts } from '../src/fonts'
 import { campCodes } from '../src/camps'
-import { Finale, type Totals } from './finale'
+import { comparisonSides, Finale, type Totals } from './finale'
 import { paperSize, type Sheet } from './sheets'
 import { drawStaticFront, frontSheets, staticFrontSize } from './staticFront'
 import {
@@ -184,9 +184,10 @@ export async function open(c: Campaign, p: Plan, scale = 0, armor: Record<string
   if (repo.meta.frames[scene.from - 1].run !== repo.meta.frames[scene.to - 1].run)
     throw Error('Timeline fork')
   if (!scene.legend) {
-    if (repo.plan)
-      scene.legend = Object.fromEntries(campCodes(repo.plan).map((code) => [code, repo.name(code)]))
-    else {
+    if (repo.plan) {
+      const sides = comparisonSides(p) ?? repo.plan.comparison ?? campCodes(repo.plan)
+      scene.legend = Object.fromEntries(sides.map((code) => [code, repo.name(code)]))
+    } else {
       const size = (k: string) => repo.atIndex(k, 'soldiers', scene.to - 1) ?? 0
       const ranked = (keys: string[]) =>
         keys

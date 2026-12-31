@@ -99,6 +99,14 @@ def export(path, root, first, last, film, selected, *, video=False):
         from .image_report import multi_finale
 
         film = dict(film, finale=multi_finale(path, first, last, film.get("finale")))
+    # Resolve the full comparison before trimming an excerpt. Otherwise two
+    # economy-only cuts for different alliances would share a cache entry.
+    sides = None
+    if video and film.get("quick") and film["camps"] == "multi":
+        parts = film["finale"]
+        if any(p.get("compare") == "camps" for p in parts):
+            sides = [p["side"] for p in parts if p.get("side")]
+        film = dict(film, videoSides=sides)
     key = cache_path(path, root, first, last, film)
     # Reuse a completed report. On a cold cache avoid scanning unrelated
     # chapters and never store a subset under the key of the entire report.
@@ -122,7 +130,13 @@ def export(path, root, first, last, film, selected, *, video=False):
                     film, playerCountries=sorted(periods), playerPeriods=periods
                 )
             plan = camps(path, film["camps"])
-            if quick and not video and film["camps"] == "multi":
+            if sides == []:
+                sides = plan.get("comparison")
+            if sides:
+                from .image_report import select_camps
+
+                plan = select_camps(plan, sides)
+            elif quick and not video and film["camps"] == "multi":
                 from .image_report import report_camps
 
                 plan = report_camps(plan, first, last)

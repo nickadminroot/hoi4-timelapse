@@ -81,7 +81,11 @@ By default, a country's first camp receives its contributions from the start of 
 
 To make an exception for one recording in **Multiple camps** mode, put `camp-entries.json` next to its `campaign.sqlite`. The entry `{"AAA": {"from": 120, "with": "BBB"}}` keeps AAA outside all camps through save 119. From save 120, AAA contributes to BBB's camp. An empty camp disappears. The **Side switches** tab shows the country joining from **Unaffiliated**. Other recordings and **Two camps** mode keep their own rules.
 
-Military output during membership determines the camp leader. Total military output determines the order of camps. Output for an interval goes to the camp the country belonged to at the start of the interval. Cumulative losses stay with the camp for the period in which they occurred. Click **Quick export** in the library for an overall table and a detailed sheet for each camp. The report compares all camps on each branch. It covers annual output and losses, fleets, industry, construction, resources, fuel, player fronts, designs and the Hall of Fame.
+Military output during membership determines the camp leader. Total military output determines the order of camps. Output for an interval goes to the camp the country belonged to at the start of the interval. Cumulative losses stay with the camp for the period in which they occurred.
+
+When Germany, Britain (or the US), the Soviet Union and Japan each lead a camp, **Quick export** compares those four alliances in that order. Otherwise it compares all camps on the branch. The report covers annual output and losses, fleets, industry, construction, resources, fuel, player fronts, designs and the Hall of Fame.
+
+For a single branch with those four leaders, the player opens the overview with the same four series when the metric is available for all of them. Local wars remain on the map. You can still add their participants to the comparison. Recordings with several branches retain the full list so the player never combines different runs into one alliance.
 
 ### Two camps
 

@@ -15,6 +15,24 @@ def multi(*frames):
 
 
 class MultipleCamps(unittest.TestCase):
+    def test_four_default_series_keep_prewar_members_and_local_wars(self):
+        for ally in ("ENG", "USA"):
+            leaders = ["GER", ally, "SOV", "JAP"]
+            tags = leaders + ["AAA", "BBB", "BRA"]
+            factions = {tag: "F:" + tag for tag in leaders}
+            prewar = snapshot(1, tags, [("AAA", "BBB")], factions)
+            wars = [("GER", ally), ("GER", "SOV"), (ally, "JAP"), ("BRA", "GER")]
+            joined = snapshot(2, tags, wars, factions | {"BRA": factions[ally]})
+            plan = multi(prewar, joined)
+            initial, final = at(plan, 1), at(plan, 2)
+            self.assertEqual(plan["comparison"], [final[tag] for tag in leaders])
+            self.assertEqual(initial["BRA"], final[ally])
+            self.assertEqual(len(camp_codes(plan)), 6)
+            self.assertNotIn(initial["AAA"], plan["comparison"])
+            self.assertNotIn("comparison", multi(prewar))
+            branched = solve([_history([prewar]), _history([joined])], "multi")
+            self.assertNotIn("comparison", branched)
+
     def test_triangle_and_indirect_bridge_never_join_opponents(self):
         # D shares an enemy with A and C, but A and C are themselves enemies.
         wars = ["ab", "bc", "ca", "bd"]
