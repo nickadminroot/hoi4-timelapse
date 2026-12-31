@@ -50,7 +50,11 @@ PY
 node web/movie/render.mjs "$REPLAY" "$WORK/map.json" "$WORK/stills" preview 0,0.3,0.5,0.98,0.995
 ```
 
+Read [the full commentary](../SKILL.md#read-the-finished-script-before-rendering) before the full render. Include the opening, each return to a subject and the last line in the visual check.
+
 `audit` checks event visibility on the map. Compare the list of keys and the number of fully visible frames with the plan. Review warnings and check for gaps in `spans` and short display times even if there are no warnings. If an icon overlaps a front’s troop count, choose another province confirmed as part of the event. `offset` moves only the label.
+
+Check an independent war outside the comparison on both the main map and an inset when available. Sample peace, the first front and its resolution. Look for the two territorial fills, their current flags and colour keys, front figures and the return to neutral colours. Recheck these in the encoded video. A readable front number and a successful event audit can both coincide with missing territory colours. Keep the selected chart series unchanged.
 
 `preview` takes fractions of each chapter’s duration. Add frames around the appearance of important markers, changes in their figures, their collapse to compact form and their disappearance. Watch both maps in motion and check the pause before the statistics. Frame checks do not create an MP4. If the user requests an export, follow the [standard export procedure](../../../web/movie/README.md#4k-export) and verify the duration, chapters and last frame. Keep working files, player reports and videos out of public Git repositories.
 

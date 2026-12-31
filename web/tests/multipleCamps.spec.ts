@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { resolve } from 'node:path'
 import { campCodes, campFactions, camps, changes, groupFrame, groupReplay, type CampPlan } from '../src/camps'
 import { DEFAULT_OPTIONS, type Frame, type Meta, type Replay, type Series, type Snapshot } from '../src/data'
+import { localFlags, mapPalette } from '../movie/warMap'
 import { initialChart } from '../src/player'
 import { fields, pigment } from '../src/style'
 
@@ -89,6 +90,57 @@ test('the initial chart focuses on the report groups without dropping other seri
   expect(campCodes(plan)).toEqual(all)
   plan.comparison = [a, 'F:M99']
   expect(initialChart(repo).codes).toEqual(all)
+})
+
+test('four chart series leave a war between two other camps visible in the film', () => {
+  const { plan, meta, series } = recording()
+  const f = 'F:M6'
+  plan.groups = [...groups, { code: f, leader: 'XXX' }]
+  plan.spans.XXX = [[1, 4, f]]
+  plan.comparison = [a, b, c, d]
+  const legend = { [a]: 'A', [b]: 'B', [c]: 'C', [d]: 'D' }
+  groupReplay(meta, series, plan, (tag) => names[tag])
+  const codes = ['', ...meta.tags]
+  const provinces = plan.actors.map((_, i) => [i + 1, 0, 0, 1, 0, 1, 0, 0, 'plains'])
+  const repo = {
+    c: {},
+    meta,
+    plan,
+    codes,
+    index: Object.fromEntries(codes.map((tag, i) => [tag, i])),
+    atlas: { provinces, colors: { ...colors, XXX: 0xfedcba } },
+    prov: [null, ...provinces],
+  } as unknown as Replay
+  const controller = codes.map((_, i) => i)
+  for (const frame of [1, 2, 3, 2]) {
+    const war = frame === 2
+    const data = {
+      frame,
+      nations: Object.fromEntries(plan.actors.map((tag) => [tag, [tag, Number(war)]])),
+      fronts: war
+        ? [
+            { id: 1, a: 'EEE', b: 'XXX', totals: {}, edges: [[87, 5, 6]] },
+            { id: 2, a: 'AAA', b: 'EEE', totals: {}, edges: [[88, 1, 5]] },
+          ]
+        : [],
+      stacks: [],
+    } as unknown as Frame
+    data.nations.EEE[4] = 'ALT'
+    const localSides = groupFrame(data, meta, plan)
+    expect(localSides.size).toBe(0)
+    const snap = { data, localSides, controller, owner: controller } as unknown as Snapshot
+    const paperColors = mapPalette(plan, legend, snap, (k, s) => (k === a ? 0x123456 : pigment(repo, k, s)))
+    const options = { ...DEFAULT_OPTIONS, lens: 'political' as const, theme: 'paper' as const, paperColors }
+    const { shades } = fields(repo, snap, options, { kind: 'summary' })
+    expect([1, 5, 6].map((i) => shades[i] & 0xffffff)).toEqual(
+      war ? [0x123456, colors.ALT, 0xfedcba] : Array(3).fill(paperColors['*']),
+    )
+    const flags = (id: number) => [...localFlags(plan, legend, snap, (p) => p === id)]
+    expect(flags(6)).toEqual(war ? [[e, 'EEE'], [f, 'XXX']] : [])
+    expect(flags(1)).toEqual(war ? [[e, 'EEE']] : [])
+    expect(flags(87)).toEqual([]) // Edge index, not a province
+    expect(Object.keys(legend)).toEqual(plan.comparison)
+  }
 })
 
 test('five ordered camps preserve production, dated losses and branch boundaries across a switch', () => {

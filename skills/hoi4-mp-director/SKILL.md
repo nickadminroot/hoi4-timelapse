@@ -5,7 +5,7 @@ description: Direct videos about Hearts of Iron IV multiplayer (MP) campaigns in
 
 # Directing multiplayer films in Chronos
 
-Take a cue from sports commentators when deciding what to cover. Focus on the players’ decisions, what they hoped to achieve, what each move cost, how the opponent responded and what happened next. The lobby format tells you which decisions deserve attention. It needn’t dictate the tone. Write in calm, everyday language and keep the original project’s voice unless the user asks for a change.
+Follow the players’ decisions through the game. Show what each side committed, how the opponent responded and what happened next. Describe intentions only when the participants have confirmed them. The lobby format tells you which decisions deserve attention. It needn’t dictate the tone. Write in calm, everyday language and keep the original project’s voice unless the user asks for a change.
 
 This guide is in English. Talk to the user in their preferred language and use the language they request for each deliverable. The film can be in a different language from the conversation. Follow the existing plan’s `language` for the film unless the user asks to change it.
 
@@ -18,7 +18,7 @@ Give each project its own folder and local Git repository under `~/Documents/Chr
 1. Find the `hoi4-timelapse` checkout. Read `AGENTS.md` and the relevant sections of [the movie guide](../../web/movie/README.md). Check that the recording, the player’s replay directory, the current plan, the save range on a single branch and the saved camp settings all match. For a targeted edit, preserve the original plan and the other chapters. Export only what the user requested. Use the [GPU for rendering and encoding](../../web/movie/README.md#4k-export) when available. On a repeat export, keep the chosen resolution and frame rate unless the user asks for a change.
 2. Go through the participant’s brief. Record the lobby format, expectations for strong players, local rules, the players’ accounts of their plans and the outcome of the game separately. Compare the account with the saves and note any discrepancies before writing commentary. In a non-historical campaign, check the permitted war dates, alternative focus paths and alliance restrictions for that specific version. The HIST and NON-HIST rules can contradict each other. If you have access to the community, compare dated rules and patch notes with the installed mod. Keep private messages and names off screen unless needed.
 3. Build a [timeline of who controlled each country](references/saves.md#who-controlled-each-country) across the entire recording. Account for departures, returns, players switching countries, co-op and delays in the mod’s status updates. When control is unclear, refer to the country or its troops. Before praising or criticising a player’s move, check that they controlled the country at the time.
-4. Identify the central question of the campaign. Test it against [saves on either side of the turning point](references/saves.md#what-to-check). Find the losing side’s strongest moment and the point when the opponent’s response could still have failed. Look for contributions from minor powers, purchases by allies, changes in air missions and the cost of redeployment. If a participant has already explained the outcome, check it against their account. Players can concede in voice chat while their country is still fighting and their army is intact. State the result plainly at the end if a participant has confirmed it. The result still stands even if the save shows no formal capitulation.
+4. In the private analysis, identify the central question of the campaign. Test it against [saves on either side of the turning point](references/saves.md#what-to-check). Find the losing side’s strongest moment and the point when the opponent’s response could still have failed. Look for contributions from minor powers, purchases by allies, changes in air missions and the cost of redeployment. If a participant has already explained the outcome, check it against their account. Players can concede in voice chat while their country is still fighting and their army is intact. State the result plainly at the end if a participant has confirmed it. The result still stands even if the save shows no formal capitulation.
 
 ## Selecting events
 
@@ -82,6 +82,14 @@ These examples use hypothetical figures. Give each screen one short thought. Sho
 Look beyond first impressions. Check who controls the divisions and where their personnel come from. Distinguish troop transfers from mobilisation. For comparisons, specify the opponent, period and denominator. Before saying an offensive could have continued, check both sides’ reserves, replacement rates and the cost of another attack. Keep theories about a different template or an ally joining sooner in the analysis, with evidence for and against each one.
 
 End the analysis with the actual reason play stopped. Check specifically that the final encirclement was not counted as a loss simply because the recording ended. In your reply, report what you established, what remains uncertain, where the analysis and plan are stored and whether the finished film changed.
+
+### Read the finished script before rendering
+
+Read the entire cue sheet in playback order, including unchanged lines on a longer cut. Then read each caption with the preceding one hidden. Name the country, object and period wherever a viewer could lose track. If the text needs an earlier total, put the two comparable figures together. Allow stretches with only the map and its events. A longer edit gives viewers more time to look at the front.
+
+- Keep the author’s questions, answers about Chronos, counting rules and editorial notes in the analysis. Check every question mark, exclamation, direct appeal and teaser. In a standard review, cut them. When returning to a subject, name the earlier choice and show its consequence directly.
+- Trace a striking change through the next relevant event. Check both sides after a surrender, transfer or encirclement. When stocks fall, check what reached the field. When a factory count rises, check the order and the output. Cut an isolated number if it adds nothing to the story.
+- Read each caption against the dates at both ends of its screen time. If the position changes while the line is visible, name the date or use the past tense. Check the [final frames and map colours](references/edit.md#verification) separately from the event audit.
 
 ## Film structure
 

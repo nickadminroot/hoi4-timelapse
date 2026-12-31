@@ -1,4 +1,5 @@
 import { drawRoster, rosterPages } from './roster'
+import { localFlags, mapPalette } from './warMap'
 import { nv12Reader } from './nv12'
 import { language, msg } from '../src/i18n'
 import { loadFonts } from '../src/fonts'
@@ -560,40 +561,35 @@ function layoutEvents(layer: MapLayer, events: Schedule['events'], m: Moment, se
       layer.callouts.push(() => drawBadge(ctx, point, icon, pulse, size, flagAt(m), label))
   return visible
 }
-// A local war does not contribute to the two totals. Identify only the
-// belligerents visible in Europe, with their current flags beside the clock.
-function localWar(s: Snapshot) {
-  const sides = s.localSides
-  if (!sides?.size) return
-  const shown = new Set<string>()
-  const flag = (k: string) => flags.get(repo.flag(k, s) ?? '')
-  let x = 125
-  for (const front of s.data.fronts) {
-    if (
-      !front.edges.some(([, p]) => {
-        const { x, y } = main.project(p)
-        return x > column.width && x < W && y > 0 && y < H
-      })
-    )
-      continue
-    for (const k of [front.a, front.b]) {
-      if (shown.has(k) || scene.legend[k] || x > column.width - 32) continue
-      const tag = [...sides].find(([, code]) => code === k)?.[0]
-      const image = tag && flag(tag)
-      if (!image) continue
-      ctx.fillStyle = hex(ink(k, s))
-      ctx.fillRect(x, 54, 18, 4)
-      ctx.drawImage(image, x + 23, 47, 28, 19)
-      shown.add(k)
-      x += 64
-    }
+// Flags for independent fronts share the space beside the clock.
+function localWar(m: Moment, insets: MapLayer[]) {
+  const visible = (province: number) => {
+    const { x, y } = main.project(province)
+    if (x > column.x + column.width && x < W && y > 0 && y < H) return true
+    return insets.some((layer) => {
+      const p = layer.project(province)
+      return p.x > 0 && p.x < layer.w && p.y > 0 && p.y < layer.h
+    })
+  }
+  const flags = localFlags(repo.plan, scene.legend, m.left, visible)
+  if (!flags.size) return
+  const at = flagAt(m)
+  const step = clamp((column.width - 80) / flags.size, 24, 54)
+  let x = column.x + 80
+  for (const [code, tag] of flags) {
+    const image = at(tag)
+    if (!image) continue
+    const width = Math.min(28, step - 5)
+    if (x + width > column.x + column.width) break
+    const height = Math.round((width * 2) / 3)
+    ctx.fillStyle = hex(ink(code, m.left))
+    ctx.fillRect(x, 69, width, 5)
+    ctx.drawImage(image, x, 66 - height, width, height)
+    x += step
   }
 }
 function palette(left: Snapshot) {
-  const colors = (options.paperColors = { '*': 0xecebdc } as Record<string, number>)
-  for (const k of Object.keys(scene.legend)) colors[k] = ink(k, left)
-  for (const side of left.localSides?.values() ?? []) colors[side] = ink(side, left)
-  return colors
+  return (options.paperColors = mapPalette(repo.plan, scene.legend, left, ink))
 }
 async function draw(t: number, paint = true) {
   const clock = timeline.clockAt(t),
@@ -625,7 +621,6 @@ async function draw(t: number, paint = true) {
     else main.fronts(figures, { kind: 'summary' }, options)
     drawCities(main, scene.cities, m, sec)
     drawIndustry(main, main.ground, m, options, industryTime)
-    localWar(m.left)
     if (roster) drawRoster(ctx, roster, sec, flagAt(m))
     sidebar.draw(m, sec, active?.opacity ?? 0, summary, trends, regional, secondary?.opacity)
   }
@@ -656,7 +651,13 @@ async function draw(t: number, paint = true) {
       ctx.restore()
     }
   }
-  if (paint) main.compose()
+  if (paint) {
+    localWar(
+      m,
+      shots.filter(({ shot }) => shot && shot.opacity >= 0.5).map(({ layer }) => layer),
+    )
+    main.compose()
+  }
   return visible
 }
 

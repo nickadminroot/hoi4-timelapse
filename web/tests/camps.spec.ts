@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { campAt, camps, changes, groupFrame, groupReplay, type CampPlan } from '../src/camps'
 import { DEFAULT_OPTIONS, type Frame, type Meta, type Replay, type Series, type Snapshot } from '../src/data'
+import { localFlags, mapPalette } from '../movie/warMap'
 import { fields, pigment } from '../src/style'
 
 const [a, b] = camps
@@ -240,6 +241,20 @@ test('borrowing a game colour only affects the chosen camp, campaign and anchor'
   expect(shades[2] & 0xffffff).toBe(0x1485ed)
   repo.c.campColors.AAA[b] = 'missing'
   expect(pigment(repo, b, s)).toBe(0x7d0d18)
+})
+
+test('local flags in a two-camp film use one representative per visible alliance', () => {
+  const { repo, snapshot } = localWar()
+  const snap = snapshot(2)
+  const legend = { [a]: 'A', [b]: 'B' }
+  snap.data.fronts = [
+    { a: 'F:3', b: 'YYY', edges: [[11, 3, 4]] },
+    { a: 'ZZZ', b: 'YYY', edges: [[12, 5, 4]] },
+  ] as Frame['fronts']
+  const colors = mapPalette(repo.plan, legend, snap, (k, s) => pigment(repo, k, s))
+  const flags = localFlags(repo.plan, legend, snap, (p) => p === 4)
+  expect([...flags.values()]).toEqual(['XXX', 'YYY', 'ZZZ'])
+  for (const [code, tag] of flags) expect(colors[code]).toBe(repo.atlas.colors[tag])
 })
 
 test('the studio keeps local fronts visible with a background colour and honours explicit inks', () => {
