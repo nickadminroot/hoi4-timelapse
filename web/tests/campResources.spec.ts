@@ -157,6 +157,40 @@ test('three industrial bars per year fit the movie slot with space between years
   expect(labels.map((l) => l.text)).toEqual(expect.arrayContaining(sides.map((s) => art.names[s])))
 })
 
+test('damage is hatched inside the country bands with one weighted share per film and print bar', async () => {
+  const years = Array.from({ length: 8 }, (_, i) => 1936 + i)
+  const { art, data, labels, bars, flags } = fixture(codes, years)
+  const year = data.sides[codes[3]].industryYears.at(-1)!
+  year.mil = { AAA: 90, BBB: 10 }
+  year.damaged_mil = { AAA: 12.5, BBB: 5 }
+  year.damaged_dock = { [codes[3]]: 10 }
+  // Never infer that an unknown country's contribution was entirely healthy.
+  year.damaged_civ = {}
+  const section = industrySection(art, data, codes)
+  const [sheet] = section.sheets!('Industry')
+  for (const print of [false, true]) {
+    labels.length = bars.length = flags.length = 0
+    if (print) await sheet.draw()
+    else section.draw(Infinity)
+    const shares = labels.filter((l) => /^\d.*%$/.test(l.text))
+    expect(shares.map((l) => l.text)).toEqual(['17,5%', '100%'])
+    const total = labels.find((l) => l.x === shares[0].x && l.text === '100')!
+    expect(total.y - shares[0].y).toBeGreaterThanOrEqual(23)
+    expect(shares[0].size).toBeGreaterThanOrEqual(20)
+    const [legend, a, b, dock] = bars.filter((bar) => bar.color === '#ffdda1')
+    expect(legend.w).toBe(44)
+    const height = print ? 422 : 147
+    expect(a.h).toBeCloseTo(height * 0.125)
+    expect(b.h).toBeCloseTo((height * 0.1 - 1.65) * 0.5)
+    expect(dock.h).toBeCloseTo(height)
+    expect(a.x + a.w / 2).toBeCloseTo(total.x)
+    if (print) {
+      const minor = flags.find((f) => f.tag.endsWith('/BBB'))!
+      expect(minor.x).toBeGreaterThan(b.x + b.w)
+    }
+  }
+})
+
 test('the only resource sheet shows each camp’s own production peak', async () => {
   const { art, labels, leaders, strokes } = fixture(codes)
   const sheets = campResourceSheets(art, codes)

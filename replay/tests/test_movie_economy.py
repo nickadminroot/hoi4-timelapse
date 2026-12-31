@@ -156,6 +156,67 @@ class EconomyTest(unittest.TestCase):
             ],
         )
 
+    def test_damage_uses_the_same_calendar_hours_and_camp_as_capacity(self):
+        self.db.execute(
+            "UPDATE frames SET hours=hours+?", ((5000 + 1940) * YEAR - 108,)
+        )
+        self.write(
+            "series.gz",
+            {
+                "fields": [
+                    "capacity_civ",
+                    "damaged_dock",
+                    "capacity_mil",
+                    "damaged_mil",
+                    "damaged_civ",
+                    "capacity_dock",
+                ],
+                "values": {
+                    "AAA": [
+                        None,
+                        [10, 2, 8, 4, 1.5, 5],
+                        None,
+                        [5, 0, 7, 3, 2, 1],
+                        [2, 1, 9, 0, 0, 1],
+                        None,
+                    ],
+                    "BBB": [[4, 0, 3, 0, 0, 0]] * 6,
+                    "CCC": [[2, 0, 1, None, 0, 0]] * 6,
+                },
+            },
+        )
+        a, b = self.economy()["sides"].values()
+        self.assertEqual(a["industryYears"][0]["damaged_civ"], {"AAA": 1.5, "BBB": 0})
+        self.assertEqual(a["industryYears"][1]["damaged_mil"], {"AAA": 0.16, "BBB": 0})
+        self.assertEqual(a["damaged_dock"], [2, None, 0, 0, None])
+        latter = b["industryYears"][1]
+        self.assertEqual(latter["damaged_dock"], {"AAA": 0.72, "CCC": 0})
+        self.assertEqual(latter["damaged_civ"], {"AAA": 0.48, "CCC": 0})
+        self.assertEqual(latter["mil"], {"AAA": 8.16, "CCC": 1})
+        self.assertNotIn("damaged_mil", latter)
+
+    def test_legacy_damage_uses_frozen_rules_only_for_matching_capacities(self):
+        self.write("rules.gz", {"industry": {"local_factories": {}}})
+        self.db.executescript("""
+            INSERT INTO states SELECT frame,1,'AAA','AAA' FROM frames;
+            INSERT INTO industry_access SELECT frame,1,1,1,NULL,0,NULL FROM frames;
+            INSERT INTO industry_buildings SELECT frame,1,'arms_factory',6,4,98 FROM frames;
+        """)
+        raw = self.economy()["sides"]["F:A"]["industryYears"][0]
+        self.assertEqual(raw["damaged_mil"], {"AAA": 0.22222, "BBB": 0})
+        self.write(
+            "series.gz",
+            {
+                "fields": ["capacity_civ", "capacity_mil", "capacity_dock"],
+                "values": {"AAA": [[9, 9, 1]] * 6, "BBB": [[8, 3, 1]] * 6},
+            },
+        )
+        saved = self.economy()["sides"]["F:A"]["industryYears"][0]
+        self.assertEqual(saved["damaged_mil"], raw["damaged_mil"])
+        self.assertEqual(saved["civ"], {"AAA": 1, "BBB": 8})
+        self.assertNotIn("damaged_civ", saved)
+        self.assertEqual(saved["damaged_dock"], {"AAA": 0, "BBB": 0})
+
     def test_industry_gap_affects_only_one_year_camp_and_category(self):
         midnight = (5000 + 1940) * YEAR
         self.db.execute("UPDATE frames SET hours=hours+?", (midnight - 112,))

@@ -78,7 +78,7 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
     const items = r.meta.events.filter(
       (e) =>
         episodeKey(e) === spec.key &&
-        e.episode &&
+        (e.episode || e.raid) &&
         e.frame <= cut.to &&
         lastFrame(e) >= cut.from &&
         r.meta.frames[e.frame - 1].run === r.meta.frames[cut.from - 1].run,
@@ -90,7 +90,7 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
       lead = spec.resultLeadHours ?? 0
     if (
       lead !== 0 &&
-      (!ep.end ||
+      (!ep?.end ||
         last <= cut.from ||
         last > cut.to ||
         !Number.isSafeInteger(lead) ||
@@ -100,19 +100,23 @@ export function incidents(r: Replay, cut: Cut, clockAt: (t: number) => number) {
       throw Error('Invalid result time: ' + spec.key)
     // A journal entry can coincide with the preceding save. Explicit
     // direction overrides the automatic cue, including a zero lead.
-    const target = spec.resultLeadHours == null && last > cut.from && last === e.frame
-      ? eventClock(r, e)
-      : r.clock[last - 1] - lead
-    const end = target < r.clock[last - 1]
+    const target =
+      spec.resultLeadHours == null && last > cut.from && last === e.frame
+        ? eventClock(r, e)
+        : r.clock[last - 1] - lead
+    const end =
+      target < r.clock[last - 1]
         ? shotTime(r, cut, clockAt, last - 1, target - r.clock[last - 2])
         : second(last),
       start = e.frame === last ? end : second(e.frame)
     // Keep results readable even for encounters known only from the ship log.
-    const until = ep.end
-      ? end + (spec.hold ?? Math.max(2.4, 2.75 - (end - start)))
-      : lastFrame(e) >= cut.to
-        ? cut.seconds
-        : end
+    const until = e.raid
+      ? start + (spec.hold ?? 3.6)
+      : ep.end
+        ? end + (spec.hold ?? Math.max(2.4, 2.75 - (end - start)))
+        : lastFrame(e) >= cut.to
+          ? cut.seconds
+          : end
     return { spec, e, frame: e.frame, start, end, until, placement: undefined as Placement | undefined }
   })
 }
@@ -137,6 +141,7 @@ export function incidentBadge(r: Replay, m: Moment, e: Occurrence, spec: Feature
   // Film seconds, including a custom hold, decide how long to keep a result.
   const v = stage(r, m, e, Infinity)
   if (!v) return
+  if (e.raid) return { id: v.province, badge: episodeBadge(e, v) }
   const ep = e.episode!
   if (ep.type === 'pocket' && v.finished) {
     // A simultaneous discovery and result can be reconstructed from the last

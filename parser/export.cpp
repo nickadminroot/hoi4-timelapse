@@ -3,7 +3,9 @@
 #include <iostream>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <sqlite3.h>
+#include <tuple>
 namespace hoi4 {
 namespace fs = std::filesystem;
 namespace {
@@ -99,6 +101,8 @@ struct Writer {
   map<int, std::pair<int, Model>> models;
   map<int, std::pair<int, Template>> designs;
   int model_seq = 0, template_seq = 0, last_run = 0;
+  int run_start = 0;
+  std::set<std::tuple<string, int, int>> seen_raids;
   vector<int> lengths;
   // The same numeric division ID can coexist in different type namespaces.
   // Keep the first key unchanged. Allocate aliases outside the 32-bit save
@@ -485,6 +489,26 @@ struct Writer {
       buffer("trucks_killed", g.trucks_killed);
     }
   }
+  void raids(int n, const Frame &f) {
+    // Ended raids persist across saves. On rollback, the restored history
+    // predating the new run must not become a burst of new events.
+    if (last_run != f.run) {
+      run_start = f.date;
+      seen_raids.clear();
+    }
+    for (const auto &raid : f.raids) {
+      if (raid.hours < run_start || raid.hours > f.date ||
+          !seen_raids.emplace(raid.attacker, raid.id, raid.hours).second)
+        continue;
+      int state = raid.state;
+      if (auto it = m.provinces.find(raid.province);
+          !state && it != m.provinces.end())
+        state = it->second.state;
+      db.row("raids", n, raid.id, raid.hours, raid.attacker, raid.victim,
+             raid.province, state, raid.type, raid.result, raid.source_province,
+             raid.source_tag, raid.source_type);
+    }
+  }
   void save(const Source &src, const Frame &f) {
     int n = src.index;
     db.row("frames", n, src.name, src.sha256, src.bytes, f.game_id, f.player,
@@ -503,6 +527,7 @@ struct Writer {
     }
     for (const auto &[tag, count] : seats)
       db.row("player_seats", n, tag, count);
+    raids(n, f);
     air.write(db, n, f.run, f.date, f.air_history);
     statistics(n, f);
     nations(n, f);

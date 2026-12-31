@@ -1,7 +1,9 @@
+import { raidLabel, raidOutcome } from './raids'
 import { msg } from './i18n'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Anchor,
+  Bomb,
   ChevronsRight,
   Crosshair,
   Skull,
@@ -37,6 +39,7 @@ const kinds = {
   loss: [msg.battleLosses, Skull, '#ff9670'],
   overrun: [msg.overruns, ChevronsRight, '#ffaf70'],
   pocket: [msg.pockets, Crosshair, '#ff9d84'],
+  raid: [msg.raids, Bomb, '#f7c675'],
   naval: [msg.navalBattles, Anchor, '#8ad6ff'],
   war: [msg.wars, Swords, '#ff858a'],
   front: [msg.fronts, Flag, '#ffbf78'],
@@ -70,9 +73,9 @@ function stories(p: Player) {
     const type = e.kind,
       group = type === 'camp_change' ? 'faction' : (type.split('_')[0] as Group),
       frame = e.frame,
-      topic = eventTypes[type],
+      topic = e.raid ? raidLabel(r, e.raid) : eventTypes[type],
       v = fmt(e.value)
-    const place = e.episode ? location(r, e) : e.state ? r.state(e.state) : where(e.province),
+    const place = e.episode || e.raid ? location(r, e) : e.state ? r.state(e.state) : where(e.province),
       a = name(e.a),
       b = name(e.b),
       tags = Array.from(new Set([e.a, e.b, ...(e.members || []), ...(e.pairs?.flat() || [])].filter(Boolean)))
@@ -84,7 +87,15 @@ function stories(p: Player) {
     let title = `${a} × ${b}`,
       detail = '',
       extra: string[] | undefined
-    if (e.episode) {
+    if (e.raid) {
+      title = [place, [a, e.b && b].filter(Boolean).join(' → ')].filter(Boolean).join(' · ')
+      detail = battleDate(e.raid.hours).slice(11) + ' · ' + raidOutcome(e.raid.result)
+      const { sourceTag, sourceProvince } = e.raid
+      if (sourceProvince && r.prov[sourceProvince]) {
+        const origin = [r.city(sourceProvince), sourceTag && name(sourceTag)].filter(Boolean).join(' · ')
+        extra = [msg.raidOrigin + ' · ' + origin]
+      }
+    } else if (e.episode) {
       const ep = e.episode
       title = ep.type !== 'naval' ? `${place} · ${e.members?.map(name).join(', ')}` : `${place} · ${a} × ${b}`
       detail =
@@ -148,6 +159,7 @@ function stories(p: Player) {
               : []),
           ]
         : []),
+      ...(e.raid ? [battleDate(e.raid.hours), e.raid.raidType] : []),
       stamp(frame).date,
       frame,
       ...tags,
@@ -156,14 +168,14 @@ function stories(p: Player) {
     ].join(' ')
     return {
       key: 'e' + i,
-      entry: e.episode ? e : undefined,
+      entry: e.episode || e.raid ? e : undefined,
       frame,
       group,
       important: e.importance === 3,
       title,
       topic,
       detail,
-      where: place === title ? '' : place,
+      where: e.raid || place === title ? '' : place,
       haystack,
       sel,
       extra,
@@ -259,7 +271,7 @@ function StoryRow({
       </button>
       {chosen && (
         <div className="j-expanded">
-          {e.entry && (
+          {e.entry?.episode && (
             <EpisodeHistory
               e={e.entry}
               p={p}

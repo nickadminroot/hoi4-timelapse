@@ -19,7 +19,7 @@ export function episodeLabels(view: Overlay, m: Moment, o: Options, selected?: O
   const episodes = r.meta.events
     .flatMap((e, id) => {
       if (
-        !e.episode ||
+        (!e.episode && !e.raid) ||
         (o.filter &&
           ![e.a, e.b, ...(e.members || [])].includes(o.filter) &&
           !e.members?.some((tag) => m.left.data.nations[tag]?.[0] === o.filter))
@@ -133,7 +133,7 @@ export function episodeLabels(view: Overlay, m: Moment, o: Options, selected?: O
     const { e, id, province, opacity, intro, finished } = v
     const { x, y } = view.project(province)
     if (!view.contains(x, y, 4)) continue
-    const naval = e.episode!.type === 'naval',
+    const naval = e.episode?.type === 'naval',
       accent = naval ? '#85dfff' : finished ? '#ffce84' : '#ff9980'
     const { parties, sign, values } = v
     const flagW = Math.round(24 * scale),
@@ -247,7 +247,7 @@ export function episodeLabels(view: Overlay, m: Moment, o: Options, selected?: O
         if (group.extra) view.text('+' + group.extra, fx + 7, top, body, accent, 'left', 0)
         left += group.width + 6
       }
-      if (!naval) symbol(sign, left + icon / 2, top)
+      if (!naval && groups.length === 1) symbol(sign, left + icon / 2, top)
       for (const item of stats) {
         symbol(item.sign, cx - row / 2 + item.x, bottom)
         view.text(item.value, cx - row / 2 + item.tx, bottom + 0.5, body, '#f1f5f8', 'left', 0)

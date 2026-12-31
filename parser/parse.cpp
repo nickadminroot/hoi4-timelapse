@@ -921,6 +921,97 @@ struct Decoder {
       });
     });
   }
+  void raid_location(Raid &raid, bool source) {
+    int &province = source ? raid.source_province : raid.province;
+    r.each([&](Token k, Token v) {
+      if (k.code == key::province || k.code == key::leader_province)
+        province = v.num();
+      else if (k.code == key::building && v.object())
+        r.each([&](Token field, Token value) {
+          if (field.code == key::location)
+            province = value.num();
+        });
+      else if (!source && k.code == key::state)
+        raid.state = v.num();
+      else if (source && k.code == key::tag)
+        raid.source_tag = label(v);
+      else if (source && k.code == key::type)
+        raid.source_type = label(v);
+    });
+  }
+  void raid_instance() {
+    Raid raid;
+    bool ended = false;
+    r.each([&](Token k, Token v) {
+      switch (k.code) {
+      case key::id:
+        raid.id = id(v);
+        break;
+      case key::type:
+        raid.type = label(v);
+        break;
+      case key::victim_country:
+        raid.victim = label(v);
+        break;
+      case key::end_date:
+        raid.hours = v.num();
+        break;
+      case key::phase:
+        ended = label(v) == "ENDED";
+        break;
+      case key::outcome: {
+        auto result = label(v);
+        if (result == "SUCCESS")
+          raid.result = "success";
+        else if (result == "LIMITED_SUCCESS")
+          raid.result = "limited_success";
+        else if (result == "CRITICAL_SUCCESS")
+          raid.result = "critical_success";
+        else if (result == "FAILURE")
+          raid.result = "failure";
+        break;
+      }
+      case key::target:
+      case key::raid_source:
+        if (v.object())
+          raid_location(raid, k.code == key::raid_source);
+        break;
+      }
+    });
+    // Canceled plans also have ENDED, end_date and often a victim.
+    if (ended && raid.id && raid.hours > 0 && !raid.type.empty() &&
+        !raid.result.empty())
+      frame.raids.push_back(std::move(raid));
+  }
+  void raids() {
+    // Only the root registry has the outcome. Ignore AI plans, target
+    // catalogues, cooldowns and the raid references on individual units.
+    r.each([&](Token k, Token v) {
+      if (k.code != key::countries || !v.object())
+        return;
+      r.each([&](Token, Token country) {
+        if (!country.object())
+          return;
+        auto start = frame.raids.size();
+        string tag;
+        r.each([&](Token field, Token value) {
+          if (field.code == key::tag)
+            tag = label(value);
+          else if (field.code == key::raid_instance && value.object())
+            r.each([&](Token, Token instance) {
+              if (instance.object())
+                raid_instance();
+            });
+        });
+        // The source base may belong to an ally. The enclosing country
+        // identifies the attacker regardless of field order.
+        if (tag.empty())
+          frame.raids.resize(start);
+        for (auto i = start; i < frame.raids.size(); ++i)
+          frame.raids[i].attacker = tag;
+      });
+    });
+  }
   Frame parse() {
     r.each(
         [&](Token k, Token v) {
@@ -1000,6 +1091,10 @@ struct Decoder {
             break;
           case key::equipment_market:
             market();
+            break;
+          case key::raids:
+            if (v.object())
+              raids();
             break;
           case key::strategic_air:
             air();

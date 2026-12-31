@@ -3,6 +3,8 @@
 from collections import defaultdict
 
 FIELDS = ("capacity_civ", "capacity_mil", "capacity_dock")
+DAMAGE_FIELDS = ("damaged_civ", "damaged_mil", "damaged_dock")
+ALL_FIELDS = FIELDS + DAMAGE_FIELDS
 _BUILDINGS = {"industrial_complex": 0, "arms_factory": 1, "dockyard": 2}
 _SCALE = 100_000  # ordinary HOI4 decimal fixed point
 
@@ -31,8 +33,9 @@ def _domestic(db, frame, local, variables):
         effects[state].append(name)
     ratios = {}
     total = defaultdict(lambda: [0, 0, 0])
+    damaged = defaultdict(lambda: [0, 0, 0])
     buildings = db.execute(
-        """SELECT state,controller,core,owner_core,occupied,compliance,law,building,level
+        """SELECT state,controller,core,owner_core,occupied,compliance,law,building,level,healthy
            FROM industry_access JOIN states USING(frame,state)
            JOIN industry_buildings USING(frame,state) WHERE frame=? AND level>0""",
         (frame,),
@@ -47,6 +50,7 @@ def _domestic(db, frame, local, variables):
         law,
         kind,
         level,
+        healthy,
     ) in buildings:
         if state not in ratios:
 
@@ -62,8 +66,19 @@ def _domestic(db, frame, local, variables):
                     ratio += factor(law) + factor("compliance_effect_base")
                     ratio += int(factor("compliance_effect") * compliance / 100)
             ratios[state] = max(0, ratio)
-        total[tag][_BUILDINGS[kind]] += level * ratios[state]
-    return {tag: [v // _SCALE for v in values] for tag, values in total.items()}
+        index = _BUILDINGS[kind]
+        total[tag][index] += level * ratios[state]
+        # Partial health belongs to the next inactive level. Even at 99%
+        # it is already included in level - healthy and cannot work yet.
+        damaged[tag][index] += (level - healthy) * ratios[state]
+    counts = {tag: [v // _SCALE for v in values] for tag, values in total.items()}
+    # Apply the same national truncation to both parts in proportion. Keep
+    # fractional damage for transfers and time-weighted annual percentages.
+    for tag, levels in total.items():
+        for i, weighted in enumerate(levels):
+            if weighted:
+                damaged[tag][i] = counts[tag][i] * damaged[tag][i] / weighted
+    return counts, damaged
 
 
 def _modifiers(db, frame, rules):
@@ -128,6 +143,14 @@ def _exiles(db, frame, defines, counts):
 
 def capacity(db, frame, profile):
     """Return available civilian, military and naval capacity for each country."""
+    return {
+        tag: values[:3]
+        for tag, values in capacity_and_damage(db, frame, profile).items()
+    }
+
+
+def capacity_and_damage(db, frame, profile):
+    """Return FIELDS followed by DAMAGE_FIELDS, a subset of each capacity."""
     rules = profile["industry"]
     variables = {
         (tag, state, key): value
@@ -136,7 +159,7 @@ def capacity(db, frame, profile):
             (frame,),
         )
     }
-    counts = _domestic(db, frame, rules["local_factories"], variables)
+    counts, damaged = _domestic(db, frame, rules["local_factories"], variables)
     for tag, civ, mil, dock in db.execute(
         """SELECT code,offsite_civ+trade_in+license_in,offsite_mil,offsite_dock
            FROM metrics WHERE frame=? AND scope='country'""",
@@ -161,17 +184,51 @@ def capacity(db, frame, profile):
                 _coefficient(rules[key], name, variables, tag) for name in effects
             )
             levels[index] = max(0, levels[index] + int(bonus / _SCALE))
+    # Off-map capacity, trade and bonuses have no recorded damage. A negative
+    # modifier can reduce the available count below the damaged estimate.
+    for tag, levels in counts.items():
+        for i, level in enumerate(levels):
+            damaged[tag][i] = min(level, damaged[tag][i])
     # Compute each transfer once on the same base, independently of tag order.
     incoming = defaultdict(lambda: [0, 0, 0])
+    incoming_damage = defaultdict(lambda: [0, 0, 0])
     for tag, master, rates in _shares(db, frame, rules, variables, modifiers):
         levels = counts.setdefault(tag, [0, 0, 0])
         for index, rate in enumerate(rates):
             share = (levels[index] * rate + _SCALE // 2) // _SCALE
+            if share:
+                # No particular buildings are identified as transferred. Use
+                # the share actually credited after rounding, on the same base.
+                inactive = damaged[tag][index] * share / levels[index]
+                damaged[tag][index] -= inactive
+                incoming_damage[master][index] += inactive
             levels[index] -= share
             incoming[master][index] += share
     for tag, received in incoming.items():
         counts[tag] = [a + b for a, b in zip(counts.get(tag, (0, 0, 0)), received)]
-    return counts
+        for i, value in enumerate(incoming_damage[tag]):
+            damaged[tag][i] += value
+    return {tag: levels + damaged[tag] for tag, levels in counts.items()}
+
+
+def frame_damage(db, frame, profile):
+    """Sparse lookup for maps imported before damage was frozen in series.gz."""
+    if (
+        not profile.get("industry")
+        or db.execute("PRAGMA user_version").fetchone()[0] < 9
+    ):
+        return None
+    if not db.execute(
+        "SELECT 1 FROM industry_buildings WHERE frame=? AND healthy<level LIMIT 1",
+        (frame,),
+    ).fetchone():
+        return {}
+    # Include the matching base so the player can reject a stale estimate.
+    return {
+        tag: values
+        for tag, values in capacity_and_damage(db, frame, profile).items()
+        if any(values[3:])
+    }
 
 
 def reported_totals(db, frame):

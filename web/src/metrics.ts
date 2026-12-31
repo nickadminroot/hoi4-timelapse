@@ -104,6 +104,9 @@ const groups: Dict<Dict<string>> = {
     capacity_civ: msg.capacityCiv,
     capacity_mil: msg.capacityMil,
     capacity_dock: msg.capacityDock,
+    damaged_civ: `${msg.economyCivilianFactories} · ${msg.damaged.toLowerCase()}`,
+    damaged_mil: `${msg.economyMilitaryFactories} · ${msg.damaged.toLowerCase()}`,
+    damaged_dock: `${msg.dockyards} · ${msg.damaged.toLowerCase()}`,
     military: msg.economyMilitaryFactories,
     dockyards: msg.dockyards,
     civilian: msg.economyCivilianFactories,
@@ -331,7 +334,7 @@ const definitions: Dict<string> = {
   est_naval_ic: msg.navalOutputSource,
 }
 export function origin(k: string, scope: Subject) {
-  if (k.startsWith('capacity_')) return msg.capacitySource
+  if (k.startsWith('capacity_') || k.startsWith('damaged_')) return msg.capacitySource
   if (k === triple) return msg.lossChartsSource
   if (ledgerKey(k)) return ledgerSource(k, scope.kind === 'front')
   if (k === weekPeople)

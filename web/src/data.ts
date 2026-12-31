@@ -71,6 +71,7 @@ export type Stamp = {
   fronts: number
 }
 export type Occurrence = {
+  raid?: import('./raids').Raid
   episode?: import('./episodes').Episode
   frame: number
   kind: string
@@ -538,6 +539,7 @@ const groundless = (n: Counts, fields: Series) => {
   return reset
 }
 export class Snapshot {
+  legacyDamage?: Dict<number[]> | null
   readonly localSides?: Map<string, string>
   garrisons = new Map<string, Garrison>()
   origin: Stack[]
@@ -803,6 +805,7 @@ export class Replay {
       if (!res.ok) throw Error(msg.couldNotReadMap)
       return parseRaster(await res.arrayBuffer())
     }
+    const initial = frameAt(c)
     const replay = new Replay(
       c,
       ...(await Promise.all([
@@ -813,7 +816,7 @@ export class Replay {
         get<Series>('series?combat=2&industry=1'),
         raw(),
         get<Flags>('flags?display=1'),
-        get<Frame>(`frame/${frameAt(c)}?combat=2`),
+        get<Frame>(`frame/${initial}?combat=2`),
         get<ClashData>('clashes').catch(() => {
           signal.throwIfAborted()
           return []
@@ -841,8 +844,21 @@ export class Replay {
     // Film exports wait so a given frame always shows the same values.
     replay.series.supply = []
     if (!deferSupply) await replay.loadSupply(signal)
-    await replay.fetchWindow(frameAt(c) - 1)
+    await Promise.all([
+      replay.fetchWindow(initial - 1),
+      replay.#withDamage(replay.#cache.get(initial - 1)!, signal),
+    ])
     return replay
+  }
+  // Old indexes can reconstruct the visible saves from their frozen rules
+  // without waiting for a full campaign scan or writing back to the library.
+  async #withDamage(s: Snapshot, signal?: AbortSignal) {
+    if (this.fields.capacity_civ != null && this.fields.damaged_civ == null)
+      s.legacyDamage = await request<Dict<number[]> | null>(
+        api(this.c, `factory-damage/${s.i + 1}?v=1`),
+        signal,
+      ).catch(() => null)
+    return s
   }
   async fetchWindow(i: number) {
     // An unavailable neighbour must not make the source save inaccessible.
@@ -861,7 +877,9 @@ export class Replay {
     if (!this.#pending.has(i))
       this.#pending.set(
         i,
-        request<Frame>(api(this.c, `frame/${i + 1}?combat=2`)).then((d) => new Snapshot(d, this)),
+        request<Frame>(api(this.c, `frame/${i + 1}?combat=2`)).then((d) =>
+          this.#withDamage(new Snapshot(d, this)),
+        ),
       )
     try {
       const frame = await this.#pending.get(i)!

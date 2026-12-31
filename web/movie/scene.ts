@@ -1,3 +1,4 @@
+import { episodeKey } from '../src/episodes'
 import { clamp, lerp, type Dict, type Replay } from '../src/data'
 import type { Roster } from './roster'
 import type { Interval } from './reconstruction'
@@ -72,6 +73,7 @@ export type FinalePart = { title: string; seconds: number } & (
             | 'fronts'
             | 'honours'
             | 'designs'
+            | 'bombing'
             | 'naval'
             | EconomyMetric
           fronts?: [number, string][]
@@ -107,6 +109,7 @@ export const insetSlots = {
   top: { x: column.x, y: column.top, width: column.width, height: insetHeight },
   bottom: { x: column.x, y: lowerInset.top, width: column.width, height: lowerInset.height },
   upperLeft: { x: 351, y: 18, width: 384, height: 556 },
+  lowerRight: { x: 1540, y: 772, width: 362, height: 290 },
   lowerLeft: { x: 351, y: 588, width: 384, height: 474 },
 } as const
 export type InsetSlot = keyof typeof insetSlots
@@ -141,7 +144,21 @@ export function schedule(repo: Replay, scene: Scene) {
   const clockAt = pacing(repo.clock, scene)
   const second = (n: number) => shotTime(repo, scene, clockAt, n)
   const features = (events?: Feature[]) => incidents(repo, { ...scene, events }, clockAt)
-  const events = features(scene.events)
+  // A director can move any raid to an inset or override the hold time.
+  // Other resolved operations appear automatically on the main map.
+  const directed = new Set([
+    ...(scene.events ?? []).map((e) => e.key),
+    ...(scene.insets ?? []).flatMap((s) => [
+      ...('event' in s ? [s.event] : []),
+      ...(s.events ?? []).map((e) => e.key),
+    ]),
+  ])
+  const raids = (repo.meta?.events ?? []).flatMap((e) =>
+    e.raid && e.province && e.frame >= scene.from && e.frame <= scene.to && !directed.has(episodeKey(e))
+      ? [{ key: episodeKey(e) }]
+      : [],
+  )
+  const events = features([...(scene.events ?? []), ...raids])
   const insets = (scene.insets ?? [])
     .map((spec) => {
       const timing = ['event', 'track', 'from'].filter((key) => key in spec)

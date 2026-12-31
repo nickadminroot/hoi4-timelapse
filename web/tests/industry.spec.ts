@@ -31,6 +31,9 @@ function map(width = 210, height = 130, move = false, neighbour = false) {
     capacity_civ: [30, 40],
     capacity_mil: [15, 45],
     capacity_dock: [0, 8],
+    damaged_civ: [null, null],
+    damaged_mil: [null, null],
+    damaged_dock: [null, null],
   }
   const snapshots = [1, move ? 2 : 1].map((capital, i) => ({
     capitals: new Map([[capital, 'AAA']]),
@@ -279,4 +282,64 @@ test('a small island can use a narrow column when all four values are single dig
   convert(1)
   expect(paint()).toMatchObject({ mode: 'column', arrow: true, w: 38 })
   expect(text).toEqual(['8', '1', '2', '0'])
+})
+
+test('damage stays beside the inclusive figures, including during conversion and interpolation', () => {
+  const { paint, convert, counts, text, points, inks, icons } = map(360, 140)
+  counts.damaged_civ = [2, 8]
+  counts.damaged_mil = [3, 11]
+  counts.damaged_dock = [0, 4]
+  convert(5)
+  const start = paint()!
+  expect(start).toMatchObject({ mode: 'row', arrow: true })
+  expect(text).toEqual(['30', '2', '5', '15', '3', '0'])
+  expect(points.get('2')!.x).toBeGreaterThan(points.get('30')!.x)
+  expect(points.get('2')!.x).toBeLessThan(points.get('conversionRight')!.x)
+  expect(icons.filter((name) => name === 'damaged')).toHaveLength(2)
+  const dark = inks[3]
+  expect(dark).not.toBe(inks[1])
+  expect(paint(0.5)!.w).toBeGreaterThan(start.w)
+  expect(text).toEqual(['35', '5', '5', '30', '7', '4', '2'])
+  paint(1)
+  expect(inks[3]).not.toBe(dark)
+  expect(inks[3]).not.toBe(inks[1])
+  expect(paint()).toEqual(start)
+})
+
+test('compact damage equals the sum of the rounded subsets and keeps the full tooltip', () => {
+  const { paint, counts, text, cam, points } = map(100, 40)
+  counts.damaged_civ = [1.7, 1.7]
+  counts.damaged_mil = [2.7, 2.7]
+  counts.damaged_dock = [0, 0]
+  const label = paint()!
+  expect(label).toMatchObject({ mode: 'total', w: 80 })
+  expect(text).toEqual(['45', '5'])
+  expect(label.stats?.map((s) => [s.key, s.exact])).toEqual([
+    ['capacity_civ', '30'],
+    ['damaged_civ', '2'],
+    ['capacity_mil', '15'],
+    ['damaged_mil', '3'],
+    ['capacity_dock', '0'],
+  ])
+  cam.x = 160
+  cam.scale = 2
+  expect(paint()).toMatchObject({ mode: 'column' })
+  expect(text).toEqual(['30', '2', '15', '3', '0'])
+  expect(points.get('2')!.y).toBe(points.get('30')!.y)
+  expect(points.get('3')!.y).toBe(points.get('15')!.y)
+  counts.damaged_mil = [null, null]
+  cam.scale = 1
+  expect(paint()).toMatchObject({ mode: 'total', w: 48 })
+  expect(text).toEqual(['45'])
+})
+
+test('older imports interpolate sparse damage only against matching saved capacities', () => {
+  const { left, right, paint, text } = map(270, 130)
+  left.legacyDamage = {}
+  right.legacyDamage = { AAA: [40, 45, 8, 6, 14, 2] }
+  paint(0.5)
+  expect(text).toEqual(['35', '3', '30', '7', '4', '1'])
+  right.legacyDamage.AAA[1] = 55
+  paint(1)
+  expect(text).toEqual(['40', '45', '8'])
 })

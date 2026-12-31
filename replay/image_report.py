@@ -156,6 +156,7 @@ def multi_finale(database, first, last, chapters):
                 "lendLease",
                 "naval",
                 "industry",
+                "bombing",
                 "construction",
                 "resources",
                 "fuel",

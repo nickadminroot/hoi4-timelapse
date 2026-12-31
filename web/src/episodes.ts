@@ -1,3 +1,4 @@
+import { raidLabel, raidPlace, raidOutcome, raidIcon } from './raids'
 import { msg } from './i18n'
 import type { Sign } from './symbols'
 import { eventHold, eventHours } from './eventPulse'
@@ -80,6 +81,7 @@ export const results: Record<string, string> = {
   ended: msg.battleEnded,
 }
 export function location(r: Replay, e: Occurrence) {
+  if (e.raid) return raidPlace(r, e)
   const id = e.province!,
     zone = r.labels.zone?.[id]
   if (e.episode?.type === 'naval') return (zone && r.labels.regions?.[zone]) || msg.seaZone(id)
@@ -113,6 +115,7 @@ export function lastFrame(e: Occurrence) {
 }
 export function episodeKey(e: Occurrence) {
   const ep = e.episode
+  if (e.raid) return `raid-${e.a}-${e.raid.id}-${e.frame}`
   if (!ep) return ''
   if (ep.type === 'overrun' || ep.type === 'loss')
     return `${ep.type}-${e.frame}-${e.province}-${ep.hours}-${e.members?.join('-')}${ep.type === 'loss' ? '-' + ep.roster[0].id : ''}`
@@ -130,11 +133,12 @@ export function present(e: Occurrence, frame: number) {
 export function eventClock(r: Replay, e: Occurrence) {
   const i = e.frame - 1,
     ep = e.episode
-  if (i > 0 && (ep?.type === 'overrun' || ep?.type === 'loss')) {
+  const hours = e.raid?.hours ?? (ep?.type === 'overrun' || ep?.type === 'loss' ? ep.hours : undefined)
+  if (i > 0 && hours != null) {
     const left = r.meta.frames[i - 1],
       right = r.meta.frames[i]
-    if (left.run === right.run && left.hours <= ep.hours && ep.hours < right.hours)
-      return r.clock[i - 1] + ep.hours - left.hours
+    if (left.run === right.run && left.hours <= hours && hours < right.hours)
+      return r.clock[i - 1] + hours - left.hours
   }
   return r.clock[i]
 }
@@ -148,20 +152,17 @@ export function stage(
   selected = false,
 ) {
   const ep = e.episode
-  if (!ep || !e.province || r.meta.frames[e.frame - 1].run !== m.left.stamp.run) return
+  if ((!ep && !e.raid) || !e.province || r.meta.frames[e.frame - 1].run !== m.left.stamp.run) return
   const now = m.clock,
     start = eventClock(r, e),
-    end = ep.end === e.frame ? start : ep.end ? r.clock[ep.end - 1] : Infinity
+    end = !ep || ep.end === e.frame ? start : ep.end ? r.clock[ep.end - 1] : Infinity
   if (now < start) return
   // Opening a card at its original save should still locate an old report.
   const pinned = selected && now === r.clock[e.frame - 1] && start < now
   const age = now - start,
     closing = pinned ? 0 : now - end
-  if (closing >= linger || (!ep.end && m.left.i + 1 > lastFrame(e))) return
-  const i = Math.max(
-    0,
-    ep.samples.findLastIndex((s) => s.frame <= m.left.i + 1),
-  )
+  if (closing >= linger || (ep && !ep.end && m.left.i + 1 > lastFrame(e))) return
+
   // Samples track the province with the most troops. The map pin
   // marks the original incident, including during the result hold.
   const province = e.province
@@ -174,6 +175,18 @@ export function stage(
   const opacity = 1 - ease((closing - 32) / 28)
   const timing = { province, finished, opacity, intro, age, closing }
   const values: { sign: Sign; value: string }[] = []
+  if (e.raid) {
+    const sign = raidIcon(e.raid.raidType),
+      detail = raidOutcome(e.raid.result)
+    const title = [raidLabel(r, e.raid, true), raidPlace(r, e)].filter(Boolean).join(' · ')
+    values.push({ sign, value: detail })
+    return { ...timing, parties: [e.a, e.b].filter(Boolean).map((tag) => [tag]), sign, title, detail, values }
+  }
+  if (!ep) return
+  const i = Math.max(
+    0,
+    ep.samples.findLastIndex((s) => s.frame <= m.left.i + 1),
+  )
   if (ep.type === 'overrun' || ep.type === 'loss') {
     const { tanks } = overrunTotals(ep)
     values.push({

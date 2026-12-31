@@ -6,6 +6,7 @@ import type { Ground } from './renderer'
 import { include, maxima, rgb, tint } from './style'
 
 const keys = ['capacity_civ', 'capacity_mil', 'capacity_dock'] as const
+const damageKeys = ['damaged_civ', 'damaged_mil', 'damaged_dock'] as const
 const signs = ['civilianFactory', 'armsFactory', 'dockyard'] as const
 const font = '670 19px "Roboto Condensed Variable", sans-serif'
 const countFont = '700 17px "Roboto Condensed Variable", sans-serif'
@@ -51,7 +52,15 @@ for (let x = -60; x <= 60; x += 6) {
 }
 positions.sort((a, b) => a.cost - b.cost)
 
-function layout(view: Overlay, s: Snapshot, ownership: boolean, slots: Map<string, number>) {
+type Damage = { counts: number[]; sizes: number[]; total: number; width: number }
+
+function layout(
+  view: Overlay,
+  s: Snapshot,
+  ownership: boolean,
+  slots: Map<string, number>,
+  damage: Map<string, Damage>,
+) {
   const { repo, cam, w, h } = view,
     r = repo.raster
   const who = ownership ? s.owner : s.controller
@@ -70,8 +79,9 @@ function layout(view: Overlay, s: Snapshot, ownership: boolean, slots: Map<strin
     // Reserve only the digits actually present when all four counts fit in one.
     const slot = slots.get(code) ?? 0
     const digits = slot === 10 && values.every((v) => v < 10) ? 1 : 2
-    const sizes = values.map((n) => width(n, digits))
-    const total = width(values.reduce((a, b) => a + b))
+    const lost = damage.get(code)
+    const sizes = values.map((n, i) => width(n, digits) + (lost?.sizes[i] ?? 0))
+    const total = width(values.reduce((a, b) => a + b)) + (lost?.width ?? 0)
     const tag = repo.index[code]
     // Only visit the remaining candidates when something actually covers
     // the preferred position. Rank full breakdowns before compact totals.
@@ -162,13 +172,39 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
   const totals = conversionTotals(repo, m, film)
   // Cache by reserved width so growing counts use the same placement.
   const slots = new Map([...totals].map(([tag, n]) => [tag, String(n).length * 10]))
-  const key = [w, h, cam.x, cam.y, cam.scale, ownership, ...slots].join('/')
+  // Use the displayed subset for both land searches. A small interpolated
+  // change can make an extra count appear before the next snapshot.
+  c.save()
+  c.font = countFont
+  const damage = new Map<string, Damage>()
+  const suffix = (n: number) => (n ? gap + 18 + c.measureText(String(n)).width : 0)
+  for (const code of (m.t < 0.5 ? m.left : m.right).capitals.values()) {
+    const archived = (s: Snapshot, i: number) => {
+      if (!s.legacyDamage) return null
+      const values = s.legacyDamage[code]
+      if (!values) return 0
+      return values[i] === repo.atIndex(code, keys[i], s.i) ? values[i + 3] : null
+    }
+    const readings = damageKeys.map((key, i) => {
+      if (!m.left.legacyDamage) return repo.value(m, code, key)
+      const a = archived(m.left, i)
+      if (!m.t || a == null) return a
+      const b = archived(m.right, i)
+      return b == null ? null : lerp(a, b, m.t)
+    })
+    if (!readings.every((n) => n != null)) continue
+    const counts = readings.map(Math.round)
+    const total = counts.reduce((a, b) => a + b)
+    if (total) damage.set(code, { counts, sizes: counts.map(suffix), total, width: suffix(total) })
+  }
+  const spans = [...damage].map(([code, d]) => [code, ...d.sizes, d.width])
+  const key = [w, h, cam.x, cam.y, cam.scale, ownership, ...slots, ...spans].join('/')
   if (!cache.has(view)) cache.set(view, new WeakMap())
   const previous = cache.get(view)!
   const labels = (s: Snapshot) => {
     const hit = previous.get(s)
     if (hit?.key === key) return hit.labels
-    const labels = layout(view, s, ownership, slots)
+    const labels = layout(view, s, ownership, slots, damage)
     previous.set(s, { key, labels })
     return labels
   }
@@ -181,8 +217,6 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
   const who = ownership ? current.owner : current.controller
   const pa = ground.frames.get(surface.left)!.shades,
     pb = surface.t ? ground.frames.get(surface.right)!.shades : pa
-  c.save()
-  c.font = font
   const density = c.getTransform().a
   c.shadowBlur = 2.8 * density
   c.shadowOffsetY = 1.2 * density
@@ -208,11 +242,13 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
     if (!blended.every((n) => n != null)) continue
     const values = blended.map(Math.round)
     const parts = values.map(String)
+    const lost = damage.get(code)
+    c.font = font
     const measure = (s: string) => icon + gap + c.measureText(s).width
-    const sizes = parts.map(measure)
+    const sizes = parts.map((s, i) => measure(s) + (lost?.sizes[i] ?? 0))
     // Keep the sum consistent with the three individually rounded values.
     const sum = String(values.reduce((a, b) => a + b))
-    const normal = widths(sizes, measure(sum), 0)
+    const normal = widths(sizes, measure(sum) + (lost?.width ?? 0), 0)
     const expanded = slot ? widths(sizes, normal.total, slot) : normal
     const fit = (candidate: Label) => {
       const { x, y, mode, arrow } = candidate
@@ -247,17 +283,33 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
       const offset = arrow ? (i === 0 ? -arrowLine : arrowLine) / 2 : 0
       const dy = column ? y + (i - 1) * line + offset : y
       view.icon(total ? 'industry' : signs[i], dx + icon / 2, dy, icon, ink, 1.9, outline)
-      view.text(
-        value,
-        dx + (column || total ? span : sizes[i]),
-        dy + 0.5,
-        font,
-        ink,
-        'right',
-        1.9,
-        0,
-        outline,
-      )
+      const edge = dx + (column || total ? span : sizes[i])
+      const n = total ? lost?.total : lost?.counts[i]
+      const extra = total ? lost?.width : lost?.sizes[i]
+      view.text(value, edge - (extra ?? 0), dy + 0.5, font, ink, 'right', 1.9, 0, outline)
+      if (n) {
+        const light = ink === '#000'
+        view.icon(
+          'damaged',
+          edge - extra! + gap + 8,
+          dy,
+          16,
+          light ? '#a1260b' : '#ffcb66',
+          2,
+          light ? '#fffbe6ce' : '#331b12e6',
+        )
+        view.text(
+          String(n),
+          edge,
+          dy + 0.5,
+          countFont,
+          light ? '#8f1d0d' : '#ffdc8b',
+          'right',
+          2.7,
+          0,
+          light ? '#fffbe6ce' : '#331b12e6',
+        )
+      }
       if (arrow && i === 0) {
         if (column) {
           const cy = y - line / 2
@@ -276,9 +328,10 @@ export function drawIndustry(view: Overlay, ground: Ground, m: Moment, o: Option
     view.marks.push({
       ...box,
       sel: { kind: 'country', code },
-      stats: keys.map((key, i) => {
-        const exact = fmt(values[i])
-        return { key, sign: signs[i], exact, short: exact }
+      stats: keys.flatMap((key, i) => {
+        const stat = (key: string, n: number) => ({ key, sign: signs[i], exact: fmt(n), short: fmt(n) })
+        const main = stat(key, values[i])
+        return lost?.counts[i] ? [main, stat(damageKeys[i], lost.counts[i])] : [main]
       }),
     })
   }

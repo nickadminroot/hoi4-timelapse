@@ -19,6 +19,8 @@ from .history import history
 from .naval_events import naval_battles
 from .overruns import overruns
 from .postings import DEFAULT_RADIUS, Postings, districts, range_km
+from .raid_events import raid_events
+from .raids import read_raids
 
 
 def _value(n):
@@ -542,6 +544,7 @@ def build_timeline(
     frames, factions = _metadata(db)
     n = len(frames)
     data = history(db, DEFAULT_RADIUS / scale)
+    data["events"].extend(raid_events(db, read_raids(dest)))
     add_episodes(
         db, frames, data["events"], pixels=pixels, scale=scale, profile=profile
     )
@@ -582,7 +585,7 @@ def build_timeline(
         totals += _AIR
         specific = _COUNTRY
     if has_capacity:
-        more.extend(industry.FIELDS)
+        more.extend(industry.ALL_FIELDS)
     fields = base + _RATIOS + more + totals + specific
     curves = defaultdict(lambda: [None] * n)
     front_curves = {}
@@ -620,8 +623,8 @@ def build_timeline(
             _national(db, i, nations, extra, models) if national else ({}, set())
         )
         if has_capacity:
-            for tag, counts in industry.capacity(db, i, profile).items():
-                extra[tag].update(dict(zip(industry.FIELDS, counts)))
+            for tag, counts in industry.capacity_and_damage(db, i, profile).items():
+                extra[tag].update(dict(zip(industry.ALL_FIELDS, counts, strict=True)))
         for tag, side in sides.items():
             if tag != side and tag in extra:
                 extra[side].update(extra[tag])

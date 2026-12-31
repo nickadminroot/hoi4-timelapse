@@ -334,7 +334,7 @@ function drawCities(layer: MapLayer, list: City[] | undefined, m: Moment, sec: n
     const last = taken.get(id)?.findLast((item) => item.i <= m.left.i)
     if (last && sec - last.sec < 2.45) {
       const age = sec - last.sec,
-        scale = H / 992
+        scale = layer.w < 400 ? 0.88 : H / 992
       const badge = cityBadge(text, last.tag, repo.name(last.tag, m.left))
       // A name and flag are sufficient to identify the new controller.
       badge.rows = [badge.small]
@@ -496,7 +496,7 @@ function leader(c: CanvasRenderingContext2D, point: Point, box: Box, opacity: nu
 }
 function layoutEvents(layer: MapLayer, events: Schedule['events'], m: Moment, sec: number, paint: boolean) {
   const { ctx } = layer,
-    scale = H / 992
+    scale = layer.w < 400 ? 0.88 : H / 992
   const visible: string[] = []
   const active = []
   const sites: Mark[] = []
@@ -520,7 +520,7 @@ function layoutEvents(layer: MapLayer, events: Schedule['events'], m: Moment, se
     const site = sites.find((b) => Math.abs(dot.x - b.x) < 1 && Math.abs(dot.y - b.y) < 1) ?? dot
     if (site === dot) sites.push(dot)
     if (start > (latest.get(site)?.start ?? -Infinity)) latest.set(site, event)
-    const closing = e?.episode?.end ? sec - end : -Infinity
+    const closing = e?.raid || e?.episode?.end ? sec - end : -Infinity
     const opening = !e?.episode?.end || scene.seconds - end < 2.4 ? 2.75 : undefined
     const pulse = eventPulse(sec - start, Math.min(until, scene.seconds) - sec, closing, opening)
     const clear = layer.fits(dot, 2)
@@ -538,7 +538,7 @@ function layoutEvents(layer: MapLayer, events: Schedule['events'], m: Moment, se
     for (const s of [scale, scale * 0.9, scale * 0.8]) {
       size = s
       label = layoutBadge(ctx, point, badge, pulse, s, layer.w, () => true, sec)
-      if (label && !label.small) break
+      if (label && !label.small && freeCaption(point, label.box, layer, layer.marks, fits)) break
     }
     if (label) {
       const { w, h } = label.box
@@ -687,7 +687,7 @@ export async function audit(count: number) {
         since = timeline.second(result.observedUntil)
       }
     }
-    if ((ep?.end && ep.end <= scene.to) || result.observedUntil) {
+    if (e?.raid || (ep?.end && ep.end <= scene.to) || result.observedUntil) {
       const start = Math.ceil((since * (count - 1)) / scene.seconds)
       result.resultSpans = spans.filter(([, b]) => b > start).map(([a, b]) => [Math.max(start, a), b])
       result.resultFrames = frames(result.resultSpans)

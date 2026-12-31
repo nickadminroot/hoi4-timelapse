@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from replay.industry import capacity, reported_totals
+from replay.industry import capacity, capacity_and_damage, frame_damage, reported_totals
 from replay.rules import rules
 
 
@@ -97,6 +97,54 @@ class IndustryTest(unittest.TestCase):
         self.assertEqual(
             self.profile["industry"]["local_factories"]["direct"]["layer"], 1
         )
+
+    def test_damage_counts_inactive_levels_after_access_and_transfers(self):
+        self.db.executescript("""
+            UPDATE industry_buildings SET partial=99.99999 WHERE healthy<level;
+            UPDATE industry_buildings SET healthy=0
+                WHERE state=2 AND building='industrial_complex';
+            UPDATE metrics SET active_mil=99, active_dock=99, active_civ=99;
+        """)
+        result = capacity_and_damage(self.db, 1, self.profile)
+        a, b = result["AAA"], result["BBB"]
+        self.assertEqual(a[:3], [13, 14, 4])
+        self.assertEqual(b[:3], [7, 3, 6])
+        # Two occupied civs yield one available, half of it damaged. The
+        # overlord also gets 3/10 of the subject's single inactive civ.
+        self.assertAlmostEqual(a[3], 0.5 + 0.3)
+        self.assertAlmostEqual(b[3], 0.7)
+        # Two of eight mils in the occupied state, with 75% access, plus
+        # 7/10 of the subject's eight. Its dockyards stay with the subject.
+        self.assertAlmostEqual(a[4], 1.5 + 5.6)
+        self.assertAlmostEqual(b[4], 2.4)
+        self.assertEqual((a[5], b[5]), (1.5, 0))
+        self.db.execute("UPDATE industry_buildings SET partial=0")
+        self.assertEqual(capacity_and_damage(self.db, 1, self.profile), result)
+        self.db.execute("UPDATE industry_buildings SET healthy=level")
+        self.assertEqual(
+            capacity_and_damage(self.db, 1, self.profile),
+            {"AAA": [13, 14, 4, 0, 0, 0], "BBB": [7, 3, 6, 0, 0, 0]},
+        )
+
+    def test_transfer_includes_undamaged_extra_capacity_in_the_base(self):
+        self.db.execute("UPDATE metrics SET offsite_mil=10 WHERE code='BBB'")
+        self.db.execute("UPDATE industry_buildings SET healthy=0 WHERE state=1")
+        counts = capacity_and_damage(self.db, 1, self.profile)
+        self.assertEqual(counts["BBB"], [7, 7, 6, 7, 3.5, 6])
+        self.assertEqual(counts["AAA"], [13, 20, 4, 3, 8, 1.5])
+
+    def test_legacy_map_reads_only_saved_access_and_distinguishes_missing(self):
+        self.db.execute("PRAGMA query_only=ON")
+        self.assertEqual(
+            frame_damage(self.db, 1, self.profile),
+            capacity_and_damage(self.db, 1, self.profile),
+        )
+        self.assertIsNone(frame_damage(self.db, 1, {}))
+        self.db.execute("PRAGMA query_only=OFF")
+        self.db.execute("UPDATE industry_buildings SET healthy=level")
+        self.assertEqual(frame_damage(self.db, 1, self.profile), {})
+        self.db.execute("PRAGMA user_version=8")
+        self.assertIsNone(frame_damage(self.db, 1, self.profile))
 
     def test_active_ideas_and_saved_script_variables(self):
         self.db.executescript("""

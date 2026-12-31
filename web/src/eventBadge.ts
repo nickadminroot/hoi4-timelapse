@@ -16,6 +16,11 @@ export function episodeBadge(e: Occurrence, v: Stage, date = '', sides?: string[
   const dated = (text: string) => (date ? `${text} · ${date}` : text)
   const rows: Row[] = sides?.length ? [[sides.join(' / ')]] : []
   const a = { flags: v.parties[0] }
+  if (e.raid) {
+    const small: Row = [a, v.detail]
+    if (v.parties[1]) small.push({ flags: v.parties[1] })
+    return { icon: v.sign, title: dated(v.title), rows: [...rows, small], small }
+  }
   if ('losses' in v) {
     const b = { flags: v.parties[1] }
     const count = (n: number) => (n ? fmt(n) : '—')

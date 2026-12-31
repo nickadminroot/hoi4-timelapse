@@ -1433,6 +1433,18 @@ export const en: typeof ru = {
   lossCount: (value) => ` · losses ${value}`,
 
   // event
+  raids: 'Raids',
+  raid: 'Raid',
+  raidSuccess: 'Success',
+  raidLimited: 'Limited success',
+  raidCritical: 'Decisive success',
+  raidFailure: 'Failure',
+  raidOrigin: 'Launch site',
+  raidNuclear: 'Nuclear strike',
+  raidOil: 'Oilfield raid',
+  raidPearl: 'Pearl Harbor',
+  raidWall: 'Great Wall raid',
+  raidBorder: 'Border raid',
   eventNavalBattle: 'Naval battle',
   campSwitch: 'Camp switch',
   joinedFaction: 'Joined faction',
@@ -1897,7 +1909,7 @@ export const en: typeof ru = {
   industryUnavailable:
     'This replay has no capacity estimates. Import it again with its original playset to add them.',
   industryLabelsHint:
-    'Estimates of available civilian factories, military factories and dockyards near each capital include occupation, export income and subject transfers before consumer goods and imports. Hover over a total for the breakdown.',
+    'Estimates of available civilian factories, military factories and dockyards near each capital include occupation, export income and subject transfers before consumer goods and imports. The broken factory marks damaged facilities included in each total. Hover over a total for the breakdown.',
   countryNames: 'Country names',
   citiesAndCapitals: 'Cities and capitals',
   provinceBorders: 'Province borders',

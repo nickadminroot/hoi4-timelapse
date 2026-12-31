@@ -375,6 +375,83 @@ void archive_windows(const Path &dir) {
   frame.pop_back();
   rejects(scan);
 }
+void raid_history(const Path &dir, const Map &world) {
+  using namespace sample;
+  namespace k = key;
+  auto country = [](const string &instances) {
+    return block(obj(k::raid_instance, instances) + field(k::tag, str("A")));
+  };
+  auto registry = [&](const string &instances) {
+    return obj(k::raids, obj(k::countries, country(instances)));
+  };
+  auto raid = [](int id, const string &phase, const string &outcome,
+                 const string &target, int hour = 30) {
+    return block(obj(k::id, field(k::id, num(id)) + field(k::type, num(84))) +
+                 field(k::phase, str(phase)) + field(k::outcome, str(outcome)) +
+                 field(k::end_date, num(60759360 + hour)) +
+                 field(k::type, str("test_raid")) + obj(k::target, target) +
+                 obj(k::raid_source, field(k::tag, str("C")) +
+                                         field(k::type, code(k::air_base)) +
+                                         field(k::province, num(2))) +
+                 field(k::victim_country, str("B")));
+  };
+  auto province = field(k::province, num(1));
+  auto state = field(k::state, num(1));
+  auto building = obj(k::building, field(k::location, num(1)));
+  auto ended = raid(1, "ENDED", "SUCCESS", province);
+  auto history = raid(2, "ENDED", "LIMITED_SUCCESS", state) +
+                 raid(3, "ENDED", "CRITICAL_SUCCESS", building) +
+                 raid(4, "ENDED", "FAILURE", province);
+  auto ignored = raid(5, "ENDED", "CANCELED", province) +
+                 raid(6, "IN_PROGRESS", "SUCCESS", province) +
+                 raid(7, "ENDED", "", province) +
+                 raid(8, "ENDED", "SUCCESS", province, 10);
+  auto input = dir / "raid-saves";
+  std::filesystem::create_directory(input);
+  auto write = [&](int index, int day, const string &extra) {
+    std::ofstream(input / (std::to_string(index) + ".hoi4"), std::ios::binary)
+        << save(day, false) << registry(ignored + extra);
+  };
+  write(1, 1, "");
+  write(2, 2, ended + history + ended);
+  write(3, 3, history);
+  write(4, 4, ended);
+  write(5, 1, ""); // Roll back before the first launch.
+  write(6, 2, raid(1, "ENDED", "FAILURE", province));
+  auto output = dir / "raids.sqlite";
+  export_sqlite(input, output, {{k::air_base, "air_base"}}, world, {});
+  sqlite3 *raw = nullptr;
+  int rc = sqlite3_open_v2(output.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
+  std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+  check(rc == SQLITE_OK, "raid database");
+  sqlite3_stmt *s = nullptr;
+  rc = sqlite3_prepare_v2(
+      db.get(),
+      "SELECT frame,id,result,province,state,attacker,victim,source_tag,"
+      "source_type,source_province FROM raids ORDER BY frame,id",
+      -1, &s, nullptr);
+  std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt(
+      s, sqlite3_finalize);
+  check(rc == SQLITE_OK, "raid query");
+  auto text = [&](int i) {
+    return View(reinterpret_cast<const char *>(sqlite3_column_text(s, i)));
+  };
+  int i = 0;
+  for (auto result : {"success", "limited_success", "critical_success",
+                      "failure", "failure"}) {
+    ++i;
+    check(sqlite3_step(s) == SQLITE_ROW &&
+              sqlite3_column_int(s, 0) == (i == 5 ? 6 : 2) &&
+              sqlite3_column_int(s, 1) == (i == 5 ? 1 : i) &&
+              text(2) == result &&
+              sqlite3_column_int(s, 3) == (i == 2 ? 0 : 1) &&
+              sqlite3_column_int(s, 4) == 1 && text(5) == "A" &&
+              text(6) == "B" && text(7) == "C" && text(8) == "air_base" &&
+              sqlite3_column_int(s, 9) == 2,
+          "resolved raids in branch order");
+  }
+  check(sqlite3_step(s) == SQLITE_DONE, "no repeated raids or canceled plans");
+}
 void national_data() {
   auto no_pool = sample::save(1, false);
   auto pool = no_pool.find(sample::code(key::manpower_pool));
@@ -499,6 +576,7 @@ void national_data() {
   } cleanup{dir};
   archive_windows(dir);
   mod_map(dir);
+  raid_history(dir, m);
   auto alliance = sample::obj(
       key::faction,
       sample::obj(key::id, sample::field(key::id, sample::num(1))) +

@@ -8,6 +8,11 @@ CREATE TABLE player_assignments(frame INTEGER, tag TEXT, alias INTEGER);
 CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
 CREATE TABLE frames(frame INTEGER PRIMARY KEY, source TEXT, sha256 TEXT, bytes INTEGER, game_id TEXT, player TEXT,
  version TEXT, save_version INTEGER, checksum TEXT, hours INTEGER, date TEXT, delta_hours INTEGER, run INTEGER);
+-- First observation of each resolved raid in its run. hours is the exact
+-- end_date. A state-only target has province 0. Unknown tags are empty.
+CREATE TABLE raids(frame INTEGER, id INTEGER, hours INTEGER, attacker TEXT, victim TEXT,
+ province INTEGER, state INTEGER, type TEXT, result TEXT, source_province INTEGER,
+ source_tag TEXT, source_type TEXT, PRIMARY KEY(frame,hours,attacker,id)) WITHOUT ROWID;
 CREATE TABLE provinces(province INTEGER PRIMARY KEY, state INTEGER, rgb INTEGER, continent INTEGER, landmass INTEGER,
  land INTEGER, impassable INTEGER, x REAL, y REAL);
 CREATE TABLE airports(state INTEGER PRIMARY KEY, province INTEGER, x REAL, y REAL);

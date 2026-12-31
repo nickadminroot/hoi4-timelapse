@@ -13,12 +13,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from .camps import camps
 from .clashes import clashes
-from .core import packed, snapshot
+from .core import packed, saved_rules, snapshot
 from .details import detail
 from .factory_conversions import factory_conversions
 from .flags import display_flags
 from .front_lines import front_lines
 from .front_supply import front_supply
+from .industry import frame_damage
 from .library import DIST, Library, profile_paths
 from .loss_cost import replacement
 from .naval_cost import naval_cost
@@ -321,6 +322,10 @@ class Player(BaseHTTPRequestHandler):
                     svg, "image/svg+xml", filename=f"{tag}-{kind}.svg"
                 )
             return self.send_data(data, compressed=True)
+        if what == "factory-damage":
+            with self.server.slots, snapshot(c.database) as db:
+                data = frame_damage(db, frame, saved_rules(c.folder))
+            return self.send_json(data, cache=CACHE)
         if what == "frame":
             return self.send_data(
                 (c.folder / "frames" / f"{frame}.gz").read_bytes(),

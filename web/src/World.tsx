@@ -366,7 +366,7 @@ function viewport(
       hide()
       p.pause()
       const evt = r.meta.events[m.episode]
-      const end = evt.episode?.end
+      const end = evt.raid ? evt.frame : evt.episode?.end
       if (p.m.clock < r.clock[evt.frame - 1]) p.jump(evt.frame)
       else if (end && p.m.clock > r.clock[end - 1]) p.jump(end)
       p.story = 'e' + m.episode

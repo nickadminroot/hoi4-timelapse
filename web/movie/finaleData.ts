@@ -26,6 +26,7 @@ type GroundLosses = Record<
   }>
 >
 export type Totals = {
+  bombing?: import('./bombingPage').Bombing
   lendLease?: Ledger
   naval?: import('./navalData').NavalData
   designs?: import('../src/designData').DesignData

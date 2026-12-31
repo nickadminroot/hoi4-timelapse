@@ -27,8 +27,14 @@ export function industryBars(years: IndustryYear[], kind: IndustryKind) {
   return years.map((year) => {
     const row = year[kind]
     if (!row) return null
+    const damage = year[`damaged_${kind}`]
     const parts = tags.map((tag, i) => ({ tag, i, value: row[tag] ?? 0 })).filter((p) => p.value > 0)
-    return { parts, total: parts.reduce((sum, p) => sum + p.value, 0) }
+    const total = parts.reduce((sum, p) => sum + p.value, 0)
+    // Both maps contain factory-hours divided by the same elapsed hours.
+    // Divide after summing across countries, never average their percentages.
+    if (!damage || !total || parts.some(({ tag }) => damage[tag] == null)) return { parts, total }
+    const damaged = parts.reduce((sum, { tag }) => sum + damage[tag], 0)
+    return { parts, total, damage, percent: (100 * damaged) / total }
   })
 }
 
@@ -39,11 +45,31 @@ const labelStep = 23
 export function industryHeight(columns: Column[], high: number) {
   for (let h = 422; ; h += labelStep) {
     const limit = 1 + Math.floor((h - 25) / labelStep)
-    if (columns.every((c) => !c || c.parts.filter((p) => (p.value * h) / high < labelStep).length <= limit))
+    if (
+      columns.every(
+        (c) =>
+          !c ||
+          c.parts.filter(({ tag, value }) => ((value - (c.damage?.[tag] ?? 0)) * h) / high < labelStep)
+            .length <= limit,
+      )
+    )
       return h
   }
 }
 const quantity = (n: number) => (n > 0 && n < 0.5 ? '<1' : fmt(n))
+
+const damageInk = '#922e15'
+function hatch(a: PageArt, left: number, y: number, width: number, height: number) {
+  const c = a.c
+  c.save()
+  c.beginPath()
+  c.rect(left, y, width, height)
+  c.clip()
+  a.bar(left, y, width, height, '#ffdda1')
+  for (let i = 0; i < width + height; i += 7)
+    a.line(left + i - height, y + height, left + i, y, damageInk, 2.7)
+  c.restore()
+}
 
 function stack(
   a: PageArt,
@@ -63,32 +89,39 @@ function stack(
   let y = base
   for (const { tag, i, value } of column?.parts ?? []) {
     const h = value * scale * q
-    const gap = i ? Math.min(h * 0.13, 1.65) : 0
+    const gap = y < base ? Math.min(h * 0.13, 1.65) : 0
     const bar = mix(color, '#fffef5', i < 5 ? 0.145 * i : 0.28 + 0.13 * (i % 4))
-    const center = y - (h + gap) / 2
+    // Hatch each country's own share. Keep flags and counts clear of the
+    // stripes, and keep the leader anchored to the whole country band.
+    const fraction = (column?.damage?.[tag] ?? 0) / value
+    const striped = (h - gap) * fraction
+    const clear = h - gap - striped
+    const middle = y - (h + gap) / 2
+    const center = middle + striped / 2
     y -= h
     a.bar(x - width / 2, y, width, h - gap, bar)
-    if (h < labelStep || width < 56) {
-      if (outside) labels.push({ tag, y: center, value })
+    if (striped > 0) hatch(a, x - width / 2, y, width, striped)
+    if (h * (1 - fraction) < labelStep || width < 56) {
+      if (outside) labels.push({ tag, y: middle, value })
       else if (h > 13 && width > 25) {
         const image = a.flag(tag, side),
-          w = Math.min(32, h * 1.1, width - 4)
-        if (image) a.flagMark(image, x - w / 2, center, w)
+          w = Math.min(32, (clear > 13 ? clear : h) * 1.1, width - 4)
+        if (image) a.flagMark(image, x - w / 2, clear > 13 ? center : middle, w)
       }
       continue
     }
     const image = a.flag(tag, side)
     const front = contrast(bar)
-    if (h - gap >= bandHeight) {
-      const { iconY, textY, size } = bandLabel(center, h - gap)
+    if (clear >= bandHeight) {
+      const { iconY, textY, size } = bandLabel(center, clear)
       const flag = Math.min(37, size)
       if (image) a.flagMark(image, x - flag / 2, iconY, flag)
       else a.label(tag, x, iconY, 17, 750, 'center', front, width - 6)
       a.label(quantity(value), x, textY, 22, 730, 'center', front, width - 6)
       continue
     }
-    const flag = Math.min(31, h * 1.1, width * 0.39),
-      size = Math.min(22, width * 0.3, h * 0.79)
+    const flag = Math.min(31, clear * 1.1, width * 0.39),
+      size = Math.min(22, width * 0.3, clear * 0.79)
     const left = x - width / 2 + 5
     if (image) a.flagMark(image, left, center, flag)
     else a.label(tag, left, center, size * 0.8, 750, 'left', front, flag)
@@ -121,8 +154,19 @@ function stack(
     810,
     'center',
     color,
-    width + 4,
+    width + 2,
   )
+  if (column?.percent != null && column.percent >= 0.05)
+    a.label(
+      `${fmt(column.percent, 1)}%`,
+      x,
+      y - (outside ? 55 : 41),
+      outside ? 26 : 20,
+      800,
+      'center',
+      damageInk,
+      width,
+    )
 }
 
 const industryTitle = tr('Промышленность', 'Industry')
@@ -166,6 +210,15 @@ function industryReport(a: PageArt, data: EconomyData, sides: readonly Side[]) {
       muted,
       800,
     )
+    if (
+      rows.some((row) =>
+        row.columns.slice(first, first + count).some((cols) => cols.some((col) => col?.percent)),
+      )
+    ) {
+      const x = width - margin
+      hatch(a, x - 44, 137, 44, 20)
+      a.label(tr('Повреждено, %', 'Damaged, %'), x - 60, 147, print ? 28 : 24, 740, 'right', damageInk)
+    }
     for (const [j, side] of page.entries()) {
       const right = width - margin,
         col = Math.min(650, (right - margin - 715) / page.length),
@@ -177,10 +230,10 @@ function industryReport(a: PageArt, data: EconomyData, sides: readonly Side[]) {
       a.label(msg.finale.noData, margin, 300, 36)
       return
     }
-    let top = print ? 227 : 210
+    let top = print ? 227 : 205
     for (const [j, row] of rows.entries()) {
       const height = print ? row.height : 147,
-        base = top + height + (print ? 83 : 60)
+        base = top + height + (print ? 96 : 71)
       // Reserve one strip for flag callouts per camp. Point them away from
       // the middle, keeping the original 12 px gap between the central bars.
       const slot = (width - 2 * margin) / years.length

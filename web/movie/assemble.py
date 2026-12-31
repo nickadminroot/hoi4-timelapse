@@ -16,10 +16,24 @@ def quote(value):
 
 
 def chapter_marks(plan):
-    """Named front pages share one rendered clip and one audio timeline."""
+    """Give individually timed pages their own markers within a single clip."""
     for shot in scenes(plan):
         start = shot["startFrame"]
         frames = round(shot["seconds"] * plan["fps"])
+        if shot.get("compare") == "bombing" and shot["seconds"] == 38:
+            # Both pages are present. Single-page exports last 18 or 20 s.
+            split = start + 18 * plan["fps"]
+            yield start, split, shot["title"]
+            yield (
+                split,
+                start + frames,
+                (
+                    "Industrial downtime"
+                    if language(plan) == "en"
+                    else "Простой промышленности"
+                ),
+            )
+            continue
         fronts = shot.get("fronts") if shot.get("compare") == "frontHistory" else None
         if not fronts or not all(title for _, title in fronts):
             yield start, start + frames, shot["title"]

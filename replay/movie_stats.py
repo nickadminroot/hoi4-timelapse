@@ -324,6 +324,10 @@ def report(db, path, plan, first, last, root, film, *, images=False, quick=False
             from . import movie_air
 
             movie_air.add_units(db, data, first, last, root, plan)
+        if "bombing" in compare:
+            from .bombing import bombing
+
+            data["bombing"] = bombing(db, root, first, last)
         if compare & {"industry", "construction", "fuel", "resources"}:
             from . import movie_economy
 

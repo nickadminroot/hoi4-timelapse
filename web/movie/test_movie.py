@@ -117,6 +117,21 @@ class Production(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one European scene"):
             timing({"scene": scene, "shots": [scene]})
 
+    def test_bombing_timeline_marker_in_combined_chapter(self):
+        chapter = {"compare": "bombing", "seconds": 38, "title": "Bombing"}
+        plan = {
+            "scene": {"seconds": 3},
+            "fps": 30,
+            "language": "en",
+            "finale": [chapter],
+        }
+        self.assertEqual(timing(plan), 41)
+        meta, index = chapter_text(plan)
+        self.assertIn("00:00:21  Industrial downtime", index)
+        self.assertIn("START=630\nEND=1230", meta)
+        chapter["seconds"] = 18
+        self.assertNotIn("downtime", chapter_text(plan)[1])
+
     def test_english_default_chapter_and_explicit_title(self):
         plan = {"language": "en", "scene": {"seconds": 3}}
         timing(plan)

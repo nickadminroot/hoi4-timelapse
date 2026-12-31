@@ -51,6 +51,10 @@ struct Faction {
   int rgb = 0;
   vector<string> members;
 };
+struct Raid {
+  int id = 0, hours = 0, province = 0, state = 0, source_province = 0;
+  string attacker, victim, type, result, source_tag, source_type;
+};
 struct War {
   string a, b;
   int start = 0;
@@ -176,6 +180,7 @@ struct Frame {
   bool has_empty_province = false;
   map<string, Country> countries;
   map<string, string> overlords;
+  vector<Raid> raids;
   vector<War> wars;
   vector<Faction> factions;
   vector<Model> models;

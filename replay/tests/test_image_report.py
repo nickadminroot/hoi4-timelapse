@@ -145,6 +145,7 @@ class LibraryReport(unittest.TestCase):
                     None,
                     "naval",
                     "industry",
+                    "bombing",
                     "construction",
                     "resources",
                     "fuel",

@@ -17,9 +17,10 @@ from .camps import camp_codes, side_at
 from .movie_stats import split_years
 
 _CAPACITY = ("civ", "mil", "dock")
+_INDUSTRY = _CAPACITY + industry.DAMAGE_FIELDS
 _FUEL = ("fuel", "maxFuel", "gain", "use")
 _SHORT = ("shortMil", "shortDock")
-_SNAPSHOT = (*_CAPACITY, "buildRate", "repairRate", *_FUEL, *_SHORT)
+_SNAPSHOT = (*_INDUSTRY, "buildRate", "repairRate", *_FUEL, *_SHORT)
 _RESOURCE = ("demand", "supplied", "missing", "mil", "dock")
 _LEADERS = {
     "industry": _CAPACITY,
@@ -66,9 +67,11 @@ def _capacity(db, root, first, last, actors):
     # buildings, healthy levels and active lines are different quantities.
     series = _read(root / "series.gz")
     names = series.get("fields", ())
-    if any(k in names for k in industry.FIELDS):
-        slots = [names.index(k) if k in names else None for k in industry.FIELDS]
-        return {
+    frozen = any(k in names for k in industry.FIELDS)
+    readings = {}
+    if frozen:
+        slots = [names.index(k) if k in names else None for k in industry.ALL_FIELDS]
+        readings = {
             (tag, i): tuple(
                 row[k] if k is not None and k < len(row) else None for k in slots
             )
@@ -78,15 +81,26 @@ def _capacity(db, root, first, last, actors):
             )
             if row is not None
         }
+        if any(k in names for k in industry.DAMAGE_FIELDS):
+            return readings
+    # Older indexes can recover damage from their own saved rules and access
+    # tables. Only attach a subset to a matching capacity, preserving gaps.
     profile = _read(root / "rules.gz")
     if profile.get("industry") and db.execute("PRAGMA user_version").fetchone()[0] >= 9:
-        return {
-            (tag, i): counts
-            for i in range(first, last + 1)
-            for tag, counts in industry.capacity(db, i, profile).items()
-            if tag in actors
-        }
-    return {}
+        for i in range(first, last + 1):
+            for tag, counts in industry.capacity_and_damage(db, i, profile).items():
+                point = tag, i
+                if tag not in actors:
+                    continue
+                if not frozen:
+                    readings[point] = tuple(counts)
+                elif point in readings:
+                    saved = readings[point][:3]
+                    readings[point] = saved + tuple(
+                        counts[j + 3] if n == counts[j] else None
+                        for j, n in enumerate(saved)
+                    )
+    return readings
 
 
 def _columns(db, table):
@@ -307,7 +321,7 @@ def _country(tag, first, active, owners, days, sources, keys):
         point = tag, first + i
         costs = construction.get(point)
         values = (
-            *capacity.get(point, (None,) * 3),
+            *capacity.get(point, (None,) * len(_INDUSTRY)),
             *(costs or (None, None)),
             *fuel.get(point, (None,) * 4),
             *(
@@ -401,8 +415,12 @@ def _industry_years(countries, members, years):
     for year, intervals in years.items():
         duration = sum(dt for _, dt in intervals)
         row = {"year": year, "hours": duration}
-        for key in _CAPACITY:
+        for key, damage in zip(_CAPACITY, industry.DAMAGE_FIELDS, strict=True):
             row[key] = average(key, intervals, duration)
+            if row[key] is not None:
+                subset = average(damage, intervals, duration)
+                if subset is not None:
+                    row[damage] = subset
         rows.append(row)
     return rows
 

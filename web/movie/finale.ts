@@ -15,6 +15,7 @@ import {
   repoName,
   tr,
 } from './pageArt'
+import { bombingSection } from './bombingPage'
 import { barLabel } from './barNumber'
 import { contributions, type ContributionItem as Item, type Spread, type Trends } from './contributions'
 import { drawContribution, yearTick } from './contributionPage'
@@ -276,6 +277,10 @@ export class Finale extends PageArt {
       }
       if (metric === 'designs') {
         if (this.map) this.section = designSection(this, part.series, this.plan.quick)
+        return
+      }
+      if (metric === 'bombing') {
+        this.section = bombingSection(this, this.stats.bombing)
         return
       }
       if (metric === 'naval') {

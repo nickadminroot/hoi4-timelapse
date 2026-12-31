@@ -45,6 +45,7 @@ def cache_path(path, root, first, last, film):
                 DAMAGE_CACHE,
                 "meta.gz",
                 "rules.gz",
+                "raids-v1.gz",
                 "labels.gz",
                 "labels-en.gz",
             )

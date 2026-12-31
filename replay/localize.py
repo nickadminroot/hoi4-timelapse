@@ -316,6 +316,11 @@ def _equipment(db, names):
 
 def _ruleset(db, roots, names):
     terms, regions, zone = {}, {}, {}
+    for key in names.raw:
+        if not key.startswith("raid_type_") or key.endswith(("_desc", "_tt")):
+            continue
+        if title := names(key):
+            terms[key] = title
     for path in _files(roots, "map/strategicregions", "*.txt"):
         for key, data in _fields(_tokens(path)):
             if key != "strategic_region" or not isinstance(data, list):

@@ -8,7 +8,8 @@ export type ResourceSeries = Deficit & {
   dock: EconomyCurve
   totals: Record<'demand' | 'supplied' | 'missing' | 'mil' | 'dock', number | null>
 }
-export type EconomySeries = {
+type Damage<T> = Partial<Record<`damaged_${IndustryKind}`, T>>
+export type EconomySeries = Damage<EconomyCurve> & {
   civ: EconomyCurve
   mil: EconomyCurve
   dock: EconomyCurve
@@ -53,7 +54,8 @@ export type IndustryKind = 'civ' | 'mil' | 'dock'
 export type IndustryYear = { year: number; hours: number } & Record<
   IndustryKind,
   Record<string, number> | null
->
+> &
+  Damage<Record<string, number>>
 export type Deficit = {
   missing: EconomyCurve
   peak?: { index: number; tag: string; amount: number } | null

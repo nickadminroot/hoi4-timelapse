@@ -32,6 +32,11 @@
       "titleEn": "Industry"
     },
     {
+      "compare": "bombing",
+      "title": "Стратегические бомбардировки и налёты",
+      "titleEn": "Strategic bombing and raids"
+    },
+    {
       "compare": "construction",
       "title": "Строительство",
       "titleEn": "Construction"
